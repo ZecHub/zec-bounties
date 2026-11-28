@@ -41,6 +41,16 @@ const fakePrisma = {
     findMany: async () => [],
     findFirst: async () => null,
   },
+  // requireTeamLeader guards this route and looks the caller up by membership.
+  // The suite only exercises resolve logic for an authorised leader, so return
+  // an OWNER row for every lookup.
+  teamMember: {
+    findUnique: async ({ where }) => ({
+      teamId: where.teamId_userId.teamId,
+      userId: where.teamId_userId.userId,
+      role: "OWNER",
+    }),
+  },
   transaction: {
     findUnique: async ({ where }) => {
       const r = records.find((x) => x.id === where.id);
