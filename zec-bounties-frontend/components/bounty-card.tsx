@@ -242,10 +242,14 @@ export function BountyCard({
   };
 
   const handleCardClick = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button, a, [role="button"]')) return;
+    const interactiveTarget = (e.target as HTMLElement).closest(
+      'button, a, [role="button"]',
+    );
+    if (interactiveTarget && interactiveTarget !== e.currentTarget) return;
     onClick?.();
   };
   const handleCardKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       onClick?.();
