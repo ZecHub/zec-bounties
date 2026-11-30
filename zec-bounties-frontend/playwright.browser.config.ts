@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import baseConfig from "./playwright.config";
 
-// Both suites share one dev server and run one test at a time, as their separate configs did.
+// The browser suites share one dev server and run one test at a time.
 export default defineConfig({
   ...baseConfig,
   fullyParallel: false,
@@ -16,6 +16,7 @@ export default defineConfig({
   projects: [
     { name: "pagination", testDir: "./tests/pagination", use: { ...devices["Desktop Chrome"] } },
     { name: "status-sync", testDir: "./tests/status-sync", use: { ...devices["Desktop Chrome"] } },
+    { name: "kpis", testDir: "./tests/kpis", use: { ...devices["Desktop Chrome"] } },
   ],
   webServer: {
     command: "yarn dev --hostname 127.0.0.1 --port 3127",
