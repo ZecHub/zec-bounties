@@ -37,6 +37,11 @@ export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
   sort: "newest",
 };
 
+export function isPublicTestBounty(bounty: Bounty): boolean {
+  const title = bounty.title?.trim().toLocaleLowerCase() ?? "";
+  return /(?:^|\s)(?:test|testing)(?:\s|$)|\*test\*|^test\b/.test(title);
+}
+
 const VALID_STATUSES = new Set<BountyBoardStatus>([
   "",
   "open",
@@ -174,6 +179,7 @@ function deadlineAt(bounty: Bounty): number {
 export function filterAndSortBounties(
   bounties: Bounty[],
   filters: BountyBoardFilters,
+  includeTestBounties = false,
 ): Bounty[] {
   const terms = normalizeSearch(filters.query);
   const maxDeadline = filters.deadline
@@ -181,6 +187,7 @@ export function filterAndSortBounties(
     : null;
 
   const results = bounties.filter((bounty) => {
+    if (!includeTestBounties && isPublicTestBounty(bounty)) return false;
     if (filters.teamId && bounty.teamId !== filters.teamId) return false;
     if (filters.category !== "All" && bounty.categoryId !== filters.category)
       return false;

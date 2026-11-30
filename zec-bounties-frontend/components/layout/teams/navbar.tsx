@@ -269,7 +269,8 @@ export function TeamNavbar({
             {!currentUser ? (
               <Button
                 onClick={() => router.push("/login")}
-                className="gap-2 h-9 px-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                variant="outline"
+                className="gap-2 h-9 px-4 border-primary/60 text-primary hover:bg-primary/10"
               >
                 <LogIn className="h-4 w-4" />
                 Sign In
@@ -353,7 +354,8 @@ export function TeamNavbar({
                           router.push("/login");
                           setMobileMenuOpen(false);
                         }}
-                        className="gap-2 w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                        variant="outline"
+                        className="gap-2 w-full border-primary/60 text-primary hover:bg-primary/10"
                       >
                         <LogIn className="h-4 w-4" />
                         Sign In

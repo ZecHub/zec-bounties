@@ -19,6 +19,7 @@ import {
   Upload,
   Send,
   Lock,
+  Coins,
 } from "lucide-react";
 import { formatStatus } from "@/lib/utils";
 import { useBounty } from "@/lib/bounty-context";
@@ -53,6 +54,33 @@ function isNewBounty(dateCreated: Date | string): boolean {
   const now = new Date();
   const diffHours = (now.getTime() - created.getTime()) / (1000 * 60 * 60);
   return diffHours <= 24;
+}
+
+function teamInitial(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+}
+
+function deterministicTeamColor(name: string): string {
+  const colors = [
+    "bg-blue-700 text-white",
+    "bg-cyan-800 text-white",
+    "bg-slate-700 text-white",
+    "bg-emerald-800 text-white",
+  ];
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return colors[hash % colors.length];
+}
+
+function formatZecAmount(amount: number): string {
+  const digits = amount >= 1 ? 3 : 4;
+  return `${amount.toFixed(digits)} ZEC`;
 }
 
 export function BountyCard({
@@ -108,17 +136,17 @@ export function BountyCard({
   const hasApplied = !!userApplication;
 
   const statusColors = {
-    TO_DO: "bg-slate-500/10 text-slate-500 border-slate-500/20",
-    IN_PROGRESS: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-    IN_REVIEW: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
-    DONE: "bg-green-500/10 text-green-500 border-green-500/20",
-    CANCELLED: "bg-red-500/10 text-red-500 border-red-500/20",
+    TO_DO: "bg-slate-500/10 text-slate-700 dark:text-slate-200 border-slate-500/30",
+    IN_PROGRESS: "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30",
+    IN_REVIEW: "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30",
+    DONE: "bg-green-600/10 text-green-800 dark:text-green-300 border-green-600/30",
+    CANCELLED: "bg-red-600/10 text-red-800 dark:text-red-300 border-red-600/30",
   };
 
   const difficultyColors: Record<string, string> = {
-    EASY: "text-green-500",
-    MEDIUM: "text-yellow-500",
-    HARD: "text-red-500",
+    EASY: "bg-green-600/10 text-green-800 dark:text-green-300 border-green-600/30",
+    MEDIUM: "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30",
+    HARD: "bg-red-600/10 text-red-800 dark:text-red-300 border-red-600/30",
   };
 
   const dueDate = bounty.timeToComplete
@@ -141,11 +169,14 @@ export function BountyCard({
       : null;
   const dueDateDetail =
     dueDate && bounty.status !== "DONE" && bounty.status !== "CANCELLED"
-      ? `${isOverdue ? "Overdue" : "Due"} ${formatDistanceToNow(dueDate, { addSuffix: true })}`
+      ? isOverdue
+        ? `Ended ${formatDistanceToNow(dueDate, { addSuffix: true }).replace(/^about /, "")}`
+        : `Due ${formatDistanceToNow(dueDate, { addSuffix: true })}`
       : null;
 
-  const dueDateColor = isOverdue
-    ? "text-red-500 border-red-500/30 bg-red-500/10"
+  const shouldShowUrgentRed = isOverdue && !!isAssignedToCurrentUser;
+  const dueDateColor = shouldShowUrgentRed
+    ? "text-red-800 dark:text-red-300 border-red-600/30 bg-red-600/10"
     : isDueSoon
       ? "text-yellow-500 border-yellow-500/30 bg-yellow-500/10"
       : "text-muted-foreground border-border bg-muted/30";
@@ -214,6 +245,12 @@ export function BountyCard({
     if ((e.target as HTMLElement).closest('button, a, [role="button"]')) return;
     onClick?.();
   };
+  const handleCardKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onClick?.();
+    }
+  };
 
   // ── KANBAN CARD (compact) ──────────────────────────────────────────────────
   if (viewMode === "kanban") {
@@ -222,6 +259,9 @@ export function BountyCard({
         <Card
           className="relative overflow-visible p-0.5 group transition-all hover:border-primary/50 hover:shadow-md bg-card/80 backdrop-blur-sm cursor-pointer"
           onClick={handleCardClick}
+          onKeyDown={handleCardKeyDown}
+          role="button"
+          tabIndex={0}
         >
           {isNew && (
             <span className="absolute -top-2 -right-2 z-10 inline-flex items-center text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-500 text-white border-2 border-background shadow-sm">
@@ -229,7 +269,7 @@ export function BountyCard({
             </span>
           )}
           <div className="p-2 space-y-2">
-            <h3 className="text-sm font-semibold leading-snug line-clamp-2 h-10 overflow-hidden group-hover:text-primary transition-colors">
+            <h3 className="font-sans text-sm font-semibold leading-snug line-clamp-2 h-10 overflow-hidden group-hover:text-primary transition-colors">
               {bounty.title}
             </h3>
             <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed h-10 overflow-hidden">
@@ -266,7 +306,7 @@ export function BountyCard({
               {isAssignedToCurrentUser && (
                 <Badge
                   variant="outline"
-                  className="text-[10px] h-4 px-1.5 border-purple-500/40 text-purple-500 bg-purple-500/5"
+                  className="text-[10px] h-4 px-1.5 border-blue-500/40 text-blue-700 dark:text-blue-300 bg-blue-500/10"
                 >
                   Yours
                 </Badge>
@@ -413,8 +453,11 @@ export function BountyCard({
     return (
       <>
         <Card
-          className="relative overflow-visible group transition-all hover:border-primary/50 bg-card/50 backdrop-blur-sm cursor-pointer"
+          className="relative overflow-visible group transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/70 cursor-pointer"
           onClick={handleCardClick}
+          onKeyDown={handleCardKeyDown}
+          role="button"
+          tabIndex={0}
         >
           {isNew && (
             <span className="absolute -top-2 -right-2 z-10 inline-flex items-center text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-500 text-white border-2 border-background shadow-sm">
@@ -430,7 +473,7 @@ export function BountyCard({
             </span>
           )}
           <div className="flex items-center gap-2.5 p-2.5 sm:gap-3 sm:p-3">
-            <Avatar className="h-10 w-10 shrink-0 rounded-xl border bg-muted">
+            <Avatar className="h-11 w-11 shrink-0 rounded-xl border">
               <AvatarImage
                 src={
                   bounty.team?.logo ||
@@ -440,13 +483,15 @@ export function BountyCard({
                 alt=""
                 className="rounded-xl object-cover"
               />
-              <AvatarFallback className="rounded-xl bg-gradient-to-br from-primary/20 via-violet-500/10 to-sky-500/20 font-semibold text-primary">
-                {bountyCreatorInitial(bounty)}
+              <AvatarFallback
+                className={`rounded-xl font-mono font-semibold ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}
+              >
+                {teamInitial(bounty.team?.name || bountyCreatorName(bounty)) || bountyCreatorInitial(bounty)}
               </AvatarFallback>
             </Avatar>
 
             <div className="min-w-0 flex-1">
-              <h3 className="flex items-center gap-1.5 truncate text-sm font-semibold transition-colors group-hover:text-primary sm:text-base">
+              <h3 className="flex items-center gap-1.5 font-sans line-clamp-2 text-sm font-semibold leading-snug transition-colors group-hover:text-primary sm:text-base">
                 {bounty.title}
                 {isSuggestedTask && (
                   <Badge
@@ -487,15 +532,21 @@ export function BountyCard({
                 >
                   {formatStatus(bounty.status)}
                 </Badge>
+                {bounty.difficulty && (
+                  <Badge
+                    variant="outline"
+                    className={`h-4 border px-1.5 text-[9px] ${difficultyColors[bounty.difficulty] ?? "border-border text-muted-foreground"}`}
+                  >
+                    {bounty.difficulty}
+                  </Badge>
+                )}
               </div>
             </div>
 
             <div className="shrink-0 text-right">
-              <p className="whitespace-nowrap text-sm font-bold">
-                {bounty.bountyAmount} ZEC
-              </p>
-              <p className="text-[10px] text-muted-foreground">
-                {bounty.difficulty}
+              <p className="flex items-center justify-end gap-1 whitespace-nowrap font-mono text-sm font-bold tabular-nums">
+                <Coins className="h-4 w-4 text-[var(--zec-gold)]" aria-hidden="true" />
+                {formatZecAmount(bounty.bountyAmount)}
               </p>
             </div>
 
@@ -601,8 +652,11 @@ export function BountyCard({
   return (
     <>
       <Card
-        className="relative overflow-visible group transition-all hover:border-primary/50 bg-card/50 backdrop-blur-sm cursor-pointer flex flex-col h-full"
+        className="relative flex h-full cursor-pointer flex-col overflow-visible rounded-xl border bg-card shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/70"
         onClick={handleCardClick}
+        onKeyDown={handleCardKeyDown}
+        role="button"
+        tabIndex={0}
       >
         {isNew && (
           <span className="absolute -top-2 -right-2 z-10 inline-flex items-center text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-500 text-white border-2 border-background shadow-sm">
@@ -611,11 +665,15 @@ export function BountyCard({
         )}
         <CardHeader className="p-4 flex-row items-start justify-between space-y-0">
           <div className="flex gap-3 items-center">
-            <Avatar className="h-10 w-10 border">
+            <Avatar className="h-11 w-11 border">
               <AvatarImage
                 src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
               />
-              <AvatarFallback>{bountyCreatorInitial(bounty)}</AvatarFallback>
+              <AvatarFallback
+                className={`font-mono ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}
+              >
+                {teamInitial(bounty.team?.name || bountyCreatorName(bounty)) || bountyCreatorInitial(bounty)}
+              </AvatarFallback>
             </Avatar>
             <div>
               <ProfileLink user={bounty.team ? null : bounty.createdByUser}>
@@ -623,7 +681,7 @@ export function BountyCard({
                   {bountyCreatorName(bounty)}
                 </p>
               </ProfileLink>
-              <h3 className="font-semibold line-clamp-1 leading-tight group-hover:text-primary transition-colors">
+              <h3 className="font-sans font-semibold line-clamp-2 min-h-10 leading-snug group-hover:text-primary transition-colors">
                 {bounty.title}
               </h3>
             </div>
@@ -680,7 +738,7 @@ export function BountyCard({
             {isAssignedToCurrentUser && (
               <Badge
                 variant="outline"
-                className="text-[10px] h-5 uppercase tracking-wider border-purple-500/50 text-purple-600 bg-purple-500/5 gap-1"
+                className="text-[10px] h-5 uppercase tracking-wider border-blue-500/50 text-blue-800 dark:text-blue-300 bg-blue-500/10 gap-1"
               >
                 Your Task
               </Badge>
@@ -735,8 +793,9 @@ export function BountyCard({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-bold text-xs imd:text-sm">
-              {bounty.bountyAmount} ZEC
+            <span className="flex items-center gap-1 font-mono font-bold text-sm tabular-nums">
+              <Coins className="h-4 w-4 text-[var(--zec-gold)]" aria-hidden="true" />
+              {formatZecAmount(bounty.bountyAmount)}
             </span>
             {canSubmitWork && (
               <Button

@@ -40,7 +40,7 @@ export function BountyPagination({
       className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row"
     >
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        Showing {startItem}–{endItem} of {totalItems} loaded
+        Showing {startItem}–{endItem} of {totalItems}
         {hasMore ? " · more available" : ""}
       </p>
       <div className="flex items-center gap-1">

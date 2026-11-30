@@ -255,7 +255,7 @@ export function FilterChip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm transition ${
+      className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm transition ${
         active
           ? "border-primary bg-primary/10 font-semibold text-primary"
           : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary"

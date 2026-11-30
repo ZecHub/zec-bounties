@@ -4,10 +4,21 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --bg: oklch(0.985 0.006 245);
+  --surface: oklch(1 0.004 245);
+  --text-primary: oklch(0.18 0.018 250);
+  --text-secondary: oklch(0.42 0.025 250);
+  --text-muted: oklch(0.55 0.02 250);
+  --accent: oklch(0.58 0.14 235);
+  --zec-gold: oklch(0.78 0.15 85);
+  --success: oklch(0.55 0.16 145);
+  --warning: oklch(0.68 0.16 75);
+  --danger: oklch(0.58 0.21 25);
+  --info: oklch(0.58 0.14 235);
+  --background: var(--bg);
+  --foreground: var(--text-primary);
+  --card: var(--surface);
+  --card-foreground: var(--text-primary);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
@@ -54,10 +65,21 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
+  --bg: #000000;
+  --surface: oklch(0.115 0.008 250);
+  --text-primary: oklch(0.94 0.01 245);
+  --text-secondary: oklch(0.76 0.018 245);
+  --text-muted: oklch(0.64 0.018 245);
+  --accent: oklch(0.68 0.14 235);
+  --zec-gold: oklch(0.78 0.15 85);
+  --success: oklch(0.72 0.16 145);
+  --warning: oklch(0.78 0.15 75);
+  --danger: oklch(0.68 0.19 25);
+  --info: oklch(0.68 0.14 235);
+  --background: var(--bg);
+  --foreground: var(--text-primary);
+  --card: var(--surface);
+  --card-foreground: var(--text-primary);
   --popover: oklch(0.145 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.985 0 0);
@@ -100,8 +122,16 @@
 }
 
 @theme inline {
-  --font-sans: "JetBrains Mono", "JetBrains Mono Fallback", monospace;
+  --font-sans: "Inter", "Inter Fallback", sans-serif;
   --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", monospace;
+  --text-display: 32px;
+  --text-h2: 24px;
+  --text-h3: 18px;
+  --text-body: 14px;
+  --text-small: 12px;
+  --text-caption: 11px;
+  --radius-card: 12px;
+  --spacing-page: 24px;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -159,21 +189,12 @@
   }
   body {
     @apply bg-background text-foreground selection:bg-primary selection:text-primary-foreground;
+    font-family: var(--font-sans);
     background-image:
       radial-gradient(
-        850px circle at 8% 0%,
-        color-mix(in oklab, var(--primary) 16%, transparent),
-        transparent 58%
-      ),
-      radial-gradient(
-        650px circle at 92% 18%,
-        color-mix(in oklab, var(--accent) 10%, transparent),
+        900px circle at 18% 0%,
+        color-mix(in oklab, var(--accent) 7%, transparent),
         transparent 62%
-      ),
-      linear-gradient(
-        145deg,
-        color-mix(in oklab, var(--background) 94%, var(--primary)),
-        var(--background) 70%
       );
     background-attachment: fixed;
   }
@@ -188,17 +209,28 @@
   }
 }
 
-/* Theme-tinted crystal surfaces for cards and section panels. */
+/* One consistent dark/card surface model across section panels and cards. */
 [data-slot="card"],
 section.rounded-xl.border,
 [class*="rounded-xl"][class*="border"][class*="bg-card"] {
-  background: color-mix(in oklab, var(--card) 68%, transparent) !important;
+  background: color-mix(in oklab, var(--surface) 82%, transparent) !important;
   border-color: color-mix(in oklab, var(--primary) 18%, var(--border));
+  border-radius: 12px;
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
   box-shadow:
-    0 18px 44px -28px color-mix(in oklab, var(--primary) 38%, transparent),
-    inset 0 1px 0 color-mix(in oklab, var(--foreground) 8%, transparent);
+    0 18px 44px -28px color-mix(in oklab, var(--primary) 34%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.dark [data-slot="card"],
+.dark section.rounded-xl.border,
+.dark [class*="rounded-xl"][class*="border"][class*="bg-card"] {
+  background: color-mix(in oklab, var(--surface) 72%, transparent) !important;
+  border-color: color-mix(in oklab, var(--primary) 24%, var(--border));
+  box-shadow:
+    0 18px 48px -26px color-mix(in oklab, var(--primary) 42%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--foreground) 11%, transparent);
 }
 
 @keyframes seal-in {
@@ -279,9 +311,11 @@ section.rounded-xl.border,
 }
 
 .dark[data-color-theme="ocean"] {
-  --background: oklch(0.16 0.03 230);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.012 230);
   --foreground: oklch(0.92 0.01 220);
-  --card: oklch(0.2 0.03 230);
+  --card: var(--surface);
   --card-foreground: oklch(0.92 0.01 220);
   --popover: oklch(0.2 0.03 230);
   --popover-foreground: oklch(0.92 0.01 220);
@@ -350,9 +384,11 @@ section.rounded-xl.border,
 }
 
 .dark[data-color-theme="sunset"] {
-  --background: oklch(0.17 0.025 30);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.012 30);
   --foreground: oklch(0.93 0.015 50);
-  --card: oklch(0.21 0.03 30);
+  --card: var(--surface);
   --card-foreground: oklch(0.93 0.015 50);
   --popover: oklch(0.21 0.03 30);
   --popover-foreground: oklch(0.93 0.015 50);
@@ -421,9 +457,11 @@ section.rounded-xl.border,
 }
 
 .dark[data-color-theme="forest"] {
-  --background: oklch(0.15 0.025 150);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.012 150);
   --foreground: oklch(0.92 0.015 140);
-  --card: oklch(0.19 0.03 150);
+  --card: var(--surface);
   --card-foreground: oklch(0.92 0.015 140);
   --popover: oklch(0.19 0.03 150);
   --popover-foreground: oklch(0.92 0.015 140);
@@ -492,9 +530,11 @@ section.rounded-xl.border,
 }
 
 .dark[data-color-theme="ledger"] {
-  --background: oklch(0.17 0.012 245);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.008 245);
   --foreground: oklch(0.92 0.006 240);
-  --card: oklch(0.195 0.012 245);
+  --card: var(--surface);
   --card-foreground: oklch(0.92 0.006 240);
   --popover: oklch(0.195 0.012 245);
   --popover-foreground: oklch(0.92 0.006 240);

@@ -400,7 +400,7 @@ export function AdminNavbar({
                       className={cn(
                         "flex items-center gap-3 px-3 py-3 rounded-lg border",
                         activeIsTeam
-                          ? "bg-violet-50 border-violet-200 dark:bg-violet-950/30 dark:border-violet-800"
+                          ? "bg-blue-50 border-blue-200 dark:bg-blue-950/30 dark:border-blue-800"
                           : "bg-sky-50 border-sky-200 dark:bg-sky-950/30 dark:border-sky-800",
                       )}
                     >
@@ -408,12 +408,12 @@ export function AdminNavbar({
                         className={cn(
                           "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
                           activeIsTeam
-                            ? "bg-violet-100 dark:bg-violet-900"
+                            ? "bg-blue-100 dark:bg-blue-900"
                             : "bg-sky-100 dark:bg-sky-900",
                         )}
                       >
                         {activeIsTeam ? (
-                          <Building2 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                          <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         ) : (
                           <User className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                         )}
@@ -423,7 +423,7 @@ export function AdminNavbar({
                           className={cn(
                             "text-xs font-semibold truncate",
                             activeIsTeam
-                              ? "text-violet-700 dark:text-violet-300"
+                              ? "text-blue-700 dark:text-blue-300"
                               : "text-sky-700 dark:text-sky-300",
                           )}
                         >
@@ -433,7 +433,7 @@ export function AdminNavbar({
                           className={cn(
                             "text-[11px]",
                             activeIsTeam
-                              ? "text-violet-500 dark:text-violet-400"
+                              ? "text-blue-500 dark:text-blue-400"
                               : "text-sky-500 dark:text-sky-400",
                           )}
                         >

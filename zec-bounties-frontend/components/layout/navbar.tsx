@@ -210,7 +210,7 @@ export function Navbar({
           </div>
 
           {/* Public navigation */}
-          <div className="hidden xl:flex items-center space-x-5 text-sm font-medium mr-4">
+          <div className="hidden xl:flex items-center space-x-5 font-mono text-sm font-medium mr-4">
             <Link
               href={currentUser ? "/home#opportunities" : "/#opportunities"}
               className="transition-colors hover:text-primary"
@@ -319,7 +319,8 @@ export function Navbar({
             {!currentUser ? (
               <Button
                 onClick={() => router.push("/login")}
-                className="gap-2 h-9 px-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                variant="outline"
+                className="gap-2 h-9 px-4 border-primary/60 text-primary hover:bg-primary/10"
               >
                 <LogIn className="h-4 w-4" />
                 Sign In
@@ -432,7 +433,8 @@ export function Navbar({
                           router.push("/login");
                           setMobileMenuOpen(false);
                         }}
-                        className="gap-2 w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                        variant="outline"
+                        className="gap-2 w-full border-primary/60 text-primary hover:bg-primary/10"
                       >
                         <LogIn className="h-4 w-4" />
                         Sign In

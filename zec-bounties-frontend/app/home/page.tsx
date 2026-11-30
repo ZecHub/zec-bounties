@@ -20,10 +20,8 @@ import { Button } from "@/components/ui/button";
 import {
   LayoutGrid,
   List,
-  Grid3X3,
   Plus,
   ArrowRight,
-  Loader2,
   Ban,
   ArrowUpRight,
   ChevronDown,
@@ -52,6 +50,7 @@ import type { BountyStatus } from "@/lib/types";
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
   filterAndSortBounties,
+  isPublicTestBounty,
   readBountyBoardFilters,
   writeBountyBoardFilters,
   type BountyBoardFilters,
@@ -92,33 +91,6 @@ const KANBAN_COLUMNS: {
     color: "border-t-green-500",
     dotColor: "bg-green-500",
   },
-];
-
-// Windows 98-style defrag map colors (inspired by classic Disk Defragmenter)
-const DEFRAG_STATUS_COLORS: Record<BountyStatus, string> = {
-  TO_DO: "bg-cyan-400", // free / pending
-  IN_PROGRESS: "bg-blue-800", // allocated / in use
-  IN_REVIEW: "bg-red-500", // fragmented / needs attention
-  DONE: "bg-blue-500", // contiguous / completed
-  CANCELLED: "bg-zinc-700",
-};
-
-const DEFRAG_LEGEND: { status: BountyStatus; label: string; color: string }[] =
-  [
-    { status: "TO_DO", label: "Todo", color: "bg-cyan-400" },
-    { status: "IN_PROGRESS", label: "In Progress", color: "bg-blue-800" },
-    { status: "IN_REVIEW", label: "In Review", color: "bg-red-500" },
-    { status: "DONE", label: "Done", color: "bg-blue-500" },
-    { status: "CANCELLED", label: "Cancelled", color: "bg-zinc-700" },
-  ];
-
-// Order for defrag map so same-status blocks form contiguous runs (classic look)
-const STATUS_ORDER: BountyStatus[] = [
-  "TO_DO",
-  "IN_PROGRESS",
-  "IN_REVIEW",
-  "DONE",
-  "CANCELLED",
 ];
 
 // YYYY-MM-DD in the user's local timezone, `days` from today
@@ -195,7 +167,7 @@ function HomeContent() {
   const [daoProposals, setDaoProposals] = useState<DaoProposal[]>([]);
   const [daoProposalsLoading, setDaoProposalsLoading] = useState(true);
   const [daoProposalsError, setDaoProposalsError] = useState(false);
-  const [viewMode, setViewMode] = useState<"grid" | "list" | "defrag">("list");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [isNewBountyModalOpen, setIsNewBountyModalOpen] = useState(false);
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -259,9 +231,16 @@ function HomeContent() {
     if (activeTeamId) fetchTeamBounties(activeTeamId);
   }, [activeTeamId]);
 
-  const sourceBounties = activeTeamId
+  const rawSourceBounties = activeTeamId
     ? (teamBounties[activeTeamId] ?? [])
     : bounties;
+  const sourceBounties = useMemo(
+    () =>
+      currentUser?.role === "ADMIN"
+        ? rawSourceBounties
+        : rawSourceBounties.filter((bounty) => !isPublicTestBounty(bounty)),
+    [rawSourceBounties, currentUser?.role],
+  );
   const sourceLoading = activeTeamId
     ? !!teamBountiesLoading[activeTeamId]
     : bountiesLoading;
@@ -278,16 +257,25 @@ function HomeContent() {
   );
 
   const categoryFilteredBounties = useMemo(() => {
-    return filterAndSortBounties(sourceBounties, {
-      ...filters,
-      repo: "all",
-      sort: "newest",
-    });
-  }, [sourceBounties, filters]);
+    return filterAndSortBounties(
+      sourceBounties,
+      {
+        ...filters,
+        repo: "all",
+        sort: "newest",
+      },
+      currentUser?.role === "ADMIN",
+    );
+  }, [sourceBounties, filters, currentUser?.role]);
 
   const filteredBounties = useMemo(
-    () => filterAndSortBounties(sourceBounties, filters),
-    [sourceBounties, filters],
+    () =>
+      filterAndSortBounties(
+        sourceBounties,
+        filters,
+        currentUser?.role === "ADMIN",
+      ),
+    [sourceBounties, filters, currentUser?.role],
   );
 
   const paginatedBounties = useMemo(
@@ -307,17 +295,6 @@ function HomeContent() {
       })),
     [paginatedBounties],
   );
-
-  const defragBounties = useMemo(() => {
-    return [...paginatedBounties].sort((a, b) => {
-      const ai = STATUS_ORDER.indexOf(a.status);
-      const bi = STATUS_ORDER.indexOf(b.status);
-      if (ai !== bi) return ai - bi;
-      return (
-        new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime()
-      );
-    });
-  }, [paginatedBounties]);
 
   const missingUA = !currentUser?.UA_address;
   const topEarnerVisibleCount = Math.min(
@@ -382,10 +359,10 @@ function HomeContent() {
         .slice(0, 5),
     [countedBounties],
   );
-  const openBountyCount = countedBounties.filter(
+  const openBountyCount = filteredBounties.filter(
     (bounty) => bounty.status === "TO_DO",
   ).length;
-  const visibleRewards = countedBounties.reduce(
+  const visibleRewards = filteredBounties.reduce(
     (total, bounty) => total + bounty.bountyAmount,
     0,
   );
@@ -579,30 +556,29 @@ function HomeContent() {
         onSearchChange={(value) => updateFilter("query", value)}
       />
 
-      <div className="mx-auto w-full max-w-[1360px] px-3 py-5 sm:px-5 sm:py-7">
-        <section className="mb-5 overflow-hidden rounded-xl bg-gradient-to-r from-violet-600 via-violet-600 to-indigo-600 px-5 py-5 text-white shadow-sm sm:px-7">
+      <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-5 sm:py-7">
+        <section className="mb-5 min-h-[112px] rounded-xl border border-border bg-card px-5 py-5 shadow-sm sm:px-7">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
-              <Avatar className="h-10 w-10 border border-white/30">
+              <Avatar className="h-10 w-10 border border-border">
                 <AvatarImage
                   src={currentUser?.avatar || undefined}
                   alt=""
                 />
-                <AvatarFallback className="bg-white/20 text-white">
+                <AvatarFallback className="bg-primary/10 text-primary">
                   {currentUser?.name?.charAt(0).toUpperCase() ?? "Z"}
                 </AvatarFallback>
               </Avatar>
               <div>
-                <p className="text-sm font-semibold text-white/75">
-                  ZEC Bounties
+                <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-primary">
+                  ZecHub Community Funding
                 </p>
-                <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-                  Welcome back
-                  {currentUser?.nickname || currentUser?.name
-                    ? `, ${currentUser.nickname || currentUser.name}`
-                    : ""}
+                <h1 className="mt-1 font-mono text-xl font-bold tracking-tight sm:text-2xl">
+                  {currentUser
+                    ? `Welcome back, ${currentUser.nickname || currentUser.name || "Contributor"}`
+                    : "Welcome to ZEC Bounties"}
                 </h1>
-                <p className="mt-0.5 text-sm text-white/75">
+                <p className="mt-1 text-sm text-muted-foreground">
                   Find meaningful work and earn ZEC for your contribution.
                 </p>
               </div>
@@ -618,7 +594,7 @@ function HomeContent() {
                         : "An admin has disabled task creation for your account"
                     : undefined
                 }
-                className={`w-full bg-white text-violet-700 hover:bg-white/90 sm:w-auto ${
+                className={`w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto ${
                   taskCreationBlocked ? "opacity-50" : ""
                 }`}
                 onClick={handleNewBounty}
@@ -633,7 +609,7 @@ function HomeContent() {
               <Link href="/my-bounties" className="w-full sm:w-auto">
                 <Button
                   variant="outline"
-                  className="w-full border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white sm:w-auto"
+                  className="w-full border-primary/50 bg-transparent text-primary hover:bg-primary/10 sm:w-auto"
                 >
                   My Bounties <ArrowRight className="ml-2 h-4 w-4" />
                 </Button>
@@ -662,10 +638,10 @@ function HomeContent() {
               <section id="opportunities" className="scroll-mt-20">
                 <div className="mb-4">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
                       Browse opportunities
                     </p>
-                    <h2 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
+                    <h2 className="mt-1 font-mono text-xl font-bold tracking-tight sm:text-2xl">
                       Find your next bounty
                     </h2>
                   </div>
@@ -695,7 +671,7 @@ function HomeContent() {
                 </div>
               </section>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 sm:pb-4 border-b">
-                <h2 className="truncate text-base sm:text-xl font-bold">
+                <h2 className="truncate font-mono text-base sm:text-xl font-bold">
                   {activeTeamId
                     ? `${communities.find((c) => c.id === activeTeamId)?.name ?? "Team"} Bounties`
                     : showDone
@@ -926,29 +902,22 @@ function HomeContent() {
                   <Button
                     variant={viewMode === "grid" ? "secondary" : "ghost"}
                     size="icon"
-                    className="h-8 w-8"
+                    className="h-11 w-11"
                     onClick={() => setViewMode("grid")}
                     title="Grid view"
+                    aria-label="Grid view"
                   >
                     <LayoutGrid className="h-4 w-4" />
                   </Button>
                   <Button
                     variant={viewMode === "list" ? "secondary" : "ghost"}
                     size="icon"
-                    className="h-8 w-8"
+                    className="h-11 w-11"
                     onClick={() => setViewMode("list")}
                     title="List view"
+                    aria-label="List view"
                   >
                     <List className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant={viewMode === "defrag" ? "secondary" : "ghost"}
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => setViewMode("defrag")}
-                    title="Defrag map view"
-                  >
-                    <Grid3X3 className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
@@ -980,9 +949,10 @@ function HomeContent() {
               )}
 
               {sourceLoading && sourceBounties.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 sm:py-20">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
-                  <p className="text-muted-foreground">Loading bounties...</p>
+                <div className="grid grid-cols-1 gap-3 imd:grid-cols-2" aria-label="Loading bounties">
+                  {[0, 1, 2, 3].map((item) => (
+                    <div key={item} className="h-44 animate-pulse rounded-xl border bg-card" />
+                  ))}
                 </div>
               ) : filteredBounties.length === 0 ? (
                 <div className="text-center py-12 sm:py-20 px-4 border rounded-xl bg-muted/20">
@@ -991,54 +961,20 @@ function HomeContent() {
                     {activeCategory !== "All" ? ` in ${activeCategory}` : ""}
                     {searchQuery ? " matching your search" : ""}.
                   </p>
+                  <Button type="button" variant="outline" className="mt-4" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
                 </div>
               ) : viewMode === "grid" ? (
-                <div className="overflow-x-auto pb-4 -mx-1 px-1">
-                  <div className="flex gap-3 sm:gap-4 items-start min-w-max snap-x snap-mandatory">
-                    {kanbanGroups.map((col) => (
-                      <div
-                        key={col.status}
-                        className="snap-start flex flex-col gap-3 w-[80vw] max-w-72 sm:w-72 flex-shrink-0"
-                      >
-                        <div
-                          className={`rounded-lg border border-t-2 bg-muted/30 px-3 py-2 flex items-center justify-between ${col.color}`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`h-2 w-2 rounded-full ${col.dotColor}`}
-                            />
-                            <span className="text-sm font-semibold">
-                              {col.label}
-                            </span>
-                          </div>
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] h-5 px-1.5"
-                          >
-                            {col.bounties.length}
-                          </Badge>
-                        </div>
-                        <div className="flex flex-col gap-3">
-                          {col.bounties.length === 0 ? (
-                            <div className="rounded-lg border border-dashed bg-muted/10 py-8 flex items-center justify-center">
-                              <p className="text-xs text-muted-foreground">
-                                No bounties
-                              </p>
-                            </div>
-                          ) : (
-                            col.bounties.map((bounty) => (
-                              <BountyCard
-                                key={bounty.id}
-                                bounty={bounty}
-                                viewMode="kanban"
-                                onClick={() => openBounty(bounty)}
-                              />
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                <div className="grid grid-cols-1 gap-3 imd:grid-cols-2">
+                  {paginatedBounties.map((bounty) => (
+                    <BountyCard
+                      key={bounty.id}
+                      bounty={bounty}
+                      viewMode="grid"
+                      onClick={() => openBounty(bounty)}
+                    />
+                  ))}
                 </div>
               ) : viewMode === "list" ? (
                 <div className="space-y-8">
@@ -1047,16 +983,9 @@ function HomeContent() {
                     .map((col) => (
                       <div key={col.status} className="space-y-3">
                         <div className="flex items-center gap-2">
-                          <span
-                            className={`h-2 w-2 rounded-full ${col.dotColor}`}
-                          />
-                          <h3 className="text-sm font-semibold">{col.label}</h3>
-                          <Badge
-                            variant="secondary"
-                            className="text-[10px] h-5 px-1.5"
-                          >
-                            {col.bounties.length}
-                          </Badge>
+                          <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-primary">
+                            {col.label} · {col.bounties.length}
+                          </p>
                           <div className="flex-1 border-t border-border/50 ml-1" />
                         </div>
                         <div className="flex flex-col gap-2">
@@ -1072,63 +1001,7 @@ function HomeContent() {
                       </div>
                     ))}
                 </div>
-              ) : (
-                // defrag view
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                    {DEFRAG_LEGEND.map((item) => (
-                      <div
-                        key={item.status}
-                        className="flex items-center gap-1.5"
-                      >
-                        <span
-                          className={`inline-block h-3 w-3 border border-black/80 ${item.color}`}
-                        />
-                        <span>{item.label}</span>
-                      </div>
-                    ))}
-                    <span className="w-full sm:w-auto sm:ml-auto text-[11px] opacity-70">
-                      {paginatedBounties.length} bounties · click a block to open
-                    </span>
-                  </div>
-                  <div
-                    className="rounded border border-border bg-black p-1.5 overflow-hidden"
-                    style={{
-                      // Classic dense map look
-                      imageRendering: "pixelated",
-                    }}
-                  >
-                    <div className="grid gap-px [grid-template-columns:repeat(auto-fill,10px)] sm:[grid-template-columns:repeat(auto-fill,14px)] justify-start">
-                      {defragBounties.map((bounty) => {
-                        const color =
-                          DEFRAG_STATUS_COLORS[bounty.status] ?? "bg-zinc-600";
-                        return (
-                          <button
-                            key={bounty.id}
-                            type="button"
-                            title={`${bounty.title} — ${formatStatus(bounty.status)}`}
-                            onClick={() => openBounty(bounty)}
-                            className={`
-                              relative h-[10px] w-[10px] sm:h-[14px] sm:w-[14px]
-                              border border-black/90 ${color}
-                              hover:z-10 hover:scale-[1.8] hover:border-white
-                              focus:outline-none focus:ring-1 focus:ring-white
-                              transition-transform duration-75
-                              cursor-pointer
-                            `}
-                          >
-                            {/* center "data" pixel for Done / In Progress (classic map look) */}
-                            {(bounty.status === "DONE" ||
-                              bounty.status === "IN_PROGRESS") && (
-                              <span className="absolute inset-0 m-auto h-1 w-1 rounded-full bg-white/80 pointer-events-none" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
+              ) : null}
 
               <BountyPagination
                 currentPage={currentPage}
@@ -1141,10 +1014,10 @@ function HomeContent() {
               <section id="grants" className="scroll-mt-20 pt-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
                       ZecHub Community funding
                     </p>
-                    <h2 className="mt-1 text-xl font-bold tracking-tight">
+                    <h2 className="mt-1 font-mono text-xl font-bold tracking-tight">
                       DAO Grants
                     </h2>
                   </div>
@@ -1193,7 +1066,13 @@ function HomeContent() {
                           </span>
                           <Badge
                             variant="secondary"
-                            className="shrink-0 capitalize"
+                            className={`shrink-0 capitalize ${
+                              /executed|passed|completed/i.test(proposal.status)
+                                ? "border-green-600/30 bg-green-600/10 text-green-800 dark:text-green-300"
+                                : /reject|fail/i.test(proposal.status)
+                                  ? "border-red-600/30 bg-red-600/10 text-red-800 dark:text-red-300"
+                                  : "border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-300"
+                            }`}
                           >
                             {proposal.status.replaceAll("_", " ")}
                           </Badge>
@@ -1211,44 +1090,42 @@ function HomeContent() {
             <section className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border bg-card p-4">
                 <p className="text-xs text-muted-foreground">Open bounties</p>
-                <p className="mt-1 text-2xl font-bold tabular-nums">
-                  {openBountyCount}
+                <p className="mt-1 font-mono text-2xl font-bold tabular-nums">
+                  {openBountyCount === 0 ? "None" : openBountyCount}
                 </p>
               </div>
               <div className="rounded-xl border bg-card p-4">
                 <p className="text-xs text-muted-foreground">Loaded rewards</p>
-                <p className="mt-1 flex items-center gap-1.5 text-xl font-bold tabular-nums">
-                  <Coins className="h-4 w-4 text-primary" />
-                  {visibleRewards.toLocaleString(undefined, {
-                    maximumFractionDigits: 4,
-                  })}
+                <p className="mt-1 flex items-center gap-1.5 font-mono text-xl font-bold tabular-nums">
+                  <Coins className="h-4 w-4 text-[var(--zec-gold)]" />
+                  {visibleRewards.toFixed(visibleRewards >= 1 ? 3 : 4)}
                 </p>
                 <p className="text-[11px] text-muted-foreground">ZEC</p>
               </div>
             </section>
 
             <section className="rounded-xl border bg-card p-4">
-              <h2 className="text-sm font-semibold">How it works</h2>
+              <h2 className="font-mono text-sm font-semibold">How it works</h2>
               <ol className="mt-4 space-y-4">
                 {[
                   {
                     title: "Complete your profile",
                     description: "Add your skills and a payout address.",
                     icon: UserRound,
-                    iconClass: "text-sky-600",
+                    iconClass: "text-primary",
                   },
                   {
                     title: "Choose a bounty",
                     description: "Apply to tasks that match your experience.",
                     icon: Search,
-                    iconClass: "text-violet-600",
+                    iconClass: "text-primary",
                   },
                   {
                     title: "Get paid in ZEC",
                     description:
                       "Submit approved work and receive your reward.",
                     icon: Coins,
-                    iconClass: "text-amber-600",
+                    iconClass: "text-primary",
                   },
                 ].map(({ title, description, icon: StepIcon, iconClass }) => (
                   <li key={title} className="flex gap-3">
@@ -1276,89 +1153,57 @@ function HomeContent() {
 
             <section className="rounded-xl border bg-card p-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 id="top-earners-title" className="text-sm font-semibold">
+                <h2 id="top-earners-title" className="font-mono text-sm font-semibold">
                   Top earners
                 </h2>
                 <Link
                   href="/leaderboard"
-                  className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium text-primary hover:underline"
                 >
                   Leaderboard <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
-              {leaderboard.length === 0 ? (
-                <p className="py-3 text-xs text-muted-foreground">
-                  Leaderboard data is not available right now.
+              {leaderboard.filter((earner) => earner.completed != null).length === 0 ? (
+                <p className="py-3 text-sm text-muted-foreground">
+                  Leaderboard updates as bounties are paid
                 </p>
               ) : (
-                <>
-                  <div
-                    role="region"
-                    aria-labelledby="top-earners-title"
-                    aria-roledescription="carousel"
-                    aria-label="Top earners scrolling vertically"
-                    className="mt-2 overflow-hidden"
-                    style={{
-                      height: `${topEarnerVisibleCount * TOP_EARNER_ROW_HEIGHT}px`,
-                    }}
-                  >
-                    <ol
-                      className={`divide-y ${
-                        topEarnerAutoScroll ? "top-earners-flow" : ""
-                      }`}
-                      style={
-                        topEarnerAutoScroll ? topEarnerTrackStyle : undefined
-                      }
-                    >
-                      {topEarnerRows.map((earner, index) => {
-                        const isClone = index >= leaderboard.length;
-                        return (
-                          <li
-                            key={`${earner.id}-${
-                              isClone ? "clone" : "original"
-                            }`}
-                            className="flex h-11 items-center gap-2.5"
-                            aria-hidden={isClone || undefined}
-                          >
-                            <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">
-                              {(index % leaderboard.length) + 1}
-                            </span>
-                            <Avatar className="h-7 w-7 shrink-0">
-                              <AvatarImage
-                                src={earner.avatar ?? undefined}
-                                alt=""
-                              />
-                              <AvatarFallback className="text-[10px]">
-                                {earner.name.charAt(0).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                              {earner.nickname || earner.name}
-                            </span>
-                            <span
-                              aria-label={
-                                earner.completed == null
-                                  ? "Count unavailable"
-                                  : `Count ${earner.completed.toLocaleString()}`
-                              }
-                              className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                            >
-                              {earner.completed == null
-                                ? "—"
-                                : earner.completed.toLocaleString()}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  </div>
-                </>
+                <ol className="mt-2 divide-y">
+                  {leaderboard
+                    .filter((earner) => earner.completed != null)
+                    .slice(0, 5)
+                    .map((earner, index) => (
+                      <li key={earner.id} className="flex h-11 items-center gap-2.5">
+                        <span className="w-4 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                          {index + 1}
+                        </span>
+                        <Avatar className="h-7 w-7 shrink-0">
+                          <AvatarImage src={earner.avatar ?? undefined} alt="" />
+                          <AvatarFallback className="text-[10px]">
+                            {earner.name.charAt(0).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                          {earner.nickname || earner.name}
+                        </span>
+                        <span
+                          aria-label={`${earner.completed?.toLocaleString()} ZEC completed`}
+                          className="shrink-0 font-mono text-xs tabular-nums"
+                        >
+                          {earner.completed?.toLocaleString(undefined, {
+                            minimumFractionDigits: 3,
+                            maximumFractionDigits: 4,
+                          })} ZEC
+                        </span>
+                      </li>
+                    ))}
+                </ol>
               )}
             </section>
 
             <section className="rounded-xl border bg-card p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold">Recently updated</h2>
+                <h2 className="font-mono text-sm font-semibold">Recently updated</h2>
                 <span className="text-xs text-muted-foreground">
                   {recentBounties.length}
                 </span>
@@ -1401,7 +1246,7 @@ function HomeContent() {
       <footer className="mt-10 border-t bg-muted/20">
         <div className="mx-auto grid w-full max-w-[1360px] gap-8 px-4 py-8 sm:grid-cols-2 sm:px-6 lg:grid-cols-[minmax(0,1fr)_repeat(3,140px)]">
           <div>
-            <Link href="/home" className="text-lg font-bold tracking-tight">
+            <Link href="/home" className="font-mono text-lg font-bold tracking-tight">
               <span className="text-primary">ZEC</span> Bounties
             </Link>
             <p className="mt-2 max-w-md text-sm text-muted-foreground">
@@ -1417,7 +1262,7 @@ function HomeContent() {
             </a>
           </div>
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wide">Opportunities</h2>
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Opportunities</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li><a href="#opportunities" className="hover:text-foreground">Bounties</a></li>
               <li><Link href="/my-bounties" className="hover:text-foreground">My Bounties</Link></li>
@@ -1425,7 +1270,7 @@ function HomeContent() {
             </ul>
           </div>
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wide">Explore</h2>
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Explore</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li><Link href="/leaderboard" className="hover:text-foreground">Leaderboard</Link></li>
               <li><Link href="/teams" className="hover:text-foreground">Teams</Link></li>
@@ -1433,7 +1278,7 @@ function HomeContent() {
             </ul>
           </div>
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wide">About</h2>
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">About</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li><Link href="/docs/faq" className="hover:text-foreground">FAQ</Link></li>
               <li><Link href="/docs/privacy-payments" className="hover:text-foreground">Privacy &amp; payments</Link></li>
@@ -1442,7 +1287,7 @@ function HomeContent() {
           </div>
         </div>
         <div className="border-t">
-          <p className="mx-auto w-full max-w-[1360px] px-4 py-3 text-xs text-muted-foreground sm:px-6">
+          <p className="mx-auto w-full max-w-[1360px] px-4 py-3 font-mono text-xs text-muted-foreground sm:px-6">
             © {new Date().getFullYear()} ZEC Bounties. Built for the Zcash community.
           </p>
         </div>
