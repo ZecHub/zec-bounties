@@ -20,9 +20,7 @@ import { Button } from "@/components/ui/button";
 import {
   LayoutGrid,
   List,
-  Plus,
   ArrowRight,
-  Ban,
   ArrowUpRight,
   ChevronDown,
   Coins,
@@ -58,6 +56,10 @@ import {
 import { formatStatus } from "@/lib/utils";
 import { MobileNavShell } from "@/components/layout/mobile-nav-shell";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
+import { HeroCarousel } from "@/components/hero-carousel";
+import { socialLinks } from "@/lib/social-links";
+import { RxDiscordLogo } from "react-icons/rx";
+import { FaXTwitter, FaGithub } from "react-icons/fa6";
 import { formatDistanceToNow } from "date-fns";
 // import { useRoleGuard } from "@/hooks/use-role-guard";
 
@@ -557,66 +559,14 @@ function HomeContent() {
       />
 
       <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-5 sm:py-7">
-        <section className="mb-5 min-h-[112px] rounded-xl border border-border bg-card px-5 py-5 shadow-sm sm:px-7">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <Avatar className="h-10 w-10 border border-border">
-                <AvatarImage
-                  src={currentUser?.avatar || undefined}
-                  alt=""
-                />
-                <AvatarFallback className="bg-primary/10 text-primary">
-                  {currentUser?.name?.charAt(0).toUpperCase() ?? "Z"}
-                </AvatarFallback>
-              </Avatar>
-              <div>
-                <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-primary">
-                  ZecHub Community Funding
-                </p>
-                <h1 className="mt-1 font-mono text-xl font-bold tracking-tight sm:text-2xl">
-                  {currentUser
-                    ? `Welcome back, ${currentUser.nickname || currentUser.name || "Contributor"}`
-                    : "Welcome to ZEC Bounties"}
-                </h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Find meaningful work and earn ZEC for your contribution.
-                </p>
-              </div>
-            </div>
-            <div className="flex gap-2 sm:shrink-0">
-              <Button
-                title={
-                  taskCreationBlocked
-                    ? bountyQuota?.postEligibility?.mode === "closed"
-                      ? "Bounty suggestions are currently closed"
-                      : bountyQuota?.postEligibility?.allowed === false
-                        ? `Complete ${bountyQuota.postEligibility.required} bounties to post your own`
-                        : "An admin has disabled task creation for your account"
-                    : undefined
-                }
-                className={`w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto ${
-                  taskCreationBlocked ? "opacity-50" : ""
-                }`}
-                onClick={handleNewBounty}
-              >
-                {taskCreationBlocked ? (
-                  <Ban className="mr-2 h-4 w-4" />
-                ) : (
-                  <Plus className="mr-2 h-4 w-4" />
-                )}{" "}
-                New Bounty
-              </Button>
-              <Link href="/my-bounties" className="w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  className="w-full border-primary/50 bg-transparent text-primary hover:bg-primary/10 sm:w-auto"
-                >
-                  My Bounties <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </section>
+        <HeroCarousel
+          onNewBounty={handleNewBounty}
+          currentUserName={
+            currentUser
+              ? currentUser.nickname || currentUser.name || "Contributor"
+              : undefined
+          }
+        />
 
         <NewBountyModal
           open={isNewBountyModalOpen}
@@ -1260,6 +1210,7 @@ function HomeContent() {
             >
               Explore ZecHub <ExternalLink className="h-3.5 w-3.5" />
             </a>
+            
           </div>
           <div>
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Opportunities</h2>
@@ -1287,9 +1238,29 @@ function HomeContent() {
           </div>
         </div>
         <div className="border-t">
-          <p className="mx-auto w-full max-w-[1360px] px-4 py-3 font-mono text-xs text-muted-foreground sm:px-6">
-            © {new Date().getFullYear()} ZEC Bounties. Built for the Zcash community.
-          </p>
+          <div className="mx-auto flex w-full max-w-[1360px] flex-col items-center justify-between gap-3 px-4 py-3 sm:flex-row sm:px-6">
+            <p className="text-center font-mono text-xs text-muted-foreground sm:text-left">
+              © {new Date().getFullYear()} ZEC Bounties. Built for the Zcash community.
+            </p>
+            <nav aria-label="ZecHub social links" className="flex items-center gap-1">
+              {[
+                { key: "discord", href: socialLinks.discord.href, label: socialLinks.discord.label, Icon: RxDiscordLogo },
+                { key: "x", href: socialLinks.x.href, label: socialLinks.x.label, Icon: FaXTwitter },
+                { key: "github", href: socialLinks.github.href, label: socialLinks.github.label, Icon: FaGithub },
+              ].map(({ key, href, label, Icon }) => (
+                <a
+                  key={key}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={label}
+                  className="flex h-11 w-11 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-9"
+                >
+                  <Icon className="h-4 w-4" />
+                </a>
+              ))}
+            </nav>
+          </div>
         </div>
       </footer>
     </main>
