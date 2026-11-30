@@ -341,7 +341,7 @@ export function MarkdownContent({
   );
 }
 
-// ── Editor with Write / Preview tabs ────────────────────────────────────────
+// ── Editor with Markdown / Raw tabs ─────────────────────────────────────────
 
 export function MarkdownEditor({
   id,
@@ -367,16 +367,27 @@ export function MarkdownEditor({
   required?: boolean;
 }) {
   return (
-    <Tabs defaultValue="write" className={cn("w-full", className)}>
+    <Tabs defaultValue="raw" className={cn("w-full", className)}>
       <TabsList className="mb-2 h-7">
-        <TabsTrigger value="write" className="px-2 py-1 text-xs">
-          Write
+        <TabsTrigger value="md" className="px-2 py-1 text-xs">
+          Markdown
         </TabsTrigger>
-        <TabsTrigger value="preview" className="px-2 py-1 text-xs">
-          Preview
+        <TabsTrigger value="raw" className="px-2 py-1 text-xs">
+          Raw
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="write">
+      <TabsContent value="md">
+        <div className="min-h-[120px] rounded-md border bg-muted/30 p-3">
+          {value?.trim() ? (
+            <MarkdownRenderer content={value} />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Nothing to preview yet. Use Markdown in the Raw tab.
+            </p>
+          )}
+        </div>
+      </TabsContent>
+      <TabsContent value="raw">
         <Textarea
           id={id}
           value={value}
@@ -388,17 +399,6 @@ export function MarkdownEditor({
           aria-describedby={ariaDescribedBy}
           required={required}
         />
-      </TabsContent>
-      <TabsContent value="preview">
-        <div className="min-h-[120px] rounded-md border bg-muted/30 p-3">
-          {value?.trim() ? (
-            <MarkdownRenderer content={value} />
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Nothing to preview yet. Use Markdown in the Write tab.
-            </p>
-          )}
-        </div>
       </TabsContent>
     </Tabs>
   );
