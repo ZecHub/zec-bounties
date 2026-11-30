@@ -152,6 +152,7 @@ function HomeContent() {
     fetchTeamBounties,
     loadMoreTeamBounties,
     leaderboard,
+    leaderboardLoading,
     fetchLeaderboard,
   } = useBounty();
 
@@ -299,26 +300,23 @@ function HomeContent() {
   );
 
   const missingUA = !currentUser?.UA_address;
-  const realTopEarners = leaderboard.filter(
-    (earner) => earner.completed != null,
-  );
   const topEarnerVisibleCount = Math.min(
     TOP_EARNERS_VISIBLE_COUNT,
-    realTopEarners.length,
+    leaderboard.length,
   );
   const topEarnerAutoScroll =
-    realTopEarners.length > topEarnerVisibleCount;
+    leaderboard.length > topEarnerVisibleCount;
   const topEarnerRows = topEarnerAutoScroll
     ? [
-        ...realTopEarners,
-        ...realTopEarners.slice(0, topEarnerVisibleCount),
+        ...leaderboard,
+        ...leaderboard.slice(0, topEarnerVisibleCount),
       ]
-    : realTopEarners;
+    : leaderboard;
   const topEarnerTrackStyle: TopEarnerTrackStyle = {
     "--top-earners-scroll-distance": `-${
-      realTopEarners.length * TOP_EARNER_ROW_HEIGHT
+      leaderboard.length * TOP_EARNER_ROW_HEIGHT
     }px`,
-    "--top-earners-scroll-duration": `${realTopEarners.length * 2.4}s`,
+    "--top-earners-scroll-duration": `${leaderboard.length * 2.4}s`,
   };
 
   useEffect(() => {
@@ -1120,9 +1118,18 @@ function HomeContent() {
                   Leaderboard <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
-              {realTopEarners.length === 0 ? (
+              {leaderboardLoading ? (
+                <div className="mt-2 space-y-2" aria-label="Loading leaderboard">
+                  {[0, 1, 2].map((item) => (
+                    <div
+                      key={item}
+                      className="h-11 animate-pulse rounded-md bg-muted/50"
+                    />
+                  ))}
+                </div>
+              ) : leaderboard.length === 0 ? (
                 <p className="py-3 text-sm text-muted-foreground">
-                  Leaderboard updates as bounties are paid
+                  No leaderboard entries yet
                 </p>
               ) : (
                 <div
@@ -1147,8 +1154,8 @@ function HomeContent() {
                     {topEarnerRows.map((earner, index) => {
                         const isClone =
                           topEarnerAutoScroll &&
-                          index >= realTopEarners.length;
-                        const realIndex = index % realTopEarners.length;
+                          index >= leaderboard.length;
+                        const realIndex = index % leaderboard.length;
                         return (
                           <li
                             key={`${earner.id}-${isClone ? "clone" : "original"}`}
