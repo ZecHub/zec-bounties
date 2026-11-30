@@ -3,9 +3,14 @@ import {
   isRepoId,
   type RepoId,
 } from "@/lib/repos";
-import type { Bounty } from "@/lib/types";
+import type { Bounty, BountyStatus } from "@/lib/types";
 
-export type BountyBoardStatus = "" | "open" | "assigned" | "in_review";
+export type BountyBoardStatus =
+  | ""
+  | "open"
+  | "assigned"
+  | "in_review"
+  | "done";
 export type BountyBoardSort = "newest" | "highest_reward" | "soonest_deadline";
 
 export interface BountyBoardFilters {
@@ -37,6 +42,7 @@ const VALID_STATUSES = new Set<BountyBoardStatus>([
   "open",
   "assigned",
   "in_review",
+  "done",
 ]);
 const VALID_SORTS = new Set<BountyBoardSort>([
   "newest",
@@ -153,6 +159,14 @@ function createdAt(bounty: Bounty): number {
   return new Date(bounty.dateCreated).getTime();
 }
 
+const STATUS_PRIORITY: Record<BountyStatus, number> = {
+  TO_DO: 0,
+  IN_PROGRESS: 1,
+  IN_REVIEW: 2,
+  DONE: 3,
+  CANCELLED: 4,
+};
+
 function deadlineAt(bounty: Bounty): number {
   return new Date(bounty.timeToComplete).getTime();
 }
@@ -211,6 +225,8 @@ export function filterAndSortBounties(
     ) {
       return false;
     }
+    if (filters.status === "done" && bounty.status !== "DONE") return false;
+    if (!filters.status && bounty.status === "DONE") return false;
 
     if (terms.length) {
       const text = searchableText(bounty);
@@ -232,6 +248,9 @@ export function filterAndSortBounties(
       if (aHasDeadline !== bHasDeadline) return aHasDeadline ? -1 : 1;
       return aDeadline - bDeadline || createdAt(b) - createdAt(a);
     }
-    return createdAt(b) - createdAt(a);
+    return (
+      (STATUS_PRIORITY[a.status] ?? 5) - (STATUS_PRIORITY[b.status] ?? 5) ||
+      createdAt(b) - createdAt(a)
+    );
   });
 }

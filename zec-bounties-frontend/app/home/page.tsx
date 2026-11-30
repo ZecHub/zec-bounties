@@ -207,12 +207,9 @@ function HomeContent() {
     teamId: activeTeamId,
     query: searchQuery,
   } = filters;
+  const showDone = filters.status === "done";
 
-  const updateFilter = <K extends keyof BountyBoardFilters>(
-    key: K,
-    value: BountyBoardFilters[K],
-  ) => {
-    const nextFilters = { ...filters, [key]: value };
+  const applyFilters = (nextFilters: BountyBoardFilters) => {
     setFilters(nextFilters);
     const params = writeBountyBoardFilters(
       new URLSearchParams(window.location.search),
@@ -224,6 +221,13 @@ function HomeContent() {
       "",
       `${pathname}${query ? `?${query}` : ""}`,
     );
+  };
+
+  const updateFilter = <K extends keyof BountyBoardFilters>(
+    key: K,
+    value: BountyBoardFilters[K],
+  ) => {
+    applyFilters({ ...filters, [key]: value });
   };
 
   const searchParamString = searchParams.toString();
@@ -264,6 +268,14 @@ function HomeContent() {
   const sourceHasMore = activeTeamId
     ? !!teamBountiesHasMore[activeTeamId]
     : hasMoreBounties;
+
+  const countedBounties = useMemo(
+    () =>
+      showDone
+        ? sourceBounties.filter((bounty) => bounty.status === "DONE")
+        : sourceBounties.filter((bounty) => bounty.status !== "DONE"),
+    [sourceBounties, showDone],
+  );
 
   const categoryFilteredBounties = useMemo(() => {
     return filterAndSortBounties(sourceBounties, {
@@ -361,19 +373,19 @@ function HomeContent() {
 
   const recentBounties = useMemo(
     () =>
-      [...sourceBounties]
+      [...countedBounties]
         .sort(
           (a, b) =>
             new Date(b.updatedAt ?? b.dateCreated).getTime() -
             new Date(a.updatedAt ?? a.dateCreated).getTime(),
         )
         .slice(0, 5),
-    [sourceBounties],
+    [countedBounties],
   );
-  const openBountyCount = sourceBounties.filter(
+  const openBountyCount = countedBounties.filter(
     (bounty) => bounty.status === "TO_DO",
   ).length;
-  const visibleRewards = sourceBounties.reduce(
+  const visibleRewards = countedBounties.reduce(
     (total, bounty) => total + bounty.bountyAmount,
     0,
   );
@@ -397,8 +409,24 @@ function HomeContent() {
 
   const getCategoryCount = (name: string) =>
     name === "All"
-      ? sourceBounties.length
-      : sourceBounties.filter((b) => b.categoryId === name).length;
+      ? countedBounties.length
+      : countedBounties.filter((b) => b.categoryId === name).length;
+
+  const selectCategory = (category: string) => {
+    applyFilters({
+      ...filters,
+      category,
+      status: showDone ? "" : filters.status,
+    });
+  };
+
+  const toggleDoneFilter = () => {
+    applyFilters(
+      showDone
+        ? { ...filters, status: "" }
+        : { ...filters, category: "All", status: "done" },
+    );
+  };
 
   const handleLoadMore = useCallback(async (): Promise<boolean> => {
     if (isLoadingMore || sourceLoading) return false;
@@ -645,13 +673,24 @@ function HomeContent() {
                     {displayCategories.map((category) => (
                       <FilterChip
                         key={category}
-                        active={activeCategory === category}
-                        onClick={() => updateFilter("category", category)}
+                        active={!showDone && activeCategory === category}
+                        onClick={() => selectCategory(category)}
                         count={getCategoryCount(category)}
                       >
                         {category}
                       </FilterChip>
                     ))}
+                    <FilterChip
+                      active={showDone}
+                      onClick={toggleDoneFilter}
+                      count={
+                        sourceBounties.filter((bounty) => bounty.status === "DONE")
+                          .length
+                      }
+                      dotClassName="bg-green-500"
+                    >
+                      Done
+                    </FilterChip>
                   </div>
                 </div>
               </section>
@@ -659,9 +698,11 @@ function HomeContent() {
                 <h2 className="truncate text-base sm:text-xl font-bold">
                   {activeTeamId
                     ? `${communities.find((c) => c.id === activeTeamId)?.name ?? "Team"} Bounties`
-                    : activeCategory === "All"
-                      ? "All Bounties"
-                      : `${activeCategory} Bounties`}
+                    : showDone
+                      ? "Done Bounties"
+                      : activeCategory === "All"
+                        ? "All Bounties"
+                        : `${activeCategory} Bounties`}
                 </h2>
 
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -680,13 +721,25 @@ function HomeContent() {
                         {displayCategories.map((cat) => (
                           <FilterChip
                             key={cat}
-                            active={activeCategory === cat}
-                            onClick={() => updateFilter("category", cat)}
+                            active={!showDone && activeCategory === cat}
+                            onClick={() => selectCategory(cat)}
                             count={getCategoryCount(cat)}
                           >
                             {cat}
                           </FilterChip>
                         ))}
+                        <FilterChip
+                          active={showDone}
+                          onClick={toggleDoneFilter}
+                          count={
+                            sourceBounties.filter(
+                              (bounty) => bounty.status === "DONE",
+                            ).length
+                          }
+                          dotClassName="bg-green-500"
+                        >
+                          Done
+                        </FilterChip>
                       </div>
                     </FilterSection>
 
@@ -839,10 +892,11 @@ function HomeContent() {
                         label="Status"
                         value={filters.status}
                         options={[
-                          { value: "", label: "All statuses" },
+                          { value: "", label: "All except Done" },
                           { value: "open", label: "Open" },
                           { value: "assigned", label: "Assigned" },
                           { value: "in_review", label: "In review" },
+                          { value: "done", label: "Done" },
                         ]}
                         onChange={(v) =>
                           updateFilter(
@@ -1088,10 +1142,10 @@ function HomeContent() {
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-                      Community funding
+                      ZecHub Community funding
                     </p>
                     <h2 className="mt-1 text-xl font-bold tracking-tight">
-                      Grants
+                      DAO Grants
                     </h2>
                   </div>
                   <a

@@ -740,12 +740,16 @@ router.get("/", optionalAuthenticate, async (req, res) => {
     // ------------------------------------------------------------
     // Fetch the requested page and matching total in parallel
     // ------------------------------------------------------------
+    const orderBy = isAdmin
+      ? [{ dateCreated: "desc" }]
+      : [{ status: "desc" }, { dateCreated: "desc" }];
+
     const [bounties, total] = await Promise.all([
       prisma.bounty.findMany({
         where,
         skip: (page - 1) * limit,
         take: limit,
-        orderBy: { dateCreated: "desc" },
+        orderBy,
         include: {
           assignees: {
             include: {

@@ -956,12 +956,16 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
       profileVisibility: true,
     };
 
+    const orderBy = isAdmin
+      ? [{ dateCreated: "desc" }]
+      : [{ status: "desc" }, { dateCreated: "desc" }];
+
     const [bounties, total] = await Promise.all([
       prisma.bounty.findMany({
         where,
         skip: (page - 1) * limit,
         take: limit,
-        orderBy: { dateCreated: "desc" },
+        orderBy,
         include: {
           assignees: { include: { user: { select: publicUserSelect } } },
           assigneeUser: { select: publicUserSelect },
