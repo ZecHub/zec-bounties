@@ -663,7 +663,7 @@ export function BountyCard({
             NEW
           </span>
         )}
-        <CardHeader className="p-4 flex-row items-start justify-between space-y-0">
+        <CardHeader className="p-3 flex-row items-start justify-between space-y-0">
           <div className="flex gap-3 items-center">
             <Avatar className="h-11 w-11 border">
               <AvatarImage
@@ -690,11 +690,11 @@ export function BountyCard({
             {formatStatus(bounty.status)}
           </Badge>
         </CardHeader>
-        <CardContent className="p-4 pt-0 flex-1">
+        <CardContent className="p-3 pt-0 flex-1">
           <p className="text-sm text-muted-foreground line-clamp-2 min-h-[40px]">
             {bounty.description}
           </p>
-          <div className="flex flex-wrap gap-2 mt-4">
+          <div className="flex flex-wrap gap-2 mt-3">
             <Badge
               variant="secondary"
               className="text-[10px] h-5 uppercase tracking-wider"
@@ -745,7 +745,7 @@ export function BountyCard({
             )}
           </div>
         </CardContent>
-        <CardFooter className="p-4 pt-0 border-t bg-muted/30 flex items-center justify-between">
+        <CardFooter className="p-3 pt-0 border-t bg-muted/30 flex items-center justify-between">
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             {bounty.assignees && bounty.assignees.length > 0 ? (
               <div className="flex items-center gap-1">

@@ -564,14 +564,7 @@ function HomeContent() {
       />
 
       <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-5 sm:py-7">
-        <HeroCarousel
-          onNewBounty={handleNewBounty}
-          currentUserName={
-            currentUser
-              ? currentUser.nickname || currentUser.name || "Contributor"
-              : undefined
-          }
-        />
+        <HeroCarousel onNewBounty={handleNewBounty} />
 
         <NewBountyModal
           open={isNewBountyModalOpen}
@@ -608,7 +601,7 @@ function HomeContent() {
                         onClick={() => selectCategory(category)}
                         count={getCategoryCount(category)}
                       >
-                        {category}
+                        {category === "All" ? "Active" : category}
                       </FilterChip>
                     ))}
                     <FilterChip
@@ -632,7 +625,7 @@ function HomeContent() {
                     : showDone
                       ? "Done Bounties"
                       : activeCategory === "All"
-                        ? "All Bounties"
+                        ? "Active Bounties"
                         : `${activeCategory} Bounties`}
                 </h2>
 
@@ -656,7 +649,7 @@ function HomeContent() {
                             onClick={() => selectCategory(cat)}
                             count={getCategoryCount(cat)}
                           >
-                            {cat}
+                            {cat === "All" ? "Active" : cat}
                           </FilterChip>
                         ))}
                         <FilterChip
@@ -980,7 +973,7 @@ function HomeContent() {
                     href={DAO_PROPOSALS_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                    className="inline-flex items-center gap-1 text-sm font-medium text-[var(--info)] hover:underline"
                   >
                     View proposals <ArrowUpRight className="h-4 w-4" />
                   </a>
@@ -1050,7 +1043,7 @@ function HomeContent() {
                 </p>
               </div>
               <div className="rounded-xl border bg-card p-4">
-                <p className="text-xs text-muted-foreground">Loaded rewards</p>
+                <p className="text-xs text-muted-foreground">Rewards listed</p>
                 <p className="mt-1 flex items-center gap-1.5 font-mono text-xl font-bold tabular-nums">
                   <Coins className="h-4 w-4 text-[var(--zec-gold)]" />
                   {visibleRewards.toFixed(visibleRewards >= 1 ? 3 : 4)}
@@ -1099,7 +1092,7 @@ function HomeContent() {
               {missingUA && (
                 <Link
                   href="/profile"
-                  className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--info)] hover:underline"
                 >
                   Complete your profile <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
@@ -1113,7 +1106,7 @@ function HomeContent() {
                 </h2>
                 <Link
                   href="/leaderboard"
-                  className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium text-primary hover:underline"
+                  className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium text-[var(--info)] hover:underline"
                 >
                   Leaderboard <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>

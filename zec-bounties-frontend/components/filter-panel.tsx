@@ -257,8 +257,8 @@ export function FilterChip({
       aria-pressed={active}
       className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm transition ${
         active
-          ? "border-primary bg-primary/10 font-semibold text-primary"
-          : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary"
+          ? "border-[color:var(--info)] bg-[color-mix(in_oklab,var(--info)_10%,transparent)] font-semibold text-[var(--info)]"
+          : "border-border text-muted-foreground hover:border-[color:var(--info)] hover:text-[var(--info)]"
       }`}
     >
       {dotClassName && (

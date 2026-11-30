@@ -12,7 +12,6 @@ import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 
 interface HeroCarouselProps {
   onNewBounty: () => void;
-  currentUserName?: string;
 }
 
 const AUTOPLAY_INTERVAL = 6000;
@@ -20,7 +19,6 @@ const SWIPE_THRESHOLD = 48;
 
 export function HeroCarousel({
   onNewBounty,
-  currentUserName,
 }: HeroCarouselProps) {
   const taskCreationBlocked = useTaskCreationBlocked();
   const { resolvedTheme } = useTheme();
@@ -71,9 +69,7 @@ export function HeroCarousel({
     {
       id: "bounties",
       themeId: "ocean",
-      eyebrow: currentUserName
-        ? `Welcome back, ${currentUserName}`
-        : "Browse opportunities",
+      eyebrow: "Get paid in ZEC",
       title: "Complete bounties, earn ZEC",
       subtitle:
         "Find meaningful work across the Zcash ecosystem and earn ZEC for approved contributions.",
