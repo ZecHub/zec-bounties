@@ -100,8 +100,8 @@
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-sans: "JetBrains Mono", "JetBrains Mono Fallback", monospace;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -159,6 +159,23 @@
   }
   body {
     @apply bg-background text-foreground selection:bg-primary selection:text-primary-foreground;
+    background-image:
+      radial-gradient(
+        850px circle at 8% 0%,
+        color-mix(in oklab, var(--primary) 16%, transparent),
+        transparent 58%
+      ),
+      radial-gradient(
+        650px circle at 92% 18%,
+        color-mix(in oklab, var(--accent) 10%, transparent),
+        transparent 62%
+      ),
+      linear-gradient(
+        145deg,
+        color-mix(in oklab, var(--background) 94%, var(--primary)),
+        var(--background) 70%
+      );
+    background-attachment: fixed;
   }
   @media (prefers-reduced-motion: no-preference) {
     body,
@@ -169,6 +186,19 @@
         color 180ms ease;
     }
   }
+}
+
+/* Theme-tinted crystal surfaces for cards and section panels. */
+[data-slot="card"],
+section.rounded-xl.border,
+[class*="rounded-xl"][class*="border"][class*="bg-card"] {
+  background: color-mix(in oklab, var(--card) 68%, transparent) !important;
+  border-color: color-mix(in oklab, var(--primary) 18%, var(--border));
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  box-shadow:
+    0 18px 44px -28px color-mix(in oklab, var(--primary) 38%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
 @keyframes seal-in {

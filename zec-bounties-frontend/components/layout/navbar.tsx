@@ -184,7 +184,7 @@ export function Navbar({
 
   return (
     <>
-      <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      <nav className="sticky top-0 z-50 w-full border-b border-white/10 bg-background/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(255,255,255,0.08)] supports-[backdrop-filter]:bg-background/55">
         <div className="mx-auto flex h-14 w-full max-w-[1360px] items-center px-3 sm:px-5">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
