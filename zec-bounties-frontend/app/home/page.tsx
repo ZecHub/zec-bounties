@@ -299,19 +299,26 @@ function HomeContent() {
   );
 
   const missingUA = !currentUser?.UA_address;
+  const realTopEarners = leaderboard.filter(
+    (earner) => earner.completed != null,
+  );
   const topEarnerVisibleCount = Math.min(
     TOP_EARNERS_VISIBLE_COUNT,
-    leaderboard.length,
+    realTopEarners.length,
   );
-  const topEarnerAutoScroll = leaderboard.length > topEarnerVisibleCount;
+  const topEarnerAutoScroll =
+    realTopEarners.length > topEarnerVisibleCount;
   const topEarnerRows = topEarnerAutoScroll
-    ? [...leaderboard, ...leaderboard.slice(0, topEarnerVisibleCount)]
-    : leaderboard;
+    ? [
+        ...realTopEarners,
+        ...realTopEarners.slice(0, topEarnerVisibleCount),
+      ]
+    : realTopEarners;
   const topEarnerTrackStyle: TopEarnerTrackStyle = {
     "--top-earners-scroll-distance": `-${
-      leaderboard.length * TOP_EARNER_ROW_HEIGHT
+      realTopEarners.length * TOP_EARNER_ROW_HEIGHT
     }px`,
-    "--top-earners-scroll-duration": `${leaderboard.length * 2.4}s`,
+    "--top-earners-scroll-duration": `${realTopEarners.length * 2.4}s`,
   };
 
   useEffect(() => {
@@ -1113,41 +1120,61 @@ function HomeContent() {
                   Leaderboard <ArrowUpRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
-              {leaderboard.filter((earner) => earner.completed != null).length === 0 ? (
+              {realTopEarners.length === 0 ? (
                 <p className="py-3 text-sm text-muted-foreground">
                   Leaderboard updates as bounties are paid
                 </p>
               ) : (
-                <ol className="mt-2 divide-y">
-                  {leaderboard
-                    .filter((earner) => earner.completed != null)
-                    .slice(0, 5)
-                    .map((earner, index) => (
-                      <li key={earner.id} className="flex h-11 items-center gap-2.5">
-                        <span className="w-4 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-                          {index + 1}
-                        </span>
-                        <Avatar className="h-7 w-7 shrink-0">
-                          <AvatarImage src={earner.avatar ?? undefined} alt="" />
-                          <AvatarFallback className="text-[10px]">
-                            {earner.name.charAt(0).toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                          {earner.nickname || earner.name}
-                        </span>
-                        <span
-                          aria-label={`${earner.completed?.toLocaleString()} ZEC completed`}
-                          className="shrink-0 font-mono text-xs tabular-nums"
-                        >
-                          {earner.completed?.toLocaleString(undefined, {
-                            minimumFractionDigits: 3,
-                            maximumFractionDigits: 4,
-                          })} ZEC
-                        </span>
-                      </li>
-                    ))}
-                </ol>
+                <div
+                  role="region"
+                  aria-labelledby="top-earners-title"
+                  aria-roledescription="carousel"
+                  aria-label="Top earners scrolling vertically"
+                  className="mt-2 overflow-hidden"
+                  style={{
+                    height: `${topEarnerVisibleCount * TOP_EARNER_ROW_HEIGHT}px`,
+                  }}
+                  tabIndex={0}
+                >
+                  <ol
+                    className={`divide-y ${
+                      topEarnerAutoScroll ? "top-earners-flow" : ""
+                    }`}
+                    style={
+                      topEarnerAutoScroll ? topEarnerTrackStyle : undefined
+                    }
+                  >
+                    {topEarnerRows.map((earner, index) => {
+                        const isClone =
+                          topEarnerAutoScroll &&
+                          index >= realTopEarners.length;
+                        const realIndex = index % realTopEarners.length;
+                        return (
+                          <li
+                            key={`${earner.id}-${isClone ? "clone" : "original"}`}
+                            className="flex h-11 items-center gap-2.5"
+                            aria-hidden={isClone || undefined}
+                          >
+                            <span className="w-4 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                              {realIndex + 1}
+                            </span>
+                            <Avatar className="h-7 w-7 shrink-0">
+                              <AvatarImage
+                                src={earner.avatar ?? undefined}
+                                alt=""
+                              />
+                              <AvatarFallback className="text-[10px]">
+                                {earner.name.charAt(0).toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                              {earner.nickname || earner.name}
+                            </span>
+                          </li>
+                        );
+                      })}
+                  </ol>
+                </div>
               )}
             </section>
 
