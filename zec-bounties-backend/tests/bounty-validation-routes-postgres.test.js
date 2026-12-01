@@ -14,6 +14,7 @@ test("bounty validation protects real PostgreSQL writes", {
   const fixtureId = randomUUID();
   const userId = `validation-${fixtureId}`;
   let team;
+  let category;
   try {
     const user = await db.user.create({ data: {
       id: userId, name: "Validation fixture", role: "ADMIN",
@@ -52,8 +53,20 @@ test("bounty validation protects real PostgreSQL writes", {
       assert.equal(saved.bountyAmount, 2.5);
       assert.equal(saved.timeToComplete.toISOString(), "2099-02-01T00:00:00.000Z");
     });
+    await t.test("edit: set and clear a stored category", async () => {
+      category = await db.bountyCategory.create({ data: { name: `Category ${fixtureId}` } });
+      const row = await db.bounty.findFirstOrThrow({ where: { createdBy: userId } });
+      for (const categoryId of [category.name, null]) {
+        const res = await h.request("edit", { categoryId }, { user, bountyId: row.id });
+        assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+        const saved = await db.bounty.findUniqueOrThrow({ where: { id: row.id }, include: { category: true } });
+        assert.equal(saved.categoryId, categoryId);
+        assert.equal(saved.category?.name ?? null, categoryId);
+      }
+    });
   } finally {
     await db.bounty.deleteMany({ where: { createdBy: userId } });
+    if (category) await db.bountyCategory.delete({ where: { id: category.id } });
     if (team) await db.team.delete({ where: { id: team.id } });
     await db.user.deleteMany({ where: { id: userId } });
     await db.$disconnect();
