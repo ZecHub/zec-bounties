@@ -150,6 +150,10 @@ function HomeContent() {
     categories,
     communities,
     bountiesLoading,
+    openBounties,
+    openBountiesLoading,
+    hasMoreOpenBounties,
+    loadMoreOpenBounties,
     loadMoreBounties,
     loadAllBounties,
     hasMoreBounties,
@@ -265,15 +269,33 @@ function HomeContent() {
     if (activeTeamId) fetchTeamBounties(activeTeamId);
   }, [activeTeamId]);
 
+  const hasActiveFilters =
+    filters.query.trim() !== "" ||
+    filters.category !== "All" ||
+    filters.repo !== "all" ||
+    filters.minReward != null ||
+    filters.maxReward != null ||
+    filters.deadline !== "" ||
+    filters.status !== "" ||
+    filters.sort !== "newest";
+  const useOpenFeed =
+    !activeTeamId && statusView === "open" && !hasActiveFilters;
+
   const sourceBounties = activeTeamId
     ? (teamBounties[activeTeamId] ?? [])
-    : bounties;
+    : useOpenFeed
+      ? openBounties
+      : bounties;
   const sourceLoading = activeTeamId
     ? !!teamBountiesLoading[activeTeamId]
-    : bountiesLoading;
+    : useOpenFeed
+      ? openBountiesLoading
+      : bountiesLoading;
   const sourceHasMore = activeTeamId
     ? !!teamBountiesHasMore[activeTeamId]
-    : hasMoreBounties;
+    : useOpenFeed
+      ? hasMoreOpenBounties
+      : hasMoreBounties;
 
   const categoryFilteredBounties = useMemo(() => {
     return filterAndSortBounties(sourceBounties, {
@@ -360,11 +382,18 @@ function HomeContent() {
     setIsLoadingMore(true);
     try {
       if (activeTeamId) await loadMoreTeamBounties(activeTeamId);
+      else if (useOpenFeed) await loadMoreOpenBounties();
       else await loadMoreBounties();
     } finally {
       setIsLoadingMore(false);
     }
-  }, [loadMoreBounties, loadMoreTeamBounties, activeTeamId]);
+  }, [
+    loadMoreBounties,
+    loadMoreOpenBounties,
+    loadMoreTeamBounties,
+    activeTeamId,
+    useOpenFeed,
+  ]);
 
   const handleNewBounty = () => {
     if (taskCreationBlocked) {
@@ -387,16 +416,7 @@ function HomeContent() {
     setIsNewBountyModalOpen(true);
   };
 
-  const requiresCompleteResults =
-    filters.query.trim() !== "" ||
-    filters.category !== "All" ||
-    filters.repo !== "all" ||
-    filters.minReward != null ||
-    filters.maxReward != null ||
-    filters.deadline !== "" ||
-    filters.status !== "" ||
-    filters.sort !== "newest" ||
-    statusView !== "open";
+  const requiresCompleteResults = hasActiveFilters || statusView !== "open";
 
   const activeFilterCount = [
     filters.category !== "All",
