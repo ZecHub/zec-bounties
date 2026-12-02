@@ -508,9 +508,9 @@ export function BountyCard({
                   {bounty.team?.name || bountyCreatorName(bounty)}
                 </p>
               </ProfileLink>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground sm:text-[11px]">
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground imd:text-[11px]">
                 {bounty.categoryId && (
-                  <span className="inline-flex items-center gap-1">
+                  <span className="hidden items-center gap-1 imd:inline-flex">
                     <ClipboardList className="h-3 w-3 shrink-0" />
                     {bounty.categoryId}
                   </span>
@@ -521,7 +521,7 @@ export function BountyCard({
                     `Posted ${formatDistanceToNow(new Date(bounty.dateCreated), { addSuffix: true })}`}
                 </span>
                 {bounty.applications && (
-                  <span className="inline-flex items-center gap-1">
+                  <span className="hidden items-center gap-1 imd:inline-flex">
                     <Users className="h-3 w-3 shrink-0" />
                     {bounty.applications.length} applicants
                   </span>
@@ -535,7 +535,7 @@ export function BountyCard({
                 {bounty.difficulty && (
                   <Badge
                     variant="outline"
-                    className={`h-4 border px-1.5 text-[9px] ${difficultyColors[bounty.difficulty] ?? "border-border text-muted-foreground"}`}
+                    className={`hidden h-4 border px-1.5 text-[9px] imd:inline-flex ${difficultyColors[bounty.difficulty] ?? "border-border text-muted-foreground"}`}
                   >
                     {bounty.difficulty}
                   </Badge>

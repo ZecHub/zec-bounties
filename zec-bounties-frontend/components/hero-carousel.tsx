@@ -145,7 +145,7 @@ export function HeroCarousel({
       onPointerCancel={() => {
         pointerStart.current = null;
       }}
-      className="group relative mb-5 h-[220px] touch-pan-y overflow-hidden rounded-xl border border-border bg-black sm:h-[180px]"
+      className="group relative mb-5 h-[190px] touch-pan-y overflow-hidden rounded-xl border border-border bg-black imd:h-[180px]"
     >
       {slides.map((slide, index) => {
         const theme = COLOR_THEMES.find((item) => item.id === slide.themeId);
@@ -171,7 +171,7 @@ export function HeroCarousel({
               pointerEvents: activeSlide ? "auto" : "none",
               transition: reducedMotion ? "none" : "opacity 700ms ease",
             } as React.CSSProperties}
-            className="absolute inset-0 flex h-full flex-col justify-between border px-5 py-5 sm:flex-row sm:items-center sm:px-7"
+            className="absolute inset-0 flex h-full flex-col justify-between border px-4 pt-4 pb-8 imd:flex-row imd:items-center imd:px-7 imd:py-5"
           >
             <div className="max-w-2xl">
               <p
@@ -179,14 +179,14 @@ export function HeroCarousel({
               >
                 {slide.eyebrow}
               </p>
-              <h1 className="mt-2 font-mono text-xl font-bold tracking-tight text-white sm:text-2xl">
+              <h1 className="mt-2 font-mono text-xl font-bold tracking-tight text-white imd:text-2xl">
                 {slide.title}
               </h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-white/75">
+              <p className="mt-2 hidden max-w-xl text-sm leading-6 text-white/75 imd:block">
                 {slide.subtitle}
               </p>
             </div>
-            <div className="flex shrink-0 gap-2 sm:ml-6">
+            <div className="flex shrink-0 gap-2 imd:ml-6">
               {"action" in slide.cta ? (
                 <Button
                   tabIndex={activeSlide ? 0 : -1}
@@ -228,7 +228,7 @@ export function HeroCarousel({
         onClick={() => setPaused((value) => !value)}
         aria-label={paused ? "Play carousel" : "Pause carousel"}
         aria-pressed={paused}
-        className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/80 text-muted-foreground opacity-0 transition-opacity duration-200 hover:text-primary focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+        className="absolute bottom-3 right-3 z-20 flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/80 text-muted-foreground opacity-100 transition-opacity duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring imd:bottom-auto imd:top-3 imd:opacity-0 group-hover:opacity-100 focus:opacity-100"
       >
         {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
       </button>

@@ -621,13 +621,25 @@ function HomeContent() {
               </section>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 sm:pb-4 border-b">
                 <h2 className="truncate font-mono text-base sm:text-xl font-bold">
-                  {activeTeamId
-                    ? `${communities.find((c) => c.id === activeTeamId)?.name ?? "Team"} Bounties`
-                    : showDone
-                      ? "Done Bounties"
-                      : activeCategory === "All"
-                        ? "Active Bounties"
-                        : `${activeCategory} Bounties`}
+                  <span className="imd:hidden">
+                    {activeTeamId
+                      ? (communities.find((c) => c.id === activeTeamId)?.name ??
+                        "Team")
+                      : showDone
+                        ? "Done"
+                        : activeCategory === "All"
+                          ? "Active"
+                          : activeCategory}
+                  </span>
+                  <span className="hidden imd:inline">
+                    {activeTeamId
+                      ? `${communities.find((c) => c.id === activeTeamId)?.name ?? "Team"} Bounties`
+                      : showDone
+                        ? "Done Bounties"
+                        : activeCategory === "All"
+                          ? "Active Bounties"
+                          : `${activeCategory} Bounties`}
+                  </span>
                 </h2>
 
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -1012,7 +1024,7 @@ function HomeContent() {
                             <span className="block font-medium leading-snug group-hover:text-primary">
                               {proposal.title}
                             </span>
-                            <span className="mt-1 block text-xs text-muted-foreground">
+                            <span className="mt-1 hidden text-xs text-muted-foreground imd:block">
                               Proposal #{id}
                             </span>
                           </span>
@@ -1058,7 +1070,7 @@ function HomeContent() {
 
             <section className="rounded-xl border bg-card p-4">
               <h2 className="font-mono text-sm font-semibold">How it works</h2>
-              <ol className="mt-4 space-y-4">
+              <ol className="mt-4 space-y-2 imd:space-y-4">
                 {[
                   {
                     title: "Complete your profile",
@@ -1086,7 +1098,7 @@ function HomeContent() {
                     />
                     <div>
                       <p className="text-sm font-medium">{title}</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                      <p className="mt-0.5 hidden text-xs leading-relaxed text-muted-foreground imd:block">
                         {description}
                       </p>
                     </div>
@@ -1185,7 +1197,7 @@ function HomeContent() {
             <section className="rounded-xl border bg-card p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="font-mono text-sm font-semibold">Recently updated</h2>
-                <span className="text-xs text-muted-foreground">
+                <span className="hidden text-xs text-muted-foreground imd:inline">
                   {recentBounties.length}
                 </span>
               </div>
@@ -1195,8 +1207,15 @@ function HomeContent() {
                 </p>
               ) : (
                 <ul className="space-y-3">
-                  {recentBounties.map((bounty) => (
-                    <li key={bounty.id} className="flex items-start gap-2.5">
+                  {recentBounties.map((bounty, index) => (
+                    <li
+                      key={bounty.id}
+                      className={
+                        index < 3
+                          ? "flex items-start gap-2.5"
+                          : "hidden items-start gap-2.5 imd:flex"
+                      }
+                    >
                       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted">
                         <Coins className="h-3.5 w-3.5 text-primary" />
                       </span>
@@ -1243,7 +1262,7 @@ function HomeContent() {
             </a>
             
           </div>
-          <div>
+          <div className="hidden imd:block">
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Opportunities</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li><a href="#opportunities" className="hover:text-foreground">Bounties</a></li>
@@ -1251,7 +1270,7 @@ function HomeContent() {
               <li><a href="#grants" className="hover:text-foreground">Grants</a></li>
             </ul>
           </div>
-          <div>
+          <div className="hidden imd:block">
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Explore</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li><Link href="/leaderboard" className="hover:text-foreground">Leaderboard</Link></li>
@@ -1259,7 +1278,7 @@ function HomeContent() {
               <li><Link href="/docs" className="hover:text-foreground">Documentation</Link></li>
             </ul>
           </div>
-          <div>
+          <div className="hidden imd:block">
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">About</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li><Link href="/docs/faq" className="hover:text-foreground">FAQ</Link></li>

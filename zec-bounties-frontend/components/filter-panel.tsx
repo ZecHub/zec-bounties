@@ -181,14 +181,14 @@ export function FilterPanel({
         type="button"
         variant={activeCount > 0 || open ? "secondary" : "outline"}
         size="sm"
-        className="h-8 gap-1.5 rounded-full px-3"
+        className="h-11 gap-1.5 rounded-full px-3 imd:h-8"
         onClick={() => setOpen((o) => !o)}
         aria-label={title}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <SlidersHorizontal className="h-4 w-4" />
-        <span className="hidden sam:inline">{title}</span>
+        <span className="hidden imd:inline">{title}</span>
         {activeCount > 0 && (
           <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">
             {activeCount}
