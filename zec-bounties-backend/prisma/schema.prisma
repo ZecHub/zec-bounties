@@ -121,6 +121,7 @@ model Bounty {
   @@index([isPrivate])
   @@index([targetRepo])
   @@index([status, timeToComplete])
+  @@index([status, chain, dateCreated])
 }
 
 model BountyAssignee {
