@@ -581,7 +581,7 @@ function HomeContent() {
           }
         />
 
-        <div className="grid min-w-0 grid-cols-1 gap-7 md:grid-cols-[minmax(0,1fr)_260px] md:gap-6 xl:grid-cols-[minmax(0,1fr)_292px] xl:gap-8">
+        <div className="grid min-w-0 grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_292px] xl:gap-8">
           <div className="min-w-0 space-y-6">
             <div className="space-y-6 min-w-0 flex-1">
               <section id="opportunities" className="scroll-mt-20">
@@ -1225,7 +1225,7 @@ function HomeContent() {
       </div>
 
       <footer className="mt-10 border-t bg-muted/20">
-        <div className="mx-auto grid w-full max-w-[1360px] gap-8 px-4 py-8 sm:grid-cols-2 sm:px-6 lg:grid-cols-[minmax(0,1fr)_repeat(3,140px)]">
+        <div className="mx-auto grid w-full max-w-[1360px] gap-8 px-4 py-8 imd:grid-cols-2 imd:px-6 lg:grid-cols-[minmax(0,1fr)_repeat(3,140px)]">
           <div>
             <Link href="/home" className="font-mono text-lg font-bold tracking-tight">
               <span className="text-primary">ZEC</span> Bounties

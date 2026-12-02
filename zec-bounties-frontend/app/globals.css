@@ -233,6 +233,19 @@ section.rounded-xl.border,
     inset 0 1px 0 color-mix(in oklab, var(--foreground) 11%, transparent);
 }
 
+@media (max-width: 767px) {
+  body {
+    background-attachment: scroll;
+  }
+
+  [data-slot="card"],
+  section.rounded-xl.border,
+  [class*="rounded-xl"][class*="border"][class*="bg-card"] {
+    backdrop-filter: blur(10px) saturate(125%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
+  }
+}
+
 @keyframes seal-in {
   from {
     opacity: 0;
