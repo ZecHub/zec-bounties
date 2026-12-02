@@ -58,7 +58,13 @@ export default function PublicUserProfilePage() {
   const params = useParams();
   const router = useRouter();
   const { currentUser } = useBounty();
-  const idOrNickname = String(params?.id ?? "");
+  const rawId = String(params?.id ?? "");
+  let idOrNickname = rawId;
+  try {
+    idOrNickname = decodeURIComponent(rawId);
+  } catch {
+    /* keep raw value */
+  }
 
   const [profile, setProfile] = useState<PublicUserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -227,7 +233,7 @@ export default function PublicUserProfilePage() {
 
     const fromApi = (profile as any)?.receivers;
     const addr =
-      (profile as any).UA_address || (profile as any).z_address || null;
+      (profile as any)?.UA_address || (profile as any)?.z_address || null;
 
     if (!addr) {
       setReceivers(
@@ -401,18 +407,17 @@ export default function PublicUserProfilePage() {
                       )}
 
                       <div className="flex flex-col imd:flex-row gap-4 items-baseline">
-                        {v?.showGithub &&
-                          (profile.githubUsername || profile.nickname) && (
-                            <a
-                              href={`https://github.com/${profile.githubUsername}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-                            >
-                              <Github className="w-4 h-4" />
-                              GitHub
-                            </a>
-                          )}
+                        {v?.showGithub && profile.githubUsername && (
+                          <a
+                            href={`https://github.com/${profile.githubUsername}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
+                          >
+                            <Github className="w-4 h-4" />
+                            GitHub
+                          </a>
+                        )}
 
                         {v?.showDiscord && profile.discord && (
                           <div className="space-y-0.5">

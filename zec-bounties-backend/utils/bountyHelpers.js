@@ -57,6 +57,14 @@ async function getBroadcastRecipients(bounty) {
 
   const recipients = new Set([bounty.createdBy]);
 
+  // Assignees are part of a private bounty's audience even when they are not
+  // team members. Present only when called with a real bounty row (not the
+  // synthetic team-event call), hence the guards.
+  if (bounty.assignee) recipients.add(bounty.assignee);
+  if (Array.isArray(bounty.assignees)) {
+    bounty.assignees.forEach((a) => recipients.add(a.userId));
+  }
+
   const admins = await prisma.user.findMany({
     where: { role: "ADMIN" },
     select: { id: true },
@@ -76,6 +84,26 @@ async function getBroadcastRecipients(bounty) {
     ]);
     members.forEach((m) => recipients.add(m.userId));
     favorites.forEach((f) => recipients.add(f.userId));
+  }
+
+  return [...recipients];
+}
+
+async function getApplicationRecipients(bounty) {
+  const recipients = new Set([bounty.createdBy]);
+
+  const admins = await prisma.user.findMany({
+    where: { role: "ADMIN" },
+    select: { id: true },
+  });
+  admins.forEach((admin) => recipients.add(admin.id));
+
+  if (bounty.teamId) {
+    const members = await prisma.teamMember.findMany({
+      where: { teamId: bounty.teamId },
+      select: { userId: true },
+    });
+    members.forEach((member) => recipients.add(member.userId));
   }
 
   return [...recipients];
@@ -182,7 +210,13 @@ async function broadcastBountyEvent(
   try {
     const bounty = await prisma.bounty.findUnique({
       where: { id: bountyId },
-      select: { isPrivate: true, createdBy: true, teamId: true },
+      select: {
+        isPrivate: true,
+        createdBy: true,
+        teamId: true,
+        assignee: true,
+        assignees: { select: { userId: true } },
+      },
     });
     if (!bounty) return;
     const recipients =
@@ -363,6 +397,7 @@ module.exports = {
   sendMailIfEnabled,
   sendPushToOptedIn,
   getBroadcastRecipients,
+  getApplicationRecipients,
   getSubmissionRecipients,
   withoutSubmissionBodies,
   broadcastBountyEvent,
