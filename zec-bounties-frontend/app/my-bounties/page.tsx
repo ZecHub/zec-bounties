@@ -105,9 +105,7 @@ export default function MyBountiesPage() {
     const uid = currentUser?.id;
     if (!uid) return [];
     return userBounties.filter((b) => {
-      if (b.status !== "DONE" || b.chain !== "MAIN") return false;
-      // Paid on-platform, or exported for an off-platform payout
-      if (!b.isPaid && !b.exportedAt) return false;
+      if (b.status !== "DONE" || b.chain !== "MAIN" || !b.isPaid) return false;
       if (b.assignee === uid) return true;
       if (b.assignees?.some((a) => a.userId === uid)) return true;
       return false;
@@ -136,7 +134,7 @@ export default function MyBountiesPage() {
     return {
       totalRewards: mainnetEarned.reduce((sum, b) => sum + b.bountyAmount, 0),
       activeBounties: source.filter((b) => b.status === "IN_PROGRESS").length,
-      completed: mainnetEarned.length,
+      completed: source.filter((b) => b.status === "DONE").length,
       totalApplications: source.reduce(
         (sum, b) => sum + ((b as any).applications?.length || 0),
         0,
