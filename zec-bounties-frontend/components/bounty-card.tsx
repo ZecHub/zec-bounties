@@ -479,11 +479,7 @@ export function BountyCard({
           <div className="flex items-center gap-2.5 p-2.5 sm:gap-3 sm:p-3">
             <Avatar className="h-11 w-11 shrink-0 rounded-xl border">
               <AvatarImage
-                src={
-                  bounty.team?.logo ||
-                  bountyCreatorAvatarSrc(bounty) ||
-                  undefined
-                }
+                src={bountyCreatorAvatarSrc(bounty)}
                 alt=""
                 className="rounded-xl object-cover"
               />
@@ -672,6 +668,7 @@ export function BountyCard({
             <Avatar className="h-11 w-11 border">
               <AvatarImage
                 src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
+                alt=""
               />
               <AvatarFallback
                 className={`font-mono ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}

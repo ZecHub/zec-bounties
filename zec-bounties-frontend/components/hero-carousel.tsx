@@ -175,15 +175,14 @@ export function HeroCarousel({
           >
             <div className="max-w-2xl">
               <p
-                className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em]"
-                style={{ color: `var(--slide-accent)` }}
+                className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white"
               >
                 {slide.eyebrow}
               </p>
-              <h1 className="mt-2 font-mono text-xl font-bold tracking-tight sm:text-2xl">
+              <h1 className="mt-2 font-mono text-xl font-bold tracking-tight text-white sm:text-2xl">
                 {slide.title}
               </h1>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+              <p className="mt-2 max-w-xl text-sm leading-6 text-white/75">
                 {slide.subtitle}
               </p>
             </div>
@@ -193,18 +192,18 @@ export function HeroCarousel({
                   tabIndex={activeSlide ? 0 : -1}
                   onClick={onNewBounty}
                   disabled={taskCreationBlocked}
-                  className="h-11 border border-primary/60 bg-primary text-primary-foreground"
+                  className="h-11 border border-primary/60 bg-primary text-white"
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   {slide.cta.label}
                 </Button>
-              ) : slide.cta.external ? (
+              ) : "external" in slide.cta && slide.cta.external ? (
                 <a
                   href={slide.cta.href}
                   target="_blank"
                   rel="noopener noreferrer"
                   tabIndex={activeSlide ? 0 : -1}
-                  className="inline-flex h-11 items-center rounded-md border border-primary/60 px-4 text-sm font-medium text-primary hover:bg-primary/10"
+                  className="inline-flex h-11 items-center rounded-md border border-primary/60 px-4 text-sm font-medium text-white hover:bg-primary/10"
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   {slide.cta.label}
@@ -213,7 +212,7 @@ export function HeroCarousel({
                 <Link
                   href={slide.cta.href}
                   tabIndex={activeSlide ? 0 : -1}
-                  className="inline-flex h-11 items-center rounded-md border border-primary/60 px-4 text-sm font-medium text-primary hover:bg-primary/10"
+                  className="inline-flex h-11 items-center rounded-md border border-primary/60 px-4 text-sm font-medium text-white hover:bg-primary/10"
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   {slide.cta.label}
