@@ -26,7 +26,6 @@ import {
   Coins,
   ExternalLink,
   Search,
-  Trophy,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -109,6 +108,8 @@ const DEADLINE_PRESETS = [
 
 const DAO_PROPOSAL_CONTRACT =
   "juno14futcfehnc8fn4nz6gtm25svn05mzz09ju8rtj0jvven2hpxj85s0q8a55";
+const DAO_DAO_LOGO_URL =
+  "https://pbs.twimg.com/profile_images/1487643355353796610/OAvKjhNZ_400x400.jpg";
 const DAO_PROPOSALS_URL =
   "https://daodao.zone/dao/juno1nktrulhakwm0n3wlyajpwxyg54n39xx4y8hdaqlty7mymf85vweq7m6t0y/proposals";
 const TOP_EARNERS_VISIBLE_COUNT = 5;
@@ -962,10 +963,7 @@ function HomeContent() {
               <section id="grants" className="scroll-mt-20 pt-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div>
-                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
-                      ZecHub Community funding
-                    </p>
-                    <h2 className="mt-1 font-mono text-xl font-bold tracking-tight">
+                    <h2 className="mt-1 font-mono text-xl font-bold tracking-tight text-[var(--info)]">
                       DAO Grants
                     </h2>
                   </div>
@@ -1001,8 +999,14 @@ function HomeContent() {
                           rel="noopener noreferrer"
                           className="group flex items-start gap-3 rounded-xl border bg-card p-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
                         >
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                            <Trophy className="h-4 w-4" />
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-background">
+                            <img
+                              src={DAO_DAO_LOGO_URL}
+                              alt="DAO DAO logo"
+                              width={36}
+                              height={36}
+                              className="h-full w-full object-cover"
+                            />
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block font-medium leading-snug group-hover:text-primary">
@@ -1233,7 +1237,7 @@ function HomeContent() {
               href="https://zechub.wiki"
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+              className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[var(--info)] hover:underline"
             >
               Explore ZecHub <ExternalLink className="h-3.5 w-3.5" />
             </a>
