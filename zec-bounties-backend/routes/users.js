@@ -1,7 +1,11 @@
 const express = require("express");
 const prisma = require("../prisma/client");
 const { authenticate, isAdmin } = require("../middleware/auth");
-const { delCache, bumpVersion, invalidateUserDirectory } = require("../utils/cache");
+const {
+  delCache,
+  bumpVersion,
+  invalidateUserDirectory,
+} = require("../utils/cache");
 const { userIdentityWhere } = require("../utils/userIdentity");
 const { rawAddressFields } = require("../helpers/publicProfileAddress");
 const { receiversForUser } = require("../helpers/addressReceivers");
@@ -494,7 +498,16 @@ router.get("/:idOrNickname/public", async (req, res) => {
       // Visitors no longer receive the raw address, so the icons cannot decode
       // it client-side. Return the three flags instead. Owner/admin still get
       // the address and may refine these with the browser WASM decoder.
-      profile.receivers = await receiversForUser(user);
+      try {
+        profile.receivers = await receiversForUser(user);
+      } catch (err) {
+        console.error("receiversForUser failed for", user.id, err);
+        profile.receivers = {
+          ironwood: false,
+          sapling: false,
+          transparent: false,
+        };
+      }
     }
     if (show("showRecentBounties")) {
       profile.recentCompleted = stripAmountsIfPrivate(
