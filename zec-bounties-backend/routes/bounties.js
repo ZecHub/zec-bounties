@@ -1685,7 +1685,10 @@ router.post("/:id/submit", authenticate, async (req, res) => {
                 ...(isProxy && { meta: { submittedFor: userId } }),
               },
 
-              include: { actor: { select: USER_SELECT_BASIC } },
+              // This row is broadcast over the socket via publishActivity, so it
+              // must not carry email. USER_SELECT_BASIC includes email (admin-only);
+              // every other activity row uses logActivity -> USER_SELECT (no email).
+              include: { actor: { select: USER_SELECT } },
             });
             return { workSubmission, updatedBounty, activityRow };
           },

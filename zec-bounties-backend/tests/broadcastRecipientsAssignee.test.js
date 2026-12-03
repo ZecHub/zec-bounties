@@ -18,7 +18,17 @@ const anything = new Proxy(function () {}, {
 function loadHelpers({ teamMembers = [], favorites = [] } = {}) {
   const db = {
     user: { findMany: async () => [{ id: "admin" }] },
-    teamMember: { findMany: async () => teamMembers },
+    teamMember: {
+      // Honour a `where.role.in` filter so tests can distinguish the
+      // broadcast audience (all members) from the application audience
+      // (OWNER/ADMIN only).
+      findMany: async ({ where } = {}) => {
+        const roles = where?.role?.in;
+        return roles
+          ? teamMembers.filter((m) => roles.includes(m.role))
+          : teamMembers;
+      },
+    },
     teamFavorite: { findMany: async () => favorites },
   };
   const dependencies = {
@@ -106,17 +116,42 @@ test("application events go to the creator and admins, not the public", async ()
   assert.equal(recipients.length, 2);
 });
 
-test("application events include team members but not favorites", async () => {
+test("application events reach team OWNER/ADMIN but not plain members or favorites", async () => {
   const { getApplicationRecipients } = loadHelpers({
-    teamMembers: [{ userId: "member" }],
+    teamMembers: [
+      { userId: "owner", role: "OWNER" },
+      { userId: "team-admin", role: "ADMIN" },
+      { userId: "member", role: "MEMBER" },
+    ],
     favorites: [{ userId: "fan" }],
   });
   const recipients = await getApplicationRecipients({
     createdBy: "creator",
     teamId: "team-1",
   });
-  assert.ok(recipients.includes("member"), recipients);
+  assert.ok(recipients.includes("owner"), recipients);
+  assert.ok(recipients.includes("team-admin"), recipients);
   assert.ok(recipients.includes("creator"), recipients);
   assert.ok(recipients.includes("admin"), recipients);
+  // The fix: a plain MEMBER is denied GET /applications over REST, so it must
+  // not receive application events (applicant email/Discord/message) over the socket.
+  assert.ok(!recipients.includes("member"), recipients);
   assert.ok(!recipients.includes("fan"), recipients);
+});
+
+test("the broadcast audience still includes all team members, whatever their role", async () => {
+  const { getBroadcastRecipients } = loadHelpers({
+    teamMembers: [
+      { userId: "owner", role: "OWNER" },
+      { userId: "member", role: "MEMBER" },
+    ],
+  });
+  const recipients = await getBroadcastRecipients({
+    isPrivate: true,
+    createdBy: "creator",
+    teamId: "team-1",
+    assignees: [],
+  });
+  assert.ok(recipients.includes("owner"), recipients);
+  assert.ok(recipients.includes("member"), recipients);
 });
