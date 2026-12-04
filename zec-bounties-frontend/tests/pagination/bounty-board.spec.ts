@@ -124,7 +124,7 @@ const nextPage = (page: Page) =>
 const previousPage = (page: Page) =>
   page.getByRole("button", { name: "Previous page" });
 
-test("team logo and name link to the team's bounty board", async ({ page }) => {
+test("team links navigate independently of the bounty card modal", async ({ page }) => {
   const row = {
     ...bounty(1),
     teamId: "team-a",
@@ -145,6 +145,12 @@ test("team logo and name link to the team's bounty board", async ({ page }) => {
 
   await expect(logoLink).toHaveAttribute("href", "/teams/team-a");
   await expect(nameLink).toHaveAttribute("href", "/teams/team-a");
+
+  await card(page, "Pagination bounty 01").click();
+  const detailDialog = page.getByRole("dialog");
+  await expect(detailDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detailDialog).toBeHidden();
 
   await logoLink.click();
   await expect(page).toHaveURL(/\/teams\/team-a$/);
