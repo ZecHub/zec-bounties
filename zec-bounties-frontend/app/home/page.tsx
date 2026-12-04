@@ -481,7 +481,7 @@ function HomeContent() {
           handleLoadMore();
         }
       },
-      { rootMargin: "400px" }, // start loading a bit before it's fully in view
+      { rootMargin: "1200px 0px" }, // prefetch ~1-2 screens ahead
     );
 
     observer.observe(node);

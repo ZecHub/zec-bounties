@@ -3347,8 +3347,10 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     const isAuthed = Boolean(req.user);
     const userId = req.user?.id ?? "anon";
     const isAdmin = req.user?.role === "ADMIN";
-    const version = await getVersion("bounties");
-    const privacyVersion = await getVersion("privacy");
+    const [version, privacyVersion] = await Promise.all([
+      getVersion("bounties"),
+      getVersion("privacy"),
+    ]);
 
     // Scoped per-viewer, not just per-auth-state — matches the GET / pattern
     // and prevents one user's cached view of a private bounty leaking to another.
