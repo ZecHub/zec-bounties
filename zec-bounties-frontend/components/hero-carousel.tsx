@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useTheme } from "next-themes";
 import { RxDiscordLogo } from "react-icons/rx";
 import { ArrowLeft, ArrowRight, Ban, Compass, Pause, Play, Plus, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,6 @@ export function HeroCarousel({
   onNewBounty,
 }: HeroCarouselProps) {
   const taskCreationBlocked = useTaskCreationBlocked();
-  const { resolvedTheme } = useTheme();
   const [active, setActive] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -145,14 +143,11 @@ export function HeroCarousel({
       onPointerCancel={() => {
         pointerStart.current = null;
       }}
-      className="group relative mb-5 h-[190px] touch-pan-y overflow-hidden rounded-xl border border-border bg-black imd:h-[180px]"
+      className="group relative mb-5 h-[190px] touch-pan-y overflow-hidden rounded-xl border border-ledger-border bg-ledger-bg imd:h-[180px]"
     >
       {slides.map((slide, index) => {
         const theme = COLOR_THEMES.find((item) => item.id === slide.themeId);
-        const accent =
-          resolvedTheme === "dark"
-            ? theme?.swatch.accentDark ?? theme?.swatch.accent
-            : theme?.swatch.accent;
+        const accent = theme?.swatch.accentDark ?? theme?.swatch.accent;
         const activeSlide = index === active;
         const Icon = slide.cta.icon;
 
@@ -164,9 +159,9 @@ export function HeroCarousel({
             aria-label={`${index + 1} of ${slides.length}`}
             aria-hidden={!activeSlide}
             style={{
-              "--slide-accent": accent ?? "var(--accent)",
-              borderColor: `color-mix(in oklab, ${accent ?? "var(--accent)"} 25%, transparent)`,
-              backgroundImage: `radial-gradient(680px circle at 82% 0%, color-mix(in oklab, ${accent ?? "var(--accent)"} 16%, transparent), transparent 68%)`,
+              "--slide-accent": accent ?? "var(--ledger-gold)",
+              borderColor: `color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 25%, transparent)`,
+              backgroundImage: `radial-gradient(680px circle at 82% 0%, color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 16%, transparent), transparent 68%)`,
               opacity: activeSlide ? 1 : 0,
               pointerEvents: activeSlide ? "auto" : "none",
               transition: reducedMotion ? "none" : "opacity 700ms ease",
@@ -192,7 +187,7 @@ export function HeroCarousel({
                   tabIndex={activeSlide ? 0 : -1}
                   onClick={onNewBounty}
                   disabled={taskCreationBlocked}
-                  className="h-11 border border-primary/60 bg-primary text-white"
+                  className="h-11 border border-ledger-gold/60 bg-ledger-gold text-ledger-bg hover:bg-ledger-gold/90 focus-visible:ring-ledger-gold"
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   {slide.cta.label}
@@ -203,7 +198,7 @@ export function HeroCarousel({
                   target="_blank"
                   rel="noopener noreferrer"
                   tabIndex={activeSlide ? 0 : -1}
-                  className="inline-flex h-11 items-center rounded-md border border-primary/60 px-4 text-sm font-medium text-white hover:bg-primary/10"
+                  className="inline-flex h-11 items-center rounded-md border border-ledger-gold/60 px-4 text-sm font-medium text-ledger-text hover:bg-ledger-gold/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold"
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   {slide.cta.label}
@@ -212,7 +207,7 @@ export function HeroCarousel({
                 <Link
                   href={slide.cta.href}
                   tabIndex={activeSlide ? 0 : -1}
-                  className="inline-flex h-11 items-center rounded-md border border-primary/60 px-4 text-sm font-medium text-white hover:bg-primary/10"
+                  className="inline-flex h-11 items-center rounded-md border border-ledger-gold/60 px-4 text-sm font-medium text-ledger-text hover:bg-ledger-gold/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold"
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   {slide.cta.label}
@@ -228,7 +223,7 @@ export function HeroCarousel({
         onClick={() => setPaused((value) => !value)}
         aria-label={paused ? "Play carousel" : "Pause carousel"}
         aria-pressed={paused}
-        className="absolute bottom-3 right-3 z-20 flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/80 text-muted-foreground opacity-100 transition-opacity duration-200 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring imd:bottom-auto imd:top-3 imd:opacity-0 group-hover:opacity-100 focus:opacity-100"
+        className="absolute bottom-3 right-3 z-20 flex h-11 w-11 items-center justify-center rounded-md border border-ledger-border bg-ledger-panel/80 text-ledger-text-muted opacity-100 transition-opacity duration-200 hover:text-ledger-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold imd:bottom-auto imd:top-3 imd:opacity-0 group-hover:opacity-100 focus:opacity-100"
       >
         {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
       </button>
@@ -236,7 +231,7 @@ export function HeroCarousel({
         type="button"
         onClick={previous}
         aria-label="Previous slide"
-        className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md border border-border bg-background/80 text-muted-foreground opacity-0 transition-opacity duration-200 hover:text-primary focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+        className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md border border-ledger-border bg-ledger-panel/80 text-ledger-text-muted opacity-0 transition-opacity duration-200 hover:text-ledger-gold focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold group-hover:opacity-100"
       >
         <ArrowLeft className="h-4 w-4" />
       </button>
@@ -244,7 +239,7 @@ export function HeroCarousel({
         type="button"
         onClick={next}
         aria-label="Next slide"
-        className="absolute right-14 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md border border-border bg-background/80 text-muted-foreground opacity-0 transition-opacity duration-200 hover:text-primary focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+        className="absolute right-14 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md border border-ledger-border bg-ledger-panel/80 text-ledger-text-muted opacity-0 transition-opacity duration-200 hover:text-ledger-gold focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold group-hover:opacity-100"
       >
         <ArrowRight className="h-4 w-4" />
       </button>
@@ -252,10 +247,7 @@ export function HeroCarousel({
       <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5">
         {slides.map((slide, index) => {
           const theme = COLOR_THEMES.find((item) => item.id === slide.themeId);
-          const accent =
-            resolvedTheme === "dark"
-              ? theme?.swatch.accentDark ?? theme?.swatch.accent
-              : theme?.swatch.accent;
+          const accent = theme?.swatch.accentDark ?? theme?.swatch.accent;
           return (
           <button
             key={slide.id}
@@ -266,11 +258,11 @@ export function HeroCarousel({
             className={`h-2 rounded-full transition-all duration-200 ${
               index === active
                 ? "w-6"
-                : "w-2 bg-muted-foreground/45 hover:bg-muted-foreground"
+                : "w-2 bg-ledger-text-muted/45 hover:bg-ledger-text-muted"
             }`}
             style={
               index === active
-                ? { backgroundColor: accent }
+                ? { backgroundColor: accent ?? "var(--ledger-gold)" }
                 : undefined
             }
           />

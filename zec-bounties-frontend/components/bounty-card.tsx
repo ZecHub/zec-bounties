@@ -1,6 +1,7 @@
 "use client";
 
 import { Bounty } from "@/lib/types";
+import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -81,6 +82,41 @@ function deterministicTeamColor(name: string): string {
 function formatZecAmount(amount: number): string {
   const digits = amount >= 1 ? 3 : 4;
   return `${amount.toFixed(digits)} ZEC`;
+}
+
+function BountyOwnerLink({
+  bounty,
+  className,
+  ariaLabel,
+  teamOnly = false,
+  children,
+}: {
+  bounty: Bounty;
+  className?: string;
+  ariaLabel?: string;
+  teamOnly?: boolean;
+  children: React.ReactNode;
+}) {
+  if (bounty.team) {
+    return (
+      <Link
+        href={`/teams/${bounty.team.id}`}
+        className={className ?? "hover:underline hover:text-primary"}
+        aria-label={ariaLabel}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {children}
+      </Link>
+    );
+  }
+
+  if (teamOnly) return <>{children}</>;
+
+  return (
+    <ProfileLink user={bounty.createdByUser} className={className}>
+      {children}
+    </ProfileLink>
+  );
 }
 
 export function BountyCard({
@@ -318,16 +354,23 @@ export function BountyCard({
             </div>
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50 h-6">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <Avatar className="h-5 w-5 border shrink-0">
-                  <AvatarImage
-                    src={
-                      bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"
-                    }
-                  />
-                  <AvatarFallback className="text-[9px]">?</AvatarFallback>
-                </Avatar>
-                <ProfileLink
-                  user={bounty.team ? null : bounty.createdByUser}
+                <BountyOwnerLink
+                  bounty={bounty}
+                  className="shrink-0"
+                  ariaLabel={`View ${bounty.team?.name} bounty board`}
+                  teamOnly
+                >
+                  <Avatar className="h-5 w-5 border shrink-0">
+                    <AvatarImage
+                      src={
+                        bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"
+                      }
+                    />
+                    <AvatarFallback className="text-[9px]">?</AvatarFallback>
+                  </Avatar>
+                </BountyOwnerLink>
+                <BountyOwnerLink
+                  bounty={bounty}
                   className="min-w-0 hover:underline hover:text-primary"
                 >
                   <span
@@ -336,7 +379,7 @@ export function BountyCard({
                   >
                     {bountyCreatorName(bounty)}
                   </span>
-                </ProfileLink>
+                </BountyOwnerLink>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {footerMark && (
@@ -477,18 +520,25 @@ export function BountyCard({
             </span>
           )}
           <div className="flex items-center gap-2.5 p-2.5 sm:gap-3 sm:p-3">
-            <Avatar className="h-11 w-11 shrink-0 rounded-xl border">
-              <AvatarImage
-                src={bountyCreatorAvatarSrc(bounty)}
-                alt=""
-                className="rounded-xl object-cover"
-              />
-              <AvatarFallback
-                className={`rounded-xl font-mono font-semibold ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}
-              >
-                {teamInitial(bounty.team?.name || bountyCreatorName(bounty)) || bountyCreatorInitial(bounty)}
-              </AvatarFallback>
-            </Avatar>
+            <BountyOwnerLink
+              bounty={bounty}
+              className="shrink-0"
+              ariaLabel={`View ${bounty.team?.name} bounty board`}
+              teamOnly
+            >
+              <Avatar className="h-11 w-11 shrink-0 rounded-xl border">
+                <AvatarImage
+                  src={bountyCreatorAvatarSrc(bounty)}
+                  alt=""
+                  className="rounded-xl object-cover"
+                />
+                <AvatarFallback
+                  className={`rounded-xl font-mono font-semibold ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}
+                >
+                  {teamInitial(bounty.team?.name || bountyCreatorName(bounty)) || bountyCreatorInitial(bounty)}
+                </AvatarFallback>
+              </Avatar>
+            </BountyOwnerLink>
 
             <div className="min-w-0 flex-1">
               <h3 className="flex items-center gap-1.5 font-sans line-clamp-2 text-sm font-semibold leading-snug transition-colors group-hover:text-primary sm:text-base">
@@ -503,11 +553,11 @@ export function BountyCard({
                   </Badge>
                 )}
               </h3>
-              <ProfileLink user={bounty.team ? null : bounty.createdByUser}>
+              <BountyOwnerLink bounty={bounty}>
                 <p className="truncate text-xs text-muted-foreground">
                   {bounty.team?.name || bountyCreatorName(bounty)}
                 </p>
-              </ProfileLink>
+              </BountyOwnerLink>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground imd:text-[11px]">
                 {bounty.categoryId && (
                   <span className="hidden items-center gap-1 imd:inline-flex">
@@ -665,23 +715,30 @@ export function BountyCard({
         )}
         <CardHeader className="p-3 flex-row items-start justify-between space-y-0">
           <div className="flex gap-3 items-center">
-            <Avatar className="h-11 w-11 border">
-              <AvatarImage
-                src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
-                alt=""
-              />
-              <AvatarFallback
-                className={`font-mono ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}
-              >
-                {teamInitial(bounty.team?.name || bountyCreatorName(bounty)) || bountyCreatorInitial(bounty)}
-              </AvatarFallback>
-            </Avatar>
+            <BountyOwnerLink
+              bounty={bounty}
+              className="shrink-0"
+              ariaLabel={`View ${bounty.team?.name} bounty board`}
+              teamOnly
+            >
+              <Avatar className="h-11 w-11 border">
+                <AvatarImage
+                  src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
+                  alt=""
+                />
+                <AvatarFallback
+                  className={`font-mono ${deterministicTeamColor(bounty.team?.name || bountyCreatorName(bounty))}`}
+                >
+                  {teamInitial(bounty.team?.name || bountyCreatorName(bounty)) || bountyCreatorInitial(bounty)}
+                </AvatarFallback>
+              </Avatar>
+            </BountyOwnerLink>
             <div>
-              <ProfileLink user={bounty.team ? null : bounty.createdByUser}>
+              <BountyOwnerLink bounty={bounty}>
                 <p className="text-xs text-muted-foreground font-medium">
                   {bountyCreatorName(bounty)}
                 </p>
-              </ProfileLink>
+              </BountyOwnerLink>
               <h3 className="font-sans font-semibold line-clamp-2 min-h-10 leading-snug group-hover:text-primary transition-colors">
                 {bounty.title}
               </h3>

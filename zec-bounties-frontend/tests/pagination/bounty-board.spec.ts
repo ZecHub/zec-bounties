@@ -124,6 +124,36 @@ const nextPage = (page: Page) =>
 const previousPage = (page: Page) =>
   page.getByRole("button", { name: "Previous page" });
 
+test("team logo and name link to the team's bounty board", async ({ page }) => {
+  const row = {
+    ...bounty(1),
+    teamId: "team-a",
+    team: { id: "team-a", name: "Alpha Team", logo: null },
+  };
+  await openBoard(page, 1, {
+    rows: [row],
+    teams: [{ id: "team-a", name: "Alpha Team" }],
+  });
+
+  const logoLink = page.getByRole("link", {
+    name: "View Alpha Team bounty board",
+  });
+  const nameLink = page.getByRole("link", {
+    name: "Alpha Team",
+    exact: true,
+  });
+
+  await expect(logoLink).toHaveAttribute("href", "/teams/team-a");
+  await expect(nameLink).toHaveAttribute("href", "/teams/team-a");
+
+  await logoLink.click();
+  await expect(page).toHaveURL(/\/teams\/team-a$/);
+  await page.goBack();
+  await expect(nameLink).toBeVisible();
+  await nameLink.click();
+  await expect(page).toHaveURL(/\/teams\/team-a$/);
+});
+
 async function openFilters(page: Page) {
   const panel = page.getByRole("dialog");
   if (await panel.isVisible().catch(() => false)) return;
