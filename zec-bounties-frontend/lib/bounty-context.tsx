@@ -612,7 +612,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
   const [categories, setCategories] = useState<BountyCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
-  const BOUNTIES_PER_PAGE = 10;
+  const BOUNTIES_PER_PAGE = 20;
   const [bountiesPage, setBountiesPage] = useState(1);
   const [hasMoreBounties, setHasMoreBounties] = useState(true);
   const [totalBountyAmount, setTotalBountyAmount] = useState(0);
