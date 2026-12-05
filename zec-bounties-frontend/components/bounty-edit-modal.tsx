@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { MarkdownEditor } from "@/components/ui/markdown";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
   Loader2,
@@ -397,13 +397,13 @@ export function BountyEditModal({
                   <FileText className="h-3.5 w-3.5 text-muted-foreground" />
                   Description
                 </Label>
-                <Textarea
+                <MarkdownEditor
                   id="edit-desc"
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={setDescription}
                   placeholder="Describe the bounty..."
                   rows={5}
-                  className="resize-none"
+                  textareaClassName="resize-none"
                 />
               </div>
 

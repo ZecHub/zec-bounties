@@ -21,7 +21,9 @@ import {
   Loader2,
   XCircle,
   ExternalLink,
+  QrCode,
 } from "lucide-react";
+import { QrAddressScanner } from "@/components/address/qr-address-scanner";
 import {
   isTransparentAddress,
   TRANSPARENT_ADDRESS_WARNING,
@@ -44,6 +46,7 @@ export function ZAddressCollectionModal({
   const [error, setError] = useState<string | null>(null);
   const [validationState, setValidationState] =
     useState<ValidationState>("idle");
+  const [showQrScanner, setShowQrScanner] = useState(false);
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestAddress = useRef<string>("");
@@ -289,9 +292,21 @@ export function ZAddressCollectionModal({
           </Alert>
 
           <div className="space-y-2">
-            <Label htmlFor="zaddress" className="text-sm font-medium">
-              Zcash Shielded Address <span className="text-red-500">*</span>
-            </Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="zaddress" className="text-sm font-medium">
+                Zcash Shielded Address <span className="text-red-500">*</span>
+              </Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => setShowQrScanner(true)}
+              >
+                <QrCode className="mr-1 h-3.5 w-3.5" />
+                Scan QR
+              </Button>
+            </div>
 
             {/* Input with right-side icon */}
             <div className="relative">
@@ -390,6 +405,12 @@ export function ZAddressCollectionModal({
             </div>
           </div>
         </div>
+
+        <QrAddressScanner
+          open={showQrScanner}
+          onOpenChange={setShowQrScanner}
+          onScan={(address) => handleAddressChange(address)}
+        />
       </DialogContent>
     </Dialog>
   );

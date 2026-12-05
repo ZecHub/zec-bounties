@@ -35,7 +35,7 @@ Many modern wallets still show an Orchard-related receiver in the UA; after Iron
 
 1. Sign in with GitHub.
 2. Open [Profile](https://bounties.zechub.wiki/profile) (or the address prompt on first use).
-3. Paste a UA from a maintained wallet (Zashi, Zingo, YWallet, ZODL, etc.).
+3. Paste a UA from a maintained wallet (Zashi, Zingo, YWallet, ZODL, etc.), or use **Scan QR** to read the address from your wallet's receive QR code.
 4. Confirm the wallet can receive shielded funds. Prefer a UA without a transparent receiver when your wallet allows it.
 
 Wallet / setup resources: [zechub.wiki/developers](https://zechub.wiki/developers)

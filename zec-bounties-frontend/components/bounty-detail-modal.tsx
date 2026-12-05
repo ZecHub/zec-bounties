@@ -56,6 +56,7 @@ import { ZecToUsd } from "./ZecToUsd";
 import { ZecIcon } from "@/components/zec-icon";
 import { BountyChat } from "@/components/bounty-chat";
 import { LinkListInput } from "@/components/link-list-input";
+import { MarkdownContent, MarkdownEditor } from "@/components/ui/markdown";
 import {
   MAX_LINKS,
   parseLinks,
@@ -74,8 +75,6 @@ const inputCls =
   "w-full rounded-md border bg-transparent px-3 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring";
 const inlineEditCls =
   "bg-transparent border-b border-dashed border-primary/50 focus:border-primary focus:outline-none";
-const URL_REGEX = /(https?:\/\/[^\s]+)/g;
-
 const STATUS_BADGE: Record<string, string> = {
   approved:
     "text-green-700 dark:text-green-400 border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-900/20",
@@ -115,24 +114,6 @@ function Status({ status = "pending" }: { status?: string }) {
     >
       {status.replace("_", " ")}
     </Badge>
-  );
-}
-
-function renderDescriptionWithLinks(text: string) {
-  return text.split(URL_REGEX).map((part, i) =>
-    /^https?:\/\//.test(part) ? (
-      <a
-        key={i}
-        href={part}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-blue-600 dark:text-blue-400 hover:underline break-all"
-      >
-        {part}
-      </a>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
   );
 }
 
@@ -181,7 +162,7 @@ export function BountyDetailModal({
   const [copyOnlyState, setCopyOnlyState] = useState(false);
   const [assigneesExpanded, setAssigneesExpanded] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
-  const [descEl, setDescEl] = useState<HTMLParagraphElement | null>(null);
+  const [descEl, setDescEl] = useState<HTMLDivElement | null>(null);
   const [descFullHeight, setDescFullHeight] = useState(0);
 
   const [isEditingBounty, setIsEditingBounty] = useState(false);
@@ -930,11 +911,13 @@ export function BountyDetailModal({
         {/* ── Description ── */}
         <div className="mt-4">
           {isEditingBounty ? (
-            <Textarea
+            <MarkdownEditor
+              id="bounty-desc-inline"
               value={bEditDescription}
-              onChange={(e) => setBEditDescription(e.target.value)}
-              className="min-h-[120px] text-sm border-dashed border-primary/50"
-              aria-label="Description"
+              onChange={setBEditDescription}
+              rows={5}
+              textareaClassName="min-h-[120px] text-sm border-dashed border-primary/50"
+              placeholder="Describe the bounty requirements, deliverables, and any specific instructions..."
             />
           ) : (
             <>
@@ -943,12 +926,9 @@ export function BountyDetailModal({
                   className="overflow-hidden transition-[max-height] duration-300 ease-out motion-reduce:transition-none"
                   style={{ maxHeight: descMaxHeight }}
                 >
-                  <p
-                    ref={setDescEl}
-                    className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words"
-                  >
-                    {renderDescriptionWithLinks(bounty.description)}
-                  </p>
+                  <div ref={setDescEl}>
+                    <MarkdownContent content={bounty.description} />
+                  </div>
                 </div>
                 <div
                   aria-hidden="true"

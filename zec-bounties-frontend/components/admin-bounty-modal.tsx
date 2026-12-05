@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { MarkdownEditor } from "@/components/ui/markdown";
 import {
   Select,
   SelectContent,
@@ -307,17 +307,18 @@ export function AdminBountyModal({
 
             <div className="grid gap-2">
               <Label htmlFor="admin-description">Description</Label>
-              <Textarea
+              <MarkdownEditor
                 id="admin-description"
                 value={formData.description}
-                onChange={(e) =>
+                onChange={(value) =>
                   setFormData((prev) => ({
                     ...prev,
-                    description: e.target.value,
+                    description: value,
                   }))
                 }
                 placeholder="Describe the bounty requirements, deliverables, and any specific instructions..."
-                className="min-h-[100px] max-h-[300px] resize-y"
+                rows={5}
+                textareaClassName="min-h-[100px] max-h-[300px] resize-y"
                 required
               />
             </div>
