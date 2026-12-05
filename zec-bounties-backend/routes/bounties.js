@@ -3202,8 +3202,8 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
     const cached = await getCache(cacheKey);
     if (cached) return res.json(cached);
 
-    const [totalAmountResult, countResult, unpaidDoneCount] = await Promise.all(
-      [
+    const [totalAmountResult, countResult, unpaidDoneCount, totalHunters] =
+      await Promise.all([
         prisma.bounty.aggregate({
           where: { chain: "MAIN" },
           _sum: { bountyAmount: true },
@@ -3226,8 +3226,14 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
             ...ADMIN_PAYOUT_SCOPE,
           },
         }),
-      ],
-    );
+        prisma.user.count({
+          where: {
+            role: "HUNTER",
+            UA_address: { not: null },
+            NOT: { UA_address: "" },
+          },
+        }),
+      ]);
 
     const statusCounts = countResult.reduce((acc, row) => {
       acc[row.status] = row._count.id;
@@ -3239,6 +3245,7 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
       totalBountyCount: totalAmountResult._count.id,
       statusCounts,
       unpaidDoneCount,
+      totalHunters,
     };
 
     // Cache for 60 s — short TTL so it reflects recent changes quickly
