@@ -96,7 +96,10 @@ function loadRoutes(prisma) {
     "../utils/zingo/getZingo": { invalidateZingo: noOp },
     "../helpers/zcash/zcashHelper.js": { getWalletDataDir: noOp },
     "../utils/ipfs/pinata": { uploadToPinata: noOp, pinataUrl: noOp },
-    "../helpers/recoveryOtp": require("../../helpers/recoveryOtp"),
+    // Team recovery + payout-audit deps required by routes/teams.js. Only loaded
+    // here (handlers are not invoked by this harness); OtpStore is constructed at
+    // teams.js module scope, so it must be a constructable stub.
+    "../helpers/recoveryOtp": { OtpStore: function () {} },
     "../utils/recoveryApprovals": {},
     "../utils/payoutAudit": { appendAudit: noOp },
   };

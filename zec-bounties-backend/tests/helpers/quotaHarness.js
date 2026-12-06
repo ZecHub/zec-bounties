@@ -89,7 +89,7 @@ function loadRoutes(prisma) {
     "../utils/zingo/getZingo": { invalidateZingo: noOp },
     "../helpers/zcash/zcashHelper.js": { getWalletDataDir: noOp },
     "../utils/ipfs/pinata": { uploadToPinata: noOp, pinataUrl: noOp },
-    "../helpers/recoveryOtp": require("../../helpers/recoveryOtp"),
+    "../helpers/recoveryOtp": { OtpStore: function () {} },
     "../utils/recoveryApprovals": {},
     "../utils/payoutAudit": { appendAudit: noOp },
   };
