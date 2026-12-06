@@ -578,250 +578,261 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   }
 });
 
-// ─── List bounties (paginated, lean payload) ──────────────────────────────
-router.get("/", optionalAuthenticate, async (req, res) => {
-  try {
-    const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 10), 50);
+// Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
+// through the same chain, visibility and audience filters.
+const listBounties =
+  (forcedStatus = null) =>
+  async (req, res) => {
+    try {
+      const page = Math.max(1, parseInt(req.query.page) || 1);
+      const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 10), 50);
 
-    const isAuthed = Boolean(req.user);
-    const isDev = process.env.NODE_ENV !== "production";
-    const isAdmin = req.user?.role === "ADMIN";
-    const userId = req.user?.id;
+      const isAuthed = Boolean(req.user);
+      const isDev = process.env.NODE_ENV !== "production";
+      const isAdmin = req.user?.role === "ADMIN";
+      const userId = req.user?.id;
 
-    // ------------------------------------------------------------
-    // Chain filter
-    // ------------------------------------------------------------
-    const chainParam = String(req.query.chain || "MAIN").toUpperCase();
-    let chainFilter;
+      // ------------------------------------------------------------
+      // Chain filter
+      // ------------------------------------------------------------
+      const chainParam = String(req.query.chain || "MAIN").toUpperCase();
+      let chainFilter;
 
-    if (isDev) {
-      chainFilter = {};
-    } else if (chainParam === "ALL") {
-      if (!isAdmin) {
-        return res.status(403).json({ error: "ALL chains requires admin" });
+      if (isDev) {
+        chainFilter = {};
+      } else if (chainParam === "ALL") {
+        if (!isAdmin) {
+          return res.status(403).json({ error: "ALL chains requires admin" });
+        }
+        chainFilter = {};
+      } else if (chainParam === "TEST") {
+        if (!isAdmin) {
+          return res.status(403).json({ error: "TEST chain requires admin" });
+        }
+        chainFilter = { chain: "TEST" };
+      } else if (chainParam === "MAIN") {
+        chainFilter = { chain: "MAIN" };
+      } else {
+        return res.status(400).json({ error: "Invalid chain value" });
       }
-      chainFilter = {};
-    } else if (chainParam === "TEST") {
-      if (!isAdmin) {
-        return res.status(403).json({ error: "TEST chain requires admin" });
-      }
-      chainFilter = { chain: "TEST" };
-    } else if (chainParam === "MAIN") {
-      chainFilter = { chain: "MAIN" };
-    } else {
-      return res.status(400).json({ error: "Invalid chain value" });
-    }
 
-    // ------------------------------------------------------------
-    // Visibility
-    //
-    // A bounty is publicly visible only when:
-    // - Bounty.isPrivate is false, AND
-    // - It has no team or its team is not private.
-    //
-    // Admins see all bounties.
-    // Creators and authorized team members retain access to
-    // private bounties under the existing access rules.
-    //
-    // Filtering happens in the database before pagination.
-    // ------------------------------------------------------------
-    const visibilityFilter = isAdmin
-      ? {}
-      : {
-          OR: [
-            // Public bounties not owned by private teams.
-            {
-              isPrivate: false,
-              OR: [{ teamId: null }, { team: { isPrivate: false } }],
-            },
+      // ------------------------------------------------------------
+      // Visibility
+      //
+      // A bounty is publicly visible only when:
+      // - Bounty.isPrivate is false, AND
+      // - It has no team or its team is not private.
+      //
+      // Admins see all bounties.
+      // Creators and authorized team members retain access to
+      // private bounties under the existing access rules.
+      //
+      // Filtering happens in the database before pagination.
+      // ------------------------------------------------------------
+      const visibilityFilter = isAdmin
+        ? {}
+        : {
+            OR: [
+              // Public bounties not owned by private teams.
+              {
+                isPrivate: false,
+                OR: [{ teamId: null }, { team: { isPrivate: false } }],
+              },
 
-            // Creators can see their own individually private bounties.
-            ...(userId
-              ? [
-                  {
-                    isPrivate: true,
-                    createdBy: userId,
-                  },
-
-                  // Assignees can see any private bounty they are assigned to,
-                  // whether individually private or owned by a private team
-                  // they do not belong to. Covers the legacy `assignee` field
-                  // and the `bountyAssignee` roster.
-                  {
-                    isPrivate: true,
-                    assignee: userId,
-                  },
-                  {
-                    isPrivate: true,
-                    assignees: { some: { userId } },
-                  },
-
-                  // Members can see bounties owned by their private team.
-                  {
-                    team: {
+              // Creators can see their own individually private bounties.
+              ...(userId
+                ? [
+                    {
                       isPrivate: true,
-                      members: { some: { userId } },
+                      createdBy: userId,
                     },
-                  },
 
-                  // Preserve existing hunter access to favorited teams.
-                  ...(req.user?.role === "HUNTER"
-                    ? [
-                        {
-                          team: {
-                            isPrivate: true,
-                            favoritedBy: { some: { userId } },
+                    // Assignees can see any private bounty they are assigned to,
+                    // whether individually private or owned by a private team
+                    // they do not belong to. Covers the legacy `assignee` field
+                    // and the `bountyAssignee` roster.
+                    {
+                      isPrivate: true,
+                      assignee: userId,
+                    },
+                    {
+                      isPrivate: true,
+                      assignees: { some: { userId } },
+                    },
+
+                    // Members can see bounties owned by their private team.
+                    {
+                      team: {
+                        isPrivate: true,
+                        members: { some: { userId } },
+                      },
+                    },
+
+                    // Preserve existing hunter access to favorited teams.
+                    ...(req.user?.role === "HUNTER"
+                      ? [
+                          {
+                            team: {
+                              isPrivate: true,
+                              favoritedBy: { some: { userId } },
+                            },
                           },
-                        },
-                      ]
-                    : []),
-                ]
-              : []),
-          ],
-        };
+                        ]
+                      : []),
+                  ]
+                : []),
+            ],
+          };
 
-    // ------------------------------------------------------------
-    // Optional user filter (admin only)
-    // ------------------------------------------------------------
-    const userTerm = String(req.query.user || "").trim();
-    let userFilter = {};
+      // ------------------------------------------------------------
+      // Optional user filter (admin only)
+      // ------------------------------------------------------------
+      const userTerm = String(req.query.user || "").trim();
+      let userFilter = {};
 
-    if (userTerm) {
-      if (!isAdmin) {
-        return res.status(403).json({ error: "user filter is admin-only" });
+      if (userTerm) {
+        if (!isAdmin) {
+          return res.status(403).json({ error: "user filter is admin-only" });
+        }
+
+        const identity = userIdentityWhere(userTerm);
+        const involves = bountyInvolvesUserWhere(identity);
+
+        if (involves) userFilter = involves;
       }
 
-      const identity = userIdentityWhere(userTerm);
-      const involves = bountyInvolvesUserWhere(identity);
+      // ------------------------------------------------------------
+      // Audience
+      //
+      // Team bounties belong to hunters (home feed) and the team
+      // console. The admin console lists platform bounties (no team)
+      // plus pending hunter suggestions awaiting review. Filtered in
+      // SQL so `take` returns a full page and `total` matches what
+      // is displayed.
+      // ------------------------------------------------------------
+      const audienceFilter = isAdmin
+        ? { OR: [{ teamId: null }, { suggestionReviewStatus: "PENDING" }] }
+        : {
+            OR: [
+              { suggestionReviewStatus: null },
+              { suggestionReviewStatus: { not: "PENDING" } },
+            ],
+          };
 
-      if (involves) userFilter = involves;
-    }
+      // ------------------------------------------------------------
+      // Combined query filters
+      //
+      // Filters that carry their own OR go in AND, so spreading never
+      // lets one OR overwrite another.
+      // ------------------------------------------------------------
+      const where = {
+        ...chainFilter,
+        ...(forcedStatus && { status: forcedStatus }),
+        AND: [visibilityFilter, userFilter, audienceFilter],
+      };
 
-    // ------------------------------------------------------------
-    // Audience
-    //
-    // Team bounties belong to hunters (home feed) and the team
-    // console. The admin console lists platform bounties (no team)
-    // plus pending hunter suggestions awaiting review. Filtered in
-    // SQL so `take` returns a full page and `total` matches what
-    // is displayed.
-    // ------------------------------------------------------------
-    const audienceFilter = isAdmin
-      ? { OR: [{ teamId: null }, { suggestionReviewStatus: "PENDING" }] }
-      : {
-          OR: [
-            { suggestionReviewStatus: null },
-            { suggestionReviewStatus: { not: "PENDING" } },
-          ],
-        };
+      // ------------------------------------------------------------
+      // Cache — scoped by version, privacy version, viewer and scope.
+      // `scope` also retires old admin entries that still contain
+      // team bounties.
+      // ------------------------------------------------------------
+      const version = await getVersion("bounties");
+      const privacyVersion = await getVersion("privacy");
 
-    // ------------------------------------------------------------
-    // Combined query filters
-    //
-    // Filters that carry their own OR go in AND, so spreading never
-    // lets one OR overwrite another.
-    // ------------------------------------------------------------
-    const where = {
-      ...chainFilter,
-      AND: [visibilityFilter, userFilter, audienceFilter],
-    };
-
-    // ------------------------------------------------------------
-    // Cache — scoped by version, privacy version, viewer and scope.
-    // `scope` also retires old admin entries that still contain
-    // team bounties.
-    // ------------------------------------------------------------
-    const version = await getVersion("bounties");
-    const privacyVersion = await getVersion("privacy");
-
-    const cacheKey = `bounties:v${version}:p${privacyVersion}:${JSON.stringify({
-      page,
-      limit,
-      chain: chainParam,
-      viewer: isAdmin ? "admin" : (userId ?? "anon"),
-      user: userTerm || "",
-      scope: isAdmin ? "platform" : "feed",
-    })}`;
-
-    const cached = await getCache(cacheKey);
-    if (cached) return res.json(cached);
-
-    const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
-      bountyUserSelects({ isAuthed, isAdmin });
-
-    // Include profileVisibility so private profile fields can be
-    // redacted before returning or caching the response.
-    const publicUserSelect = {
-      ...assigneeUserSelect,
-      profileVisibility: true,
-    };
-
-    const publicCreatedBySelect = {
-      ...createdByUserSelect,
-      profileVisibility: true,
-    };
-
-    // ------------------------------------------------------------
-    // Fetch the requested page and matching total in parallel
-    // ------------------------------------------------------------
-    const [bounties, total] = await Promise.all([
-      prisma.bounty.findMany({
-        where,
-        skip: (page - 1) * limit,
-        take: limit,
-        orderBy: { dateCreated: "desc" },
-        include: {
-          assignees: {
-            include: {
-              user: { select: publicUserSelect },
-            },
-          },
-          assigneeUser: {
-            select: publicUserSelect,
-          },
-          createdByUser: {
-            select: publicCreatedBySelect,
-          },
-          team: {
-            select: {
-              id: true,
-              name: true,
-              logo: true,
-            },
-          },
+      const cacheKey = `bounties:v${version}:p${privacyVersion}:${JSON.stringify(
+        {
+          page,
+          limit,
+          chain: chainParam,
+          status: forcedStatus ?? "",
+          viewer: isAdmin ? "admin" : (userId ?? "anon"),
+          user: userTerm || "",
+          scope: isAdmin ? "platform" : "feed",
         },
-      }),
+      )}`;
 
-      prisma.bounty.count({ where }),
-    ]);
+      const cached = await getCache(cacheKey);
+      if (cached) return res.json(cached);
 
-    // ------------------------------------------------------------
-    // Redact user profiles
-    // ------------------------------------------------------------
-    const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
+      const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
+        bountyUserSelects({ isAuthed, isAdmin });
 
-    const data = bounties.map((b) => ({
-      ...b,
-      assigneeUser: redactUser(b.assigneeUser),
-      createdByUser: redactUser(b.createdByUser),
-      assignees: Array.isArray(b.assignees)
-        ? b.assignees.map((a) => ({
-            ...a,
-            user: redactUser(a.user),
-          }))
-        : b.assignees,
-    }));
+      // Include profileVisibility so private profile fields can be
+      // redacted before returning or caching the response.
+      const publicUserSelect = {
+        ...assigneeUserSelect,
+        profileVisibility: true,
+      };
 
-    const result = { data, total, page, limit };
+      const publicCreatedBySelect = {
+        ...createdByUserSelect,
+        profileVisibility: true,
+      };
 
-    await setCache(cacheKey, result, TTL.BOUNTY_LIST);
-    return res.json(result);
-  } catch (error) {
-    console.error("Failed to fetch bounties:", error);
-    return res.status(500).json({ error: "Failed to fetch bounties" });
-  }
-});
+      // ------------------------------------------------------------
+      // Fetch the requested page and matching total in parallel
+      // ------------------------------------------------------------
+      const [bounties, total] = await Promise.all([
+        prisma.bounty.findMany({
+          where,
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: { dateCreated: "desc" },
+          include: {
+            assignees: {
+              include: {
+                user: { select: publicUserSelect },
+              },
+            },
+            assigneeUser: {
+              select: publicUserSelect,
+            },
+            createdByUser: {
+              select: publicCreatedBySelect,
+            },
+            team: {
+              select: {
+                id: true,
+                name: true,
+                logo: true,
+              },
+            },
+          },
+        }),
+
+        prisma.bounty.count({ where }),
+      ]);
+
+      // ------------------------------------------------------------
+      // Redact user profiles
+      // ------------------------------------------------------------
+      const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
+
+      const data = bounties.map((b) => ({
+        ...b,
+        assigneeUser: redactUser(b.assigneeUser),
+        createdByUser: redactUser(b.createdByUser),
+        assignees: Array.isArray(b.assignees)
+          ? b.assignees.map((a) => ({
+              ...a,
+              user: redactUser(a.user),
+            }))
+          : b.assignees,
+      }));
+
+      const result = { data, total, page, limit };
+
+      await setCache(cacheKey, result, TTL.BOUNTY_LIST);
+      return res.json(result);
+    } catch (error) {
+      console.error("Failed to fetch bounties:", error);
+      return res.status(500).json({ error: "Failed to fetch bounties" });
+    }
+  };
+
+router.get("/", optionalAuthenticate, listBounties());
+
+router.get("/open", optionalAuthenticate, listBounties("TO_DO"));
 
 // GET /api/bounties/unassigned
 // Admin only. Full list of bounties with no team, plus the team list so
@@ -3191,8 +3202,8 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
     const cached = await getCache(cacheKey);
     if (cached) return res.json(cached);
 
-    const [totalAmountResult, countResult, unpaidDoneCount] = await Promise.all(
-      [
+    const [totalAmountResult, countResult, unpaidDoneCount, totalHunters] =
+      await Promise.all([
         prisma.bounty.aggregate({
           where: { chain: "MAIN" },
           _sum: { bountyAmount: true },
@@ -3215,8 +3226,14 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
             ...ADMIN_PAYOUT_SCOPE,
           },
         }),
-      ],
-    );
+        prisma.user.count({
+          where: {
+            role: "HUNTER",
+            UA_address: { not: null },
+            NOT: { UA_address: "" },
+          },
+        }),
+      ]);
 
     const statusCounts = countResult.reduce((acc, row) => {
       acc[row.status] = row._count.id;
@@ -3228,6 +3245,7 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
       totalBountyCount: totalAmountResult._count.id,
       statusCounts,
       unpaidDoneCount,
+      totalHunters,
     };
 
     // Cache for 60 s — short TTL so it reflects recent changes quickly
@@ -3336,8 +3354,10 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     const isAuthed = Boolean(req.user);
     const userId = req.user?.id ?? "anon";
     const isAdmin = req.user?.role === "ADMIN";
-    const version = await getVersion("bounties");
-    const privacyVersion = await getVersion("privacy");
+    const [version, privacyVersion] = await Promise.all([
+      getVersion("bounties"),
+      getVersion("privacy"),
+    ]);
 
     // Scoped per-viewer, not just per-auth-state — matches the GET / pattern
     // and prevents one user's cached view of a private bounty leaking to another.

@@ -1046,7 +1046,9 @@ export default function AdminDashboard() {
 
   const totalRewards = totalBountyAmount;
   const activeBountiesAmount = totalActiveCount;
-  const totalHunters = nonAdminUsers.filter((u) => u.role === "HUNTER").length;
+  const totalHunters = nonAdminUsers.filter(
+    (u) => u.role === "HUNTER" && !!u.UA_address?.trim(),
+  ).length;
   const completedBounties = bounties.filter(
     (b) => b.status === "DONE" && !b.isPaid,
   );

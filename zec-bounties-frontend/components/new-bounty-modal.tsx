@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { MarkdownEditor } from "@/components/ui/markdown";
 import {
   Select,
   SelectContent,
@@ -538,22 +538,21 @@ export function NewBountyModal({
               <Label htmlFor="description" className="text-sm font-medium">
                 Description
               </Label>
-              <Textarea
+              <MarkdownEditor
                 id="description"
                 value={formData.description}
-                onChange={(e) => {
+                onChange={(value) => {
                   setFormData((prev) => ({
                     ...prev,
-                    description: e.target.value,
+                    description: value,
                   }));
                   clearFieldError("description");
                 }}
                 placeholder="Describe the bounty requirements, deliverables, and any specific instructions..."
                 rows={4}
-                className="min-h-[120px] w-full min-w-0 resize-none rounded-xl"
-                style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
-                aria-invalid={Boolean(fieldErrors.description)}
-                aria-describedby={
+                textareaClassName="min-h-[120px] w-full min-w-0 resize-none rounded-xl [overflow-wrap:anywhere] break-words"
+                ariaInvalid={Boolean(fieldErrors.description)}
+                ariaDescribedBy={
                   fieldErrors.description ? "description-error" : undefined
                 }
                 required

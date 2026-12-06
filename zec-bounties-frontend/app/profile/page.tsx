@@ -41,6 +41,7 @@ import {
   Wallet,
   Info,
   ExternalLink,
+  QrCode,
 } from "lucide-react";
 import { RxDiscordLogo } from "react-icons/rx";
 import { ProtectedRoute } from "@/components/auth/protected-route";
@@ -48,6 +49,7 @@ import { useBounty } from "@/lib/bounty-context";
 import { cn } from "@/lib/utils";
 import { backendUrl } from "@/lib/configENV";
 import { ProfileVisibility } from "@/lib/types";
+import { QrAddressScanner } from "@/components/address/qr-address-scanner";
 import {
   PrivacySettingsCard,
   DEFAULT_VISIBILITY,
@@ -164,6 +166,7 @@ export default function ProfilePage() {
   const [uaVerified, setUaVerified] = useState<boolean | null>(null);
   const [uaVerifying, setUaVerifying] = useState(false);
   const [uaError, setUaError] = useState<string | null>(null);
+  const [showUaScanner, setShowUaScanner] = useState(false);
 
   // Debounce ref for UA inline verification
   const uaDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -741,6 +744,16 @@ export default function ProfilePage() {
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto h-6 px-2 text-xs"
+                    onClick={() => setShowUaScanner(true)}
+                  >
+                    <QrCode className="mr-1 h-3.5 w-3.5" />
+                    Scan QR
+                  </Button>
                 </div>
                 <div className="relative">
                   <Input
@@ -869,6 +882,12 @@ export default function ProfilePage() {
               </div>
             </CardContent>
           </Card>
+
+          <QrAddressScanner
+            open={showUaScanner}
+            onOpenChange={setShowUaScanner}
+            onScan={(address) => handleUaAddressChange(address)}
+          />
 
           {/* ── Additional settings (collapsed by default) ────────────────────── */}
           <div className="pt-2">

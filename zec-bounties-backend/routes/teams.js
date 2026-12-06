@@ -3328,11 +3328,16 @@ router.post(
       }
 
       const approverIds = await getEligibleApproverIds(prisma, teamId);
-      const threshold = requiredSignatures(approverIds.length);
+      // The requester reveals the seed, so their own signature never counts
+      // toward the threshold (see countValidSignatures). Measure both the
+      // threshold and the passkey-readiness check over the OTHER eligible
+      // approvers only, so a lone owner cannot open a self-satisfiable round.
+      const otherApproverIds = approverIds.filter((id) => id !== req.user.id);
+      const threshold = requiredSignatures(otherApproverIds.length);
 
       // Fail now rather than let a round sit unreachable for 30 minutes.
       const keyed = [];
-      for (const id of approverIds)
+      for (const id of otherApproverIds)
         if (await hasPasskey(prisma, id)) keyed.push(id);
       if (keyed.length < threshold) {
         return res.status(409).json({
