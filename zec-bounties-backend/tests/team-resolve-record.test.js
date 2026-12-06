@@ -38,6 +38,7 @@ function makeReadBarrier(parties) {
 }
 
 const fakePrisma = {
+  // requireTeamLeader guards this route and looks the caller up by membership.
   teamMember: {
     findUnique: async ({ where }) =>
       members.find(
@@ -50,16 +51,6 @@ const fakePrisma = {
     updateMany: async () => ({ count: 0 }),
     findMany: async () => [],
     findFirst: async () => null,
-  },
-  // requireTeamLeader guards this route and looks the caller up by membership.
-  // The suite only exercises resolve logic for an authorised leader, so return
-  // an OWNER row for every lookup.
-  teamMember: {
-    findUnique: async ({ where }) => ({
-      teamId: where.teamId_userId.teamId,
-      userId: where.teamId_userId.userId,
-      role: "OWNER",
-    }),
   },
   transaction: {
     findUnique: async ({ where }) => {
