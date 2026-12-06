@@ -7,11 +7,21 @@ const {
 const { appendAudit } = require("./payoutAudit");
 
 const RECOVERY_THRESHOLD = 3;
+// Seed recovery hands back the raw 24-word wallet seed, so the control must
+// never be satisfiable by a single actor. The threshold is measured over
+// approvers OTHER THAN the requester (countValidSignatures drops the
+// requester's own vote) and never floors to 1: a round that cannot reach
+// RECOVERY_MIN_SIGNERS distinct other approvers is refused at creation.
+const RECOVERY_MIN_SIGNERS = 2;
 const OPEN_TTL_MS = 30 * 60 * 1000;
 const APPROVED_TTL_MS = 10 * 60 * 1000; // window to reveal once approved
 
+// eligibleCount is the number of eligible approvers EXCLUDING the requester.
+// Floors at RECOVERY_MIN_SIGNERS (never 1) so a lone owner can never self-clear
+// the round; caps at RECOVERY_THRESHOLD. When eligibleCount is below the floor
+// the creation guard refuses the round rather than opening an unmeetable one.
 const requiredSignatures = (eligibleCount) =>
-  Math.max(1, Math.min(RECOVERY_THRESHOLD, eligibleCount));
+  Math.min(RECOVERY_THRESHOLD, Math.max(RECOVERY_MIN_SIGNERS, eligibleCount));
 
 function httpError(status, message) {
   const e = new Error(message);
@@ -192,8 +202,10 @@ async function recordRecoverySignature(
   });
 }
 
-// Re-verifies every stored signature. A row without a valid signature counts for
-// nothing, and signers must still be OWNER/ADMIN with a non-revoked key.
+// Re-verifies every stored signature. A row counts only if its signer is a
+// still-eligible approver from the snapshot, holds the non-revoked key that
+// signed, and is NOT the requester: the person revealing the seed can never
+// count toward their own approval.
 async function countValidSignatures(db, approval) {
   const [sigs, eligibleNow] = await Promise.all([
     db.recoveryApprovalSignature.findMany({
@@ -209,6 +221,9 @@ async function countValidSignatures(db, approval) {
 
   let valid = 0;
   for (const s of sigs) {
+    // The requester reveals the seed; their own signature must never satisfy
+    // their own approval, or a lone owner could self-approve recovery.
+    if (s.userId === approval.requesterId) continue;
     if (!approval.approverIds.includes(s.userId) || !eligible.has(s.userId))
       continue;
     const k = keyById.get(s.keyId);

@@ -46,7 +46,8 @@ function createDb() {
       upsert: async ({ where, update, create }) => {
         const existing = members.find((m) => matches(m, where.teamId_userId));
         if (existing) return Object.assign(existing, update);
-        // The route leaves role to the schema default (@default("MEMBER")).
+        // Mirror the schema default (role @default("MEMBER")); the route omits
+        // role on create and relies on the DB to fill it in.
         const row = { role: "MEMBER", ...create };
         members.push(row);
         return row;
