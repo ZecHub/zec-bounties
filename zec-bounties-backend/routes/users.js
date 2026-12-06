@@ -1,6 +1,10 @@
 const express = require("express");
 const prisma = require("../prisma/client");
-const { authenticate, isAdmin } = require("../middleware/auth");
+const {
+  authenticate,
+  isAdmin,
+  optionalAuthenticate,
+} = require("../middleware/auth");
 const {
   delCache,
   bumpVersion,
@@ -305,7 +309,7 @@ const PUBLIC_PROFILE_SELECT = {
   },
 };
 
-router.get("/:idOrNickname/public", async (req, res) => {
+router.get("/:idOrNickname/public", optionalAuthenticate, async (req, res) => {
   try {
     const key = String(req.params.idOrNickname || "").trim();
     if (!key) return res.status(400).json({ error: "User id required" });
@@ -323,22 +327,11 @@ router.get("/:idOrNickname/public", async (req, res) => {
     }
     const user = resolved.user;
 
-    let isOwner = false;
-    let isAdmin = false;
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith("Bearer ")) {
-      try {
-        const jwt = require("jsonwebtoken");
-        const decoded = jwt.verify(
-          authHeader.split(" ")[1],
-          process.env.JWT_SECRET,
-        );
-        isOwner = decoded.id === user.id;
-        isAdmin = decoded.role === "ADMIN";
-      } catch {
-        /* public access */
-      }
-    }
+    // Viewer comes from optionalAuthenticate, which loads the CURRENT user
+    // row. The role baked into the JWT goes stale when an admin is demoted
+    // (PATCH /api/teams/convert-role) and must not unlock the admin view.
+    const isOwner = Boolean(req.user) && req.user.id === user.id;
+    const isAdmin = req.user?.role === "ADMIN";
 
     const visibility = mergeVisibility(user.profileVisibility);
     // Admins see everything by default (human verification).
