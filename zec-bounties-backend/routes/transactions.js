@@ -135,20 +135,28 @@ router.get("/balance", authenticate, isAdmin, async (req, res) => {
   }
 });
 
-router.post("/accounts", authenticate, async (req, res) => {
-  const { accountName } = req.body;
+router.post("/accounts", authenticate, isAdmin, async (req, res) => {
+  const { accountName } = req.body ?? {};
+  const trimmedAccountName =
+    typeof accountName === "string" ? accountName.trim() : "";
 
-  if (!accountName) {
+  if (!trimmedAccountName) {
     return res.status(400).json({ error: "accountName is required" });
   }
 
   try {
-    const params = await initZcashOnce(req.user.id, accountName);
+    const params = await initZcashOnce(req.user.id, trimmedAccountName);
 
     // ✅ Send account created only to the requesting user
-    sendToUser(req.user.id, "account_created", { accountName, params });
+    sendToUser(req.user.id, "account_created", {
+      accountName: trimmedAccountName,
+      params,
+    });
 
-    res.json({ message: `Account "${accountName}" initialized`, params });
+    res.json({
+      message: `Account "${trimmedAccountName}" initialized`,
+      params,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
