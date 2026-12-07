@@ -15,6 +15,9 @@ function matches(where, bounty) {
         return bounty.assigneeIds.includes(branch.assignees.some.userId);
       });
     }
+    if (key === "completedAt" && value && value.not === null) {
+      return bounty.completedAt != null;
+    }
     return bounty[key] === value;
   });
 }
@@ -25,6 +28,7 @@ const base = {
   createdBy: "u1",
   assignee: "u1",
   assigneeIds: ["u1"],
+  completedAt: "2026-10-01T00:00:00.000Z",
 };
 const publicBounty = { ...base, id: "pub", isPrivate: false };
 const privateBounty = { ...base, id: "priv", isPrivate: true };
@@ -78,6 +82,7 @@ test("counts are unchanged: assignedDoneWhere has no privacy term", () => {
   assert.deepEqual(assignedDoneWhere("u1", "MAIN"), {
     status: "DONE",
     chain: "MAIN",
-    OR: [{ assignee: "u1" }, { assignees: { some: { userId: "u1" } } }],
+    assignee: "u1",
+    completedAt: { not: null },
   });
 });

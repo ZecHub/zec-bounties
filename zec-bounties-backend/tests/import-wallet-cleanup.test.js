@@ -34,6 +34,7 @@ function createHarness({ seedError, role = "ADMIN" } = {}) {
       }
     },
     update: async ({ where, data }) => Object.assign(rows.find((row) => row.id === where.id), data),
+    count: async () => rows.length,
   };
   const prisma = { zcashParams, $transaction: (fn) => fn(prisma) };
   const unused = () => {

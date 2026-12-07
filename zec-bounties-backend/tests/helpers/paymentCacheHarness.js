@@ -83,6 +83,7 @@ function createPaymentCacheHarness({ sendError = null } = {}) {
       updateMany: async () => ({ count: 0 }),
       findMany: async () => [],
     },
+    user: { count: async () => 0 },
     transaction: {
       createMany: async ({ data }) => { records.push(...data); return { count: data.length }; },
       updateMany: async ({ where, data }) => {
