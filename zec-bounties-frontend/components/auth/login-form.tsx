@@ -20,7 +20,7 @@ import {
   getGithubOAuthErrorMessage,
 } from "@/lib/githubLogin";
 
-export function LoginForm() {
+export function LoginForm({ mode = "page" }: { mode?: "page" | "modal" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -63,86 +63,92 @@ export function LoginForm() {
     }
   };
 
+  const form = (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {(error || oauthError) && (
+        <Alert className="border-destructive/30 bg-destructive/10">
+          <AlertDescription className="text-destructive">
+            {error || oauthError}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {process.env.NODE_ENV === "development" && (
+        <>
+          <div className="space-y-2">
+            <Label htmlFor="email">Email</Label>
+            <Input
+              id="email"
+              type="email"
+              placeholder="Enter your email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="bg-muted/50 border"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="password">Password</Label>
+            <Input
+              id="password"
+              type="password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="bg-muted/50 border"
+            />
+          </div>
+
+          <Button
+            type="submit"
+            className="w-full h-11 font-medium"
+            disabled={isLoading}
+          >
+            {isLoading ? "Signing in..." : "Sign In"}
+          </Button>
+        </>
+      )}
+
+      <a
+        href={`${backendUrl}/auth/github`}
+        className="github-login-btn block"
+        onClick={(e) => {
+          e.preventDefault();
+          startGithubLogin();
+        }}
+      >
+        <Button
+          type="button"
+          className="w-full h-11 font-medium hover:cursor-pointer"
+          disabled={isLoading}
+        >
+          {isLoading ? "Signing in..." : "Continue with GitHub"}
+        </Button>
+      </a>
+    </form>
+  );
+
+  if (mode === "modal") {
+    return <div className="w-full font-sans">{form}</div>;
+  }
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background text-foreground px-4">
+    <div className="min-h-screen flex items-center justify-center bg-background text-foreground px-4 font-sans">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 text-center">
           <div className="flex items-center justify-center mb-4">
             <img
-              src="ZecHubBlue.png"
-              alt="ZecHubBlue.png"
+              src="/ZecHubBlue.png"
+              alt="ZecHub"
               style={{ height: "5rem" }}
             />
           </div>
-          <CardTitle className="text-2xl font-bold">Zechub Bounties</CardTitle>
-          <CardDescription>Log In to start earning bounties!</CardDescription>
+          <CardTitle className="text-2xl font-bold">ZEC Bounties</CardTitle>
+          <CardDescription>Log in to start earning bounties.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {(error || oauthError) && (
-              <Alert className="border-destructive/30 bg-destructive/10">
-                <AlertDescription className="text-destructive">
-                  {error || oauthError}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {process.env.NODE_ENV === "development" && (
-              <>
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="Enter your email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="bg-muted/50 border"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="bg-muted/50 border"
-                  />
-                </div>
-
-                <Button
-                  type="submit"
-                  className="w-full h-11 font-medium"
-                  disabled={isLoading}
-                >
-                  {isLoading ? "Signing in..." : "Sign In"}
-                </Button>
-              </>
-            )}
-
-            <a
-              href={`${backendUrl}/auth/github`}
-              className="github-login-btn block"
-              onClick={(e) => {
-                e.preventDefault();
-                startGithubLogin();
-              }}
-            >
-              <Button
-                type="button"
-                className="w-full h-11 font-medium hover:cursor-pointer"
-                disabled={isLoading}
-              >
-                {isLoading ? "Signing in..." : "Login with GitHub"}
-              </Button>
-            </a>
-          </form>
-        </CardContent>
+        <CardContent>{form}</CardContent>
       </Card>
     </div>
   );
