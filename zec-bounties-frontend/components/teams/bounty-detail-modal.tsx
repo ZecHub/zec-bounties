@@ -1,6 +1,7 @@
 "use client";
 
 import { getErrorMessage } from "@/lib/errors";
+import { isHttpUrl } from "@/lib/links";
 import { Bounty, WorkSubmission, User } from "@/lib/types";
 import {
   Dialog,
@@ -440,7 +441,8 @@ export function TeamBountyDetailModal({
                     {userWorkSubmission?.description}
                   </div>
 
-                  {userWorkSubmission?.deliverableUrl && (
+                  {userWorkSubmission?.deliverableUrl &&
+                    isHttpUrl(userWorkSubmission.deliverableUrl) && (
                     <a
                       href={userWorkSubmission.deliverableUrl}
                       target="_blank"

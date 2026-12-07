@@ -176,8 +176,34 @@ async function canAdministerBounty(bounty, user, db = prisma) {
   return false;
 }
 
+// Submission deliverable links are rendered as hrefs in several places; only
+// http(s) may ever become a link, so a stored "javascript:" can never execute.
+function isHttpUrl(value) {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 async function canViewPrivateBounty(bounty, user) {
-  if (!bounty.isPrivate) return true;
+  if (!bounty.isPrivate) {
+    // Defence in depth: a non-private bounty that belongs to a private team is
+    // still private. Guards against an isPrivate/team.isPrivate desync even
+    // though the write paths currently keep them in sync. Prefer a preloaded
+    // bounty.team.isPrivate; otherwise look it up.
+    if (!bounty.teamId) return true;
+    let teamIsPrivate = bounty.team?.isPrivate;
+    if (teamIsPrivate === undefined) {
+      const t = await prisma.team.findUnique({
+        where: { id: bounty.teamId },
+        select: { isPrivate: true },
+      });
+      teamIsPrivate = t?.isPrivate === true;
+    }
+    if (!teamIsPrivate) return true;
+  }
   if (!user) return false;
   if (user.role === "ADMIN") return true;
   if (bounty.createdBy === user.id) return true;
@@ -1595,6 +1621,18 @@ router.post("/:id/submit", authenticate, async (req, res) => {
         .status(400)
         .json({ error: "Deliverable URL must be a string" });
     }
+    if (
+      typeof deliverableUrl === "string" &&
+      deliverableUrl.trim() !== "" &&
+      !isHttpUrl(deliverableUrl.trim())
+    ) {
+      // Only http(s) links are stored, so a deliverable link can never be a
+      // "javascript:" (or other scheme) URL that executes when rendered as an
+      // href in the team submission views.
+      return res
+        .status(400)
+        .json({ error: "Deliverable URL must be an http(s) URL" });
+    }
 
     // Retry serialization conflicts with a fresh eligibility snapshot. Retrying
     // only the writes would preserve a stale duplicate/status decision.
@@ -2069,6 +2107,18 @@ router.patch("/submissions/:submissionId", authenticate, async (req, res) => {
       return res
         .status(400)
         .json({ error: "Deliverable URL must be a string" });
+    }
+    if (
+      typeof deliverableUrl === "string" &&
+      deliverableUrl.trim() !== "" &&
+      !isHttpUrl(deliverableUrl.trim())
+    ) {
+      // Only http(s) links are stored, so a deliverable link can never be a
+      // "javascript:" (or other scheme) URL that executes when rendered as an
+      // href in the team submission views.
+      return res
+        .status(400)
+        .json({ error: "Deliverable URL must be an http(s) URL" });
     }
 
     const submission = await prisma.workSubmission.findUnique({

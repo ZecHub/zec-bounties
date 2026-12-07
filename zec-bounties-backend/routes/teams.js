@@ -293,11 +293,40 @@ async function removeTeamWalletCopies(teamId, wallet) {
 const multer = require("multer");
 
 const imageFileFilter = (req, file, cb) => {
-  if (!/^image\/(png|jpe?g|webp|svg\+xml)$/.test(file.mimetype)) {
-    return cb(new Error("Only PNG, JPEG, WEBP, or SVG images are allowed"));
+  // SVG is intentionally not accepted: it can carry script, and logos/banners
+  // never need it. The declared mimetype is client-controlled and easily
+  // spoofed, so this is only a first pass; sniffedImageType() re-checks the
+  // actual bytes in the route handler before the file is pinned.
+  if (!/^image\/(png|jpe?g|webp)$/.test(file.mimetype)) {
+    return cb(new Error("Only PNG, JPEG, or WEBP images are allowed"));
   }
   cb(null, true);
 };
+
+// Content-sniff guard. multer's fileFilter only sees the client-declared
+// mimetype; this verifies the real magic bytes of the uploaded buffer match a
+// supported raster image. Returns the detected mimetype, or null to reject.
+function sniffedImageType(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
 
 // Square avatars — people already have small, pre-cropped files for these.
 const imageUpload = multer({
@@ -3896,6 +3925,12 @@ router.post(
         });
       }
 
+      if (!sniffedImageType(req.file.buffer)) {
+        return res.status(400).json({
+          error: "Image must be a valid PNG, JPEG, or WEBP file",
+        });
+      }
+
       const team = await prisma.team.findUnique({
         where: {
           id: teamId,
@@ -4021,6 +4056,12 @@ router.post(
       if (!req.file) {
         return res.status(400).json({
           error: "No image file provided",
+        });
+      }
+
+      if (!sniffedImageType(req.file.buffer)) {
+        return res.status(400).json({
+          error: "Image must be a valid PNG, JPEG, or WEBP file",
         });
       }
 

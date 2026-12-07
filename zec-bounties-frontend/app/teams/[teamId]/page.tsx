@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useBounty } from "@/lib/bounty-context";
+import { isHttpUrl } from "@/lib/links";
 import type {
   Team,
   TeamMember,
@@ -1674,7 +1675,8 @@ function OverviewTab({
                     {submission.description}
                   </p>
 
-                  {submission.deliverableUrl && (
+                  {submission.deliverableUrl &&
+                    isHttpUrl(submission.deliverableUrl) && (
                     <a
                       href={submission.deliverableUrl}
                       target="_blank"
@@ -2047,7 +2049,8 @@ function TeamActivityFeed({
                     <p className="mt-1 text-xs text-muted-foreground">
                       {sub.description}
                     </p>
-                    {sub.deliverableUrl && (
+                    {sub.deliverableUrl &&
+                      isHttpUrl(sub.deliverableUrl) && (
                       <a
                         href={sub.deliverableUrl}
                         target="_blank"
