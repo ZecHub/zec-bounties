@@ -47,24 +47,25 @@ import {
   FilterChip,
 } from "@/components/filter-panel";
 
-const STATUS_DOT: Record<BountyStatus, string> = {
-  TO_DO: "bg-slate-400",
-  IN_PROGRESS: "bg-blue-500",
-  IN_REVIEW: "bg-yellow-500",
-  DONE: "bg-green-500",
-  CANCELLED: "bg-red-500",
-};
+type StatusView =
+  | "open"
+  | "assigned"
+  | "in_review"
+  | "done"
+  | "cancelled"
+  | "all";
 
-const MARKETPLACE_STATUS_FILTERS: {
-  status: BountyStatus | "all";
+const STATUS_VIEWS: {
+  value: StatusView;
   label: string;
+  status: BountyStatus | null; // null = every status
 }[] = [
-  { status: "all", label: "All" },
-  { status: "TO_DO", label: "Todo" },
-  { status: "IN_PROGRESS", label: "In Progress" },
-  { status: "IN_REVIEW", label: "In Review" },
-  { status: "DONE", label: "Done" },
-  { status: "CANCELLED", label: "Cancelled" },
+  { value: "open", label: "Open", status: "TO_DO" },
+  { value: "assigned", label: "In progress", status: "IN_PROGRESS" },
+  { value: "in_review", label: "In review", status: "IN_REVIEW" },
+  { value: "done", label: "Done", status: "DONE" },
+  { value: "cancelled", label: "Cancelled", status: "CANCELLED" },
+  { value: "all", label: "All", status: null },
 ];
 
 const DEFRAG_STATUS_COLORS: Record<BountyStatus, string> = {
@@ -140,7 +141,6 @@ export default function MarketplacePage() {
         .map((t) => t.id),
     );
     return allBounties.filter((b) => {
-      if (b.status === "DONE" || b.status === "CANCELLED") return false;
       if (b.createdBy === currentUser.id) return false;
       if (b.createdByUser?.role === "HUNTER") return false; // suggested tasks
       if (b.teamId != null && myTeamIds.has(b.teamId)) return false;
@@ -200,7 +200,9 @@ export default function MarketplacePage() {
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  const [statusFilter, setStatusFilter] = useState<BountyStatus | "all">("all");
+  const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
+  const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
+  const statusLabel = statusView === "all" ? "All" : activeStatus.label;
   const [isAdminBountyModalOpen, setIsAdminBountyModalOpen] = useState(false);
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -212,8 +214,10 @@ export default function MarketplacePage() {
 
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
+  const needsAllBounties = viewMode === "defrag" || statusView !== "open";
+
   useEffect(() => {
-    if (!hasMoreBounties || viewMode === "defrag") return;
+    if (!hasMoreBounties || needsAllBounties) return;
 
     const sentinel = loadMoreSentinelRef.current;
     if (!sentinel) return;
@@ -229,11 +233,11 @@ export default function MarketplacePage() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMoreBounties, bountiesLoading, loadMoreBounties, viewMode]);
+  }, [hasMoreBounties, bountiesLoading, loadMoreBounties, needsAllBounties]);
 
   const defragLoadStarted = useRef(false);
   useEffect(() => {
-    if (viewMode !== "defrag") {
+    if (!needsAllBounties) {
       defragLoadStarted.current = false;
       return;
     }
@@ -241,7 +245,7 @@ export default function MarketplacePage() {
       return;
     defragLoadStarted.current = true;
     loadAllBounties();
-  }, [viewMode, hasMoreBounties, bountiesLoading, loadAllBounties]);
+  }, [needsAllBounties, hasMoreBounties, bountiesLoading, loadAllBounties]);
 
   const openBounty = (bounty: Bounty) => {
     setSelectedBounty(bounty);
@@ -317,17 +321,9 @@ export default function MarketplacePage() {
     return counts;
   }, [categorySearchFilteredBounties]);
 
-  const statusCountFor = (status: BountyStatus | "all") =>
-    status === "all"
-      ? categorySearchFilteredBounties.length
-      : categorySearchFilteredBounties.filter((b) => b.status === status)
-          .length;
-
-  const activeFilterCount =
-    (statusFilter !== "all" ? 1 : 0) + (activeRepo !== "all" ? 1 : 0);
+  const activeFilterCount = activeRepo !== "all" ? 1 : 0;
 
   const resetFilters = () => {
-    setStatusFilter("all");
     setActiveRepo("all");
   };
 
@@ -346,8 +342,10 @@ export default function MarketplacePage() {
       );
     }
 
-    if (statusFilter !== "all") {
-      filtered = filtered.filter((bounty) => bounty.status === statusFilter);
+    if (activeStatus.status !== null) {
+      filtered = filtered.filter(
+        (bounty) => bounty.status === activeStatus.status,
+      );
     }
 
     if (activeRepo !== "all") {
@@ -358,11 +356,15 @@ export default function MarketplacePage() {
       );
     }
 
-    return filtered.sort(
-      (a, b) =>
-        new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime(),
-    );
-  }, [bounties, searchQuery, activeCategory, statusFilter, activeRepo]);
+    return [...filtered].sort((a, b) => {
+      const ai = STATUS_ORDER.indexOf(a.status);
+      const bi = STATUS_ORDER.indexOf(b.status);
+      if (ai !== bi) return ai - bi;
+      return (
+        new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime()
+      );
+    });
+  }, [bounties, searchQuery, activeCategory, activeStatus, activeRepo]);
 
   const defragBounties = useMemo(() => {
     return [...filteredBounties].sort((a, b) => {
@@ -534,26 +536,6 @@ export default function MarketplacePage() {
                   applyLabel={`Show ${filteredBounties.length} bounties`}
                   loading={bountiesLoading}
                 >
-                  <FilterSection label="Status">
-                    <div className="flex flex-wrap gap-2">
-                      {MARKETPLACE_STATUS_FILTERS.map((f) => (
-                        <FilterChip
-                          key={f.status}
-                          active={statusFilter === f.status}
-                          onClick={() => setStatusFilter(f.status)}
-                          dotClassName={
-                            f.status !== "all"
-                              ? STATUS_DOT[f.status]
-                              : undefined
-                          }
-                          count={statusCountFor(f.status)}
-                        >
-                          {f.label}
-                        </FilterChip>
-                      ))}
-                    </div>
-                  </FilterSection>
-
                   <FilterSection label="Repository">
                     <RepoFilter
                       value={activeRepo}
@@ -589,6 +571,22 @@ export default function MarketplacePage() {
                   <Grid3X3 className="h-4 w-4" />
                 </Button>
               </div>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Bounty status"
+              className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {STATUS_VIEWS.map((v) => (
+                <FilterChip
+                  key={v.value}
+                  active={statusView === v.value}
+                  onClick={() => setStatusView(v.value)}
+                >
+                  {v.label}
+                </FilterChip>
+              ))}
             </div>
 
             {searchQuery.trim().length >= 2 && (
@@ -697,8 +695,8 @@ export default function MarketplacePage() {
                           <SheetHeader>
                             <SheetTitle>
                               {activeCategory === "All"
-                                ? "All bounties"
-                                : `${activeCategory} bounties`}
+                                ? `${statusLabel} Bounties`
+                                : `${statusLabel} ${activeCategory} Bounties`}
                             </SheetTitle>
                             <SheetDescription>
                               {defragBounties.length} on the defrag map
@@ -813,14 +811,14 @@ export default function MarketplacePage() {
             ) : (
               <div className="text-center py-20 border rounded-xl bg-muted/20">
                 <p className="text-muted-foreground">
-                  No bounties found
+                  No {statusLabel.toLowerCase()} bounties found
                   {activeCategory !== "All" ? ` in ${activeCategory}` : ""}
                   {searchQuery ? " matching your search" : ""}.
                 </p>
               </div>
             )}
 
-            {hasMoreBounties && viewMode !== "defrag" && (
+            {hasMoreBounties && !needsAllBounties && (
               <div
                 ref={loadMoreSentinelRef}
                 className="pt-8 flex justify-center text-xs text-muted-foreground"
