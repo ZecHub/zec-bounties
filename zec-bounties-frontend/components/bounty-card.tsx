@@ -47,6 +47,7 @@ import {
 } from "@/lib/displayName";
 import { ProfileLink } from "@/components/profile-link";
 import { BountyRepoMark } from "@/components/repo-filter";
+import { ZecIcon } from "@/components/zec-icon";
 
 function isNewBounty(dateCreated: Date | string): boolean {
   const created = new Date(dateCreated);
@@ -308,7 +309,7 @@ export function BountyCard({
                   <span className="text-xs font-bold">
                     {bounty.bountyAmount}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">ZEC</span>
+                  <ZecIcon className="h-3 w-3" />
                 </div>
                 {canSubmitWork && (
                   <Button
@@ -545,7 +546,10 @@ export function BountyCard({
 
             {/* Price — always visible */}
             <div className="text-right pl-2 imd:pl-4 shrink-0">
-              <p className="font-bold text-sm">{bounty.bountyAmount} ZEC</p>
+              <p className="flex items-center justify-end gap-1 font-bold text-sm">
+                {bounty.bountyAmount}
+                <ZecIcon className="h-3.5 w-3.5" />
+              </p>
               <p className="hidden imd:block text-[10px] text-muted-foreground">
                 {bounty.difficulty}
               </p>
@@ -785,8 +789,9 @@ export function BountyCard({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-bold text-xs imd:text-sm">
-              {bounty.bountyAmount} ZEC
+            <span className="flex items-center gap-1 font-bold text-xs imd:text-sm">
+              <ZecIcon className="h-3.5 w-3.5" />
+              {bounty.bountyAmount}
             </span>
             {canSubmitWork && (
               <Button
