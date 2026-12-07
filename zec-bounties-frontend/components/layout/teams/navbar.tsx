@@ -31,12 +31,14 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { WalletTopupModal } from "@/components/wallet-topup-modal";
+import { AuthDialog } from "@/components/auth/auth-dialog";
 import { useBounty } from "@/lib/bounty-context";
 import { useRouter, useParams } from "next/navigation";
 import { ThemePicker } from "@/components/theme/theme-picker";
@@ -67,6 +69,8 @@ export function TeamNavbar({
   const routeTeamId = routeParams?.teamId ?? routeParams?.id;
   const [topupOpen, setTopupOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [openAuthAfterMenu, setOpenAuthAfterMenu] = useState(false);
   const {
     currentUser,
     logout,
@@ -268,7 +272,7 @@ export function TeamNavbar({
 
             {!currentUser ? (
               <Button
-                onClick={() => router.push("/login")}
+                onClick={() => setAuthOpen(true)}
                 variant="outline"
                 className="gap-2 h-9 px-4 border-primary/60 text-primary hover:bg-primary/10"
               >
@@ -331,9 +335,22 @@ export function TeamNavbar({
                   <span className="sr-only">Toggle menu</span>
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-[300px] p-4">
+              <SheetContent
+                side="right"
+                className="w-[300px] p-4"
+                onCloseAutoFocus={(event) => {
+                  if (openAuthAfterMenu) {
+                    event.preventDefault();
+                    setOpenAuthAfterMenu(false);
+                    setAuthOpen(true);
+                  }
+                }}
+              >
                 <SheetHeader>
                   <SheetTitle>Menu</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Navigate the ZEC Bounties site.
+                  </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
                   <div className="relative">
@@ -351,7 +368,7 @@ export function TeamNavbar({
                     <>
                       <Button
                         onClick={() => {
-                          router.push("/login");
+                          setOpenAuthAfterMenu(true);
                           setMobileMenuOpen(false);
                         }}
                         variant="outline"
@@ -484,6 +501,7 @@ export function TeamNavbar({
           addresses={teamAddresses}
         />
       )}
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </>
   );
 }

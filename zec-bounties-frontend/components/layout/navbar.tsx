@@ -34,6 +34,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
 import {
@@ -50,6 +51,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ThemePicker } from "@/components/theme/theme-picker";
 import { NotificationsInbox } from "@/components/notifications-inbox";
+import { AuthDialog } from "@/components/auth/auth-dialog";
 
 // ── Role toggle button ────────────────────────────────────────────────────────
 const ROLE_OPTIONS = [
@@ -179,6 +181,8 @@ export function Navbar({
   const router = useRouter();
   const [topupOpen, setTopupOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [openAuthAfterMenu, setOpenAuthAfterMenu] = useState(false);
   const [zecBalance] = useState(0.0);
   const { currentUser, logout } = useBounty();
 
@@ -318,7 +322,7 @@ export function Navbar({
 
             {!currentUser ? (
               <Button
-                onClick={() => router.push("/login")}
+                onClick={() => setAuthOpen(true)}
                 variant="outline"
                 className="gap-2 h-9 px-4 border-primary/60 text-primary hover:bg-primary/10"
               >
@@ -381,9 +385,22 @@ export function Navbar({
                   <span className="sr-only">Toggle menu</span>
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-[300px] p-4">
+              <SheetContent
+                side="right"
+                className="w-[300px] p-4"
+                onCloseAutoFocus={(event) => {
+                  if (openAuthAfterMenu) {
+                    event.preventDefault();
+                    setOpenAuthAfterMenu(false);
+                    setAuthOpen(true);
+                  }
+                }}
+              >
                 <SheetHeader>
                   <SheetTitle>Menu</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Navigate the ZEC Bounties site.
+                  </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
                   <div className="relative">
@@ -430,7 +447,7 @@ export function Navbar({
                     <>
                       <Button
                         onClick={() => {
-                          router.push("/login");
+                          setOpenAuthAfterMenu(true);
                           setMobileMenuOpen(false);
                         }}
                         variant="outline"
@@ -551,6 +568,7 @@ export function Navbar({
       {isAdmin && currentUser && (
         <WalletTopupModal open={topupOpen} onOpenChange={setTopupOpen} />
       )}
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </>
   );
 }

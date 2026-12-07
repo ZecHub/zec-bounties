@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "nodemon server.js",
+    "dev": "node init && nodemon server.js",
     "test": "node --test tests/**/*.test.js",
     "neon2": "cargo-cp-artifact -a cdylib zingolib_native native.node -- cargo build --release --manifest-path native/Cargo.toml --message-format=json-render-diagnostics"
   },

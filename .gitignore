@@ -17,7 +17,6 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files
-.env*
 !.env.example
 
 # vercel
@@ -35,4 +34,4 @@ next-env.d.ts
 /bounties-export-2026-10-02.json
 /ideas.txt
 /sample-bounty-ideas.md
-.vscode
+config.bat
