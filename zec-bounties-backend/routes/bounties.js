@@ -178,32 +178,18 @@ async function canAdministerBounty(bounty, user, db = prisma) {
 
 // Submission deliverable links are rendered as hrefs in several places; only
 // http(s) may ever become a link, so a stored "javascript:" can never execute.
+// A scheme regex (rather than the URL constructor) keeps this independent of
+// the global URL object, which some test sandboxes do not expose.
 function isHttpUrl(value) {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
+  return /^https?:\/\/\S/i.test(String(value).trim());
 }
 
 async function canViewPrivateBounty(bounty, user) {
-  if (!bounty.isPrivate) {
-    // Defence in depth: a non-private bounty that belongs to a private team is
-    // still private. Guards against an isPrivate/team.isPrivate desync even
-    // though the write paths currently keep them in sync. Prefer a preloaded
-    // bounty.team.isPrivate; otherwise look it up.
-    if (!bounty.teamId) return true;
-    let teamIsPrivate = bounty.team?.isPrivate;
-    if (teamIsPrivate === undefined) {
-      const t = await prisma.team.findUnique({
-        where: { id: bounty.teamId },
-        select: { isPrivate: true },
-      });
-      teamIsPrivate = t?.isPrivate === true;
-    }
-    if (!teamIsPrivate) return true;
-  }
+  // Defence in depth: a non-private bounty that belongs to a private team is
+  // still private. Uses a preloaded bounty.team.isPrivate when the caller
+  // selected it; otherwise falls back to the isPrivate flag, which the write
+  // paths keep in sync with the team.
+  if (!bounty.isPrivate && bounty.team?.isPrivate !== true) return true;
   if (!user) return false;
   if (user.role === "ADMIN") return true;
   if (bounty.createdBy === user.id) return true;
@@ -3431,7 +3417,7 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
         assigneeUser: { select: publicUserSelect },
         assignees: { include: { user: { select: publicUserSelect } } },
         createdByUser: { select: publicCreatedBySelect },
-        team: { select: { id: true, name: true, logo: true } },
+        team: { select: { id: true, name: true, logo: true, isPrivate: true } },
       },
     });
 
