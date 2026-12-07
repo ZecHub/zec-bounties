@@ -12,6 +12,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ExternalLink } from "lucide-react";
+import { backendUrl } from "@/lib/configENV";
+import {
+  classifyExternalLinkClick,
+  resolveTrustedOrigins,
+} from "@/lib/external-link-policy";
+
+const trustedOrigins = resolveTrustedOrigins(backendUrl);
 
 type PendingNavigation = {
   url: string;
@@ -22,7 +29,8 @@ type PendingNavigation = {
 /**
  * Intercepts clicks on external (cross-origin http/https) links anywhere in the
  * app and asks the user to confirm before navigating away. Internal links,
- * hash links, mailto/tel and downloads are left untouched.
+ * hash links, mailto/tel, downloads and trusted first-party origins are left
+ * untouched.
  *
  * Links can opt out with `data-skip-external-guard`.
  */
@@ -31,36 +39,33 @@ export function ExternalLinkGuard() {
 
   useEffect(() => {
     const handleClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0) return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor) return;
 
-      if (anchor.dataset.skipExternalGuard !== undefined) return;
-      if (anchor.hasAttribute("download")) return;
+      const decision = classifyExternalLinkClick({
+        href: anchor.getAttribute("href"),
+        currentHref: window.location.href,
+        skipGuard: anchor.dataset.skipExternalGuard !== undefined,
+        download: anchor.hasAttribute("download"),
+        target: anchor.target,
+        button: event.button,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        defaultPrevented: event.defaultPrevented,
+        trustedOrigins,
+      });
 
-      const href = anchor.getAttribute("href");
-      if (!href) return;
-
-      let url: URL;
-      try {
-        url = new URL(href, window.location.href);
-      } catch {
-        return;
-      }
-
-      if (url.protocol !== "http:" && url.protocol !== "https:") return;
-      if (url.origin === window.location.origin) return;
+      if (!decision.intercept) return;
 
       event.preventDefault();
       event.stopPropagation();
 
       setPending({
-        url: url.href,
-        hostname: url.hostname,
-        target: anchor.target || "",
+        url: decision.url,
+        hostname: decision.hostname,
+        target: decision.target,
       });
     };
 
