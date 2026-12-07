@@ -127,6 +127,7 @@ export function LoginForm() {
 
             <a
               href={`${backendUrl}/auth/github`}
+              data-skip-external-guard="true"
               className="github-login-btn block"
               onClick={(e) => {
                 e.preventDefault();
