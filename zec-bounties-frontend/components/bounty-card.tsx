@@ -147,9 +147,15 @@ export function BountyCard({
       : "text-muted-foreground border-border bg-muted/30";
   const footerMark =
     bounty.status === "DONE"
-      ? { label: "Done", className: "text-green-600 border-green-500/30 bg-green-500/10" }
+      ? {
+          label: "Done",
+          className: "text-green-600 border-green-500/30 bg-green-500/10",
+        }
       : bounty.status === "CANCELLED"
-        ? { label: "Cancelled", className: "text-muted-foreground border-border bg-muted/30" }
+        ? {
+            label: "Cancelled",
+            className: "text-muted-foreground border-border bg-muted/30",
+          }
         : dueDateLabel
           ? {
               label: `${isOverdue ? "⚠ " : ""}${dueDateLabel}`,
@@ -468,9 +474,7 @@ export function BountyCard({
                 <div className="flex items-center gap-1">
                   {bounty.assignees.slice(0, 3).map((a) => (
                     <ProfileLink key={a.userId} user={a.user}>
-                      <Avatar
-                        className="h-5 w-5 border -ml-1 first:ml-0"
-                      >
+                      <Avatar className="h-5 w-5 border -ml-1 first:ml-0">
                         <AvatarImage
                           src={a.user?.avatar || "/placeholder-user.jpg"}
                         />
@@ -741,9 +745,7 @@ export function BountyCard({
               <div className="flex items-center gap-1">
                 {bounty.assignees.slice(0, 3).map((a) => (
                   <ProfileLink key={a.userId} user={a.user}>
-                    <Avatar
-                      className="h-5 w-5 border ring-1 ring-background -ml-1 first:ml-0"
-                    >
+                    <Avatar className="h-5 w-5 border ring-1 ring-background -ml-1 first:ml-0">
                       <AvatarImage
                         src={a.user?.avatar || "/placeholder-user.jpg"}
                       />

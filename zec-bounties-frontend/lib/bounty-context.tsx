@@ -259,7 +259,12 @@ interface BountyContextType {
   verifyUaddress: (z_address: string) => Promise<boolean | undefined>;
   fetchBounties: (
     reset?: boolean,
-    opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
+    opts?: {
+      chain?: "MAIN" | "TEST" | "ALL";
+      teamId?: string;
+      user?: string;
+      applicable?: boolean;
+    },
   ) => Promise<void>;
   loadMoreBounties: () => Promise<void>;
   loadAllBounties: () => Promise<boolean>;
@@ -2810,11 +2815,12 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
                   ? prev
                   : [msg.payload, ...prev],
               );
-            setBounties((prev) =>
-              prev.some((b) => b.id === msg.payload.id)
-                ? prev // already have it (e.g. creator's own optimistic add)
-                : [msg.payload, ...prev],
-            );
+            if (!listApplicableRef.current)
+              setBounties((prev) =>
+                prev.some((b) => b.id === msg.payload.id)
+                  ? prev // already have it (e.g. creator's own optimistic add)
+                  : [msg.payload, ...prev],
+              );
             addTeamBounty(msg.payload);
             fetchTotalStats();
             break;
@@ -3304,13 +3310,26 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   // private bounties back via the visibility filter. Never use
   // getPublicHeaders() here.
   const listUserRef = useRef("");
+  // Sticky like listUserRef: loadMore/loadAll and background refetches must
+  // stay on the same list, or later pages come from the unfiltered endpoint.
+  const listApplicableRef = useRef(false);
+  const bountiesListUrl = () =>
+    `${backendUrl}/api/bounties${listApplicableRef.current ? "/applicable" : ""}`;
 
   const fetchBounties = async (
     reset = true,
-    opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
+    opts?: {
+      chain?: "MAIN" | "TEST" | "ALL";
+      teamId?: string;
+      user?: string;
+      applicable?: boolean;
+    },
   ) => {
     if (opts && "user" in opts) {
       listUserRef.current = String(opts.user || "").trim();
+    }
+    if (opts && "applicable" in opts) {
+      listApplicableRef.current = !!opts.applicable;
     }
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
@@ -3331,7 +3350,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (opts?.teamId) params.set("teamId", opts.teamId);
       if (listUserRef.current) params.set("user", listUserRef.current);
 
-      const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+      const res = await fetch(`${bountiesListUrl()}?${params}`, {
         headers: getAuthHeaders(),
       });
 
@@ -3945,6 +3964,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setZcashParams([]);
     setSyncStatus(null);
     setSyncStatusError(null);
+    listApplicableRef.current = false;
     fetchBounties();
     fetchCategories();
     fetchUsers();

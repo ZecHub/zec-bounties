@@ -170,7 +170,7 @@ export function TeamNavbar({
               />
             </Link>
             <Link
-              href={currentUser ? "/home" : "/"}
+              href={currentUser ? "/teams" : "/"}
               className="transition-colors hover:text-primary"
             >
               <span className="hidden sm:inline">ZEC Bounties</span>
@@ -189,7 +189,7 @@ export function TeamNavbar({
               </Link>
 
               <Link
-                href="/my-bounties"
+                href="/teams/bounties"
                 className="transition-colors hover:text-primary"
               >
                 Bounties

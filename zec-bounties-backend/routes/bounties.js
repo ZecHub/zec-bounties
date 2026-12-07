@@ -159,6 +159,16 @@ async function canManageBounty(bounty, user) {
   return false;
 }
 
+// Leaders of a team may not earn on that team's bounties.
+async function isLeaderOfBountyTeam(bounty, userId, db = prisma) {
+  if (!bounty.teamId) return false;
+  const m = await db.teamMember.findUnique({
+    where: { teamId_userId: { teamId: bounty.teamId, userId } },
+    select: { userId: true },
+  });
+  return !!m;
+}
+
 // Stricter than canManageBounty: excludes plain bounty ownership. A HUNTER
 // who created their own bounty can manage its applications/submissions
 // (that's normal ownership), but must NOT get admin-tier control — direct
@@ -834,6 +844,66 @@ router.get("/", optionalAuthenticate, listBounties());
 
 router.get("/open", optionalAuthenticate, listBounties("TO_DO"));
 
+router.get("/applicable", authenticate, async (req, res) => {
+  try {
+    const user = req.user;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const chain =
+      user.role === "ADMIN" ? String(req.query.chain ?? "ALL") : "MAIN";
+
+    const [memberships, favorites] = await Promise.all([
+      prisma.teamMember.findMany({
+        where: { userId: user.id },
+        select: { teamId: true },
+      }),
+      user.role === "HUNTER"
+        ? prisma.favoriteTeam.findMany({
+            where: { userId: user.id },
+            select: { teamId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const myTeamIds = memberships.map((m) => m.teamId);
+    const favoriteIds = favorites.map((f) => f.teamId);
+
+    const and = [
+      // can't apply to your own team's bounties
+      { OR: [{ teamId: null }, { teamId: { notIn: myTeamIds } }] },
+    ];
+    if (user.role !== "ADMIN") {
+      // private bounties only for communities the user has joined
+      and.push({
+        OR: [{ isPrivate: false }, { teamId: { in: favoriteIds } }],
+      });
+    }
+    // TODO: AND in whatever GET / does for ?user= so the search box behaves the same
+
+    const where = {
+      ...(chain !== "ALL" && { chain }),
+      status: { notIn: ["DONE", "CANCELLED"] },
+      NOT: [{ createdBy: user.id }, { createdByUser: { role: "HUNTER" } }],
+      AND: and,
+    };
+
+    const [data, total] = await Promise.all([
+      prisma.bounty.findMany({
+        where,
+        orderBy: { dateCreated: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: bountyListInclude, // reuse GET /'s include/select so the payload shape matches
+      }),
+      prisma.bounty.count({ where }),
+    ]);
+
+    res.json({ data, total });
+  } catch (err) {
+    console.error("GET /bounties/applicable failed:", err);
+    res.status(500).json({ error: "Failed to fetch bounties" });
+  }
+});
+
 // GET /api/bounties/unassigned
 // Admin only. Full list of bounties with no team, plus the team list so
 // the frontend can render the picker without a second call.
@@ -952,6 +1022,13 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
       });
     }
 
+    if (submission.submittedBy === userId && req.user.role !== "ADMIN") {
+      return {
+        statusCode: 403,
+        error: "You can't review your own submission",
+      };
+    }
+
     // Check only the people being added. Someone already on the roster (an
     // accepted applicant, or a member who has since left the community) can
     // stay; otherwise the roster can't be edited or trimmed to the winner.
@@ -962,10 +1039,7 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
         id: { in: addedIds },
         role: { not: "ADMIN" },
         ...(bounty.teamId && {
-          OR: [
-            { favoriteTeams: { some: { teamId: bounty.teamId } } },
-            { teamMembers: { some: { teamId: bounty.teamId } } },
-          ],
+          favoriteTeams: { some: { teamId: bounty.teamId } },
         }),
       };
       const found = await prisma.user.findMany({
@@ -1486,6 +1560,16 @@ router.patch("/:id/status", authenticate, async (req, res) => {
 
     const isApproved = !["CANCELLED", "TO_DO"].includes(status);
     let paymentAssigneeId = bounty.assignee;
+
+    if (
+      status === "DONE" &&
+      paymentAssigneeId === req.user.id &&
+      req.user.role !== "ADMIN"
+    ) {
+      return res
+        .status(403)
+        .json({ error: "You can't mark your own work as done" });
+    }
 
     if (status === "DONE") {
       const count = bounty.assignees.length;
@@ -2923,6 +3007,11 @@ router.post("/apply", authenticate, async (req, res) => {
       return res.status(400).json({ error: "Bounty already assigned" });
     if (bounty.createdBy === applicantId)
       return res.status(400).json({ error: "Cannot apply to your own bounty" });
+    if (await isLeaderOfBountyTeam(bounty, applicantId)) {
+      return res.status(403).json({
+        error: "Team leaders can't apply to their own team's bounties",
+      });
+    }
 
     const existing = await prisma.bountyApplication.findUnique({
       where: { bountyId_applicantId: { bountyId, applicantId } },

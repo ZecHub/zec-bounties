@@ -711,20 +711,20 @@ export function BountyDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-xl max-h-[85vh] imd:max-h-[90vh] overflow-y-auto p-4 sam:p-5 md:p-6 gap-0">
+      <DialogContent className="sm:max-w-xl max-h-[85vh] imd:max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sam:p-5 md:p-6 gap-0 [&>*]:min-w-0">
         {/* ── Header ── */}
         <DialogHeader className="space-y-1.5 text-left">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge
               variant="secondary"
-              className="text-[11px] font-normal capitalize"
+              className="max-w-full text-[11px] font-normal capitalize"
             >
               {categoryEmoji(bounty.categoryId) && (
-                <span aria-hidden="true" className="mr-1">
+                <span aria-hidden="true" className="mr-1 shrink-0">
                   {categoryEmoji(bounty.categoryId)}
                 </span>
               )}
-              {bounty.categoryId}
+              <span className="truncate">{bounty.categoryId}</span>
             </Badge>
             <Badge
               variant="outline"
@@ -751,7 +751,7 @@ export function BountyDetailModal({
           </div>
 
           <div className="flex items-start justify-between gap-2">
-            <DialogTitle className="flex-1 text-base sam:text-lg font-semibold leading-snug">
+            <DialogTitle className="min-w-0 flex-1 text-base sam:text-lg font-semibold leading-snug break-words [overflow-wrap:anywhere]">
               {isEditingBounty ? (
                 <input
                   value={bEditTitle}
