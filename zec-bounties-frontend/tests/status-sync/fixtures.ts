@@ -1,6 +1,5 @@
 import { expect, type Page, type Route, type WebSocketRoute } from "@playwright/test";
 
-// Matches baseURL in playwright.browser.config.ts.
 export const APP_URL = "http://127.0.0.1:3127";
 
 export const hunter = { id: "sync-hunter", name: "Sync Hunter", role: "HUNTER", UA_address: "fixture-only" };
@@ -27,8 +26,6 @@ export function bounty(index: number, status = "IN_PROGRESS") {
 type Row = ReturnType<typeof bounty>;
 export const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
-// This emulates the API contract, including broadcasts excluding the actor.
-// Every backend request is intercepted; these tests never contact production.
 export class Backend {
   rows: Row[];
   submissions: any[] = [];
@@ -93,7 +90,6 @@ export class Backend {
       const url = new URL(req.url());
       if (url.origin === APP_URL) return route.continue();
       if (!["http://localhost:9000", "http://localhost:9001"].includes(url.origin)) return route.abort();
-      if (req.method() === "OPTIONS") return route.fulfill({ status: 204 });
       if (req.method() === "OPTIONS") return route.fulfill({ status: 204 });
       const method = req.method();
       const pathname = url.pathname;
@@ -175,19 +171,32 @@ export class Backend {
   async open(page: Page, path = "/home", user = hunter) {
     await this.attach(page, user);
     await page.goto(path);
+    if (path === "/home") {
+      await page.getByRole("button", { name: "All" }).click();
+    }
     await expect(page.getByText(this.rows[0].title, { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await expect.poll(() => this.sockets.has(page)).toBe(true);
     await page.waitForLoadState("networkidle");
   }
 }
 
-export const cards = (page: Page) => page.locator(".snap-start").getByText(/^Status bounty \d+$/);
-export const column = (page: Page, name: string) => page.locator(".snap-start").filter({ has: page.getByText(name, { exact: true }) });
-export const pill = (page: Page, name: string) => page.getByRole("button", { name: new RegExp("^" + name + "\\s*\\d+$"), includeHidden: true });
+export const cards = (page: Page) => page.getByText(/^Status bounty \d+$/);
+
+const TAB: Record<string, string> = {
+  "In Progress": "In progress",
+  "In Review": "In review",
+  Done: "Done",
+  All: "All",
+  Open: "Open",
+};
+
+export const column = (page: Page, name: string) =>
+  page.getByRole("tablist", { name: "Bounty status" }).getByRole("button", { name: TAB[name] ?? name });
+
+export const pill = (page: Page, name: string) =>
+  page.getByRole("button", { name: new RegExp(name.replace(/ /g, "\\s+"), "i") });
 
 export async function loadTwenty(page: Page) {
-  await expect(cards(page)).toHaveCount(10);
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await expect(cards(page)).toHaveCount(20);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // Board renders the full set; no incremental scroll load.
+  await expect(cards(page)).toHaveCount(25);
 }
