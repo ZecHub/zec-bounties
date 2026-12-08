@@ -2154,23 +2154,23 @@ function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
         </p>,
       );
     }
-    const eligible = team.members.filter(
-      (m) => m.role === "OWNER" || m.role === "ADMIN",
+    // Mirrors requiredSignatures in the backend: every other team member
+    // can approve, the requester's own signature never counts, and at least
+    // 2 (at most 3) of the others must sign.
+    const others = team.members.filter(
+      (m) => m.userId !== currentUser?.id,
     ).length;
-    const needed = Math.min(3, eligible);
+    const needed = Math.min(3, Math.max(2, others));
     return wrap(
       <>
         <p className="text-xs text-muted-foreground">
-          Viewing the seed phrase needs passkey approval from {needed} of{" "}
-          {eligible} owners/admins
-          {eligible < 3
-            ? " (all of them, since the team has fewer than 3)"
-            : ""}
-          .
+          {others < needed
+            ? `Viewing the seed phrase needs passkey approval from at least ${needed} other team members. Invite another member first.`
+            : `Viewing the seed phrase needs passkey approval from ${needed} of the ${others} other team members.`}
         </p>
         <Button
           size="sm"
-          disabled={busy}
+          disabled={busy || others < needed}
           onClick={() => run(() => requestRecoveryApproval(team.id))}
         >
           {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
@@ -2182,8 +2182,17 @@ function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
 
   const isRequester = approval.requesterId === currentUser?.id;
   const iSigned = !!currentUser && approval.signedIds.includes(currentUser.id);
+  // The requester's own signature never counts toward the threshold.
+  const approvers = approval.approvers.filter(
+    (a) => a.id !== approval.requesterId,
+  );
+  const signedCount = approval.signedIds.filter(
+    (id) => id !== approval.requesterId,
+  ).length;
   const canSign =
-    !!currentUser && approval.approvers.some((a) => a.id === currentUser.id);
+    !!currentUser &&
+    !isRequester &&
+    approvers.some((a) => a.id === currentUser.id);
 
   if (approval.status === "APPROVED" && isRequester) {
     return wrap(
@@ -2207,14 +2216,14 @@ function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
         <span className="font-medium">
           {approval.status === "APPROVED"
             ? "Approved, waiting for the requester"
-            : `${approval.signedIds.length} / ${approval.threshold} signed`}
+            : `${signedCount} / ${approval.threshold} signed`}
         </span>
         <span className="text-[11px] text-muted-foreground">
           Expires {format(new Date(approval.expiresAt), "HH:mm")}
         </span>
       </div>
       <div className="divide-y rounded-lg border">
-        {approval.approvers.map((a) => (
+        {approvers.map((a) => (
           <div
             key={a.id}
             className="flex items-center justify-between px-3 py-2"
