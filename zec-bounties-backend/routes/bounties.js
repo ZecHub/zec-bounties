@@ -588,6 +588,60 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   }
 });
 
+function buildBountyListInclude({ isAuthed, isAdmin }) {
+  const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
+    bountyUserSelects({ isAuthed, isAdmin });
+
+  // Include profileVisibility so private profile fields can be
+  // redacted before returning or caching the response.
+  const publicUserSelect = {
+    ...assigneeUserSelect,
+    profileVisibility: true,
+  };
+
+  const publicCreatedBySelect = {
+    ...createdByUserSelect,
+    profileVisibility: true,
+  };
+
+  return {
+    assignees: {
+      include: {
+        user: { select: publicUserSelect },
+      },
+    },
+    assigneeUser: {
+      select: publicUserSelect,
+    },
+    createdByUser: {
+      select: publicCreatedBySelect,
+    },
+    team: {
+      select: {
+        id: true,
+        name: true,
+        logo: true,
+      },
+    },
+  };
+}
+
+function redactBountyListRows(bounties, { isAdmin }) {
+  const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
+
+  return bounties.map((b) => ({
+    ...b,
+    assigneeUser: redactUser(b.assigneeUser),
+    createdByUser: redactUser(b.createdByUser),
+    assignees: Array.isArray(b.assignees)
+      ? b.assignees.map((a) => ({
+          ...a,
+          user: redactUser(a.user),
+        }))
+      : b.assignees,
+  }));
+}
+
 // Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
 // through the same chain, visibility and audience filters.
 const listBounties =
@@ -764,21 +818,6 @@ const listBounties =
       const cached = await getCache(cacheKey);
       if (cached) return res.json(cached);
 
-      const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
-        bountyUserSelects({ isAuthed, isAdmin });
-
-      // Include profileVisibility so private profile fields can be
-      // redacted before returning or caching the response.
-      const publicUserSelect = {
-        ...assigneeUserSelect,
-        profileVisibility: true,
-      };
-
-      const publicCreatedBySelect = {
-        ...createdByUserSelect,
-        profileVisibility: true,
-      };
-
       // ------------------------------------------------------------
       // Fetch the requested page and matching total in parallel
       // ------------------------------------------------------------
@@ -788,26 +827,7 @@ const listBounties =
           skip: (page - 1) * limit,
           take: limit,
           orderBy: { dateCreated: "desc" },
-          include: {
-            assignees: {
-              include: {
-                user: { select: publicUserSelect },
-              },
-            },
-            assigneeUser: {
-              select: publicUserSelect,
-            },
-            createdByUser: {
-              select: publicCreatedBySelect,
-            },
-            team: {
-              select: {
-                id: true,
-                name: true,
-                logo: true,
-              },
-            },
-          },
+          include: buildBountyListInclude({ isAuthed, isAdmin }),
         }),
 
         prisma.bounty.count({ where }),
@@ -816,19 +836,7 @@ const listBounties =
       // ------------------------------------------------------------
       // Redact user profiles
       // ------------------------------------------------------------
-      const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
-
-      const data = bounties.map((b) => ({
-        ...b,
-        assigneeUser: redactUser(b.assigneeUser),
-        createdByUser: redactUser(b.createdByUser),
-        assignees: Array.isArray(b.assignees)
-          ? b.assignees.map((a) => ({
-              ...a,
-              user: redactUser(a.user),
-            }))
-          : b.assignees,
-      }));
+      const data = redactBountyListRows(bounties, { isAdmin });
 
       const result = { data, total, page, limit };
 
@@ -847,10 +855,10 @@ router.get("/open", optionalAuthenticate, listBounties("TO_DO"));
 router.get("/applicable", authenticate, async (req, res) => {
   try {
     const user = req.user;
+    const isAdminUser = user.role === "ADMIN";
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    const chain =
-      user.role === "ADMIN" ? String(req.query.chain ?? "ALL") : "MAIN";
+    const chain = isAdminUser ? String(req.query.chain ?? "ALL") : "MAIN";
 
     const [memberships, favorites] = await Promise.all([
       prisma.teamMember.findMany({
@@ -858,7 +866,7 @@ router.get("/applicable", authenticate, async (req, res) => {
         select: { teamId: true },
       }),
       user.role === "HUNTER"
-        ? prisma.favoriteTeam.findMany({
+        ? prisma.teamFavorite.findMany({
             where: { userId: user.id },
             select: { teamId: true },
           })
@@ -871,7 +879,7 @@ router.get("/applicable", authenticate, async (req, res) => {
       // can't apply to your own team's bounties
       { OR: [{ teamId: null }, { teamId: { notIn: myTeamIds } }] },
     ];
-    if (user.role !== "ADMIN") {
+    if (!isAdminUser) {
       // private bounties only for communities the user has joined
       and.push({
         OR: [{ isPrivate: false }, { teamId: { in: favoriteIds } }],
@@ -886,18 +894,22 @@ router.get("/applicable", authenticate, async (req, res) => {
       AND: and,
     };
 
-    const [data, total] = await Promise.all([
+    const [bounties, total] = await Promise.all([
       prisma.bounty.findMany({
         where,
         orderBy: { dateCreated: "desc" },
         skip: (page - 1) * limit,
         take: limit,
-        include: bountyListInclude, // reuse GET /'s include/select so the payload shape matches
+        include: buildBountyListInclude({
+          isAuthed: true,
+          isAdmin: isAdminUser,
+        }),
       }),
       prisma.bounty.count({ where }),
     ]);
 
-    res.json({ data, total });
+    const data = redactBountyListRows(bounties, { isAdmin: isAdminUser });
+    res.json({ data, total, page, limit });
   } catch (err) {
     console.error("GET /bounties/applicable failed:", err);
     res.status(500).json({ error: "Failed to fetch bounties" });
@@ -1020,13 +1032,6 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
       return res.status(403).json({
         error: "You do not have permission to manage this bounty's assignees",
       });
-    }
-
-    if (submission.submittedBy === userId && req.user.role !== "ADMIN") {
-      return {
-        statusCode: 403,
-        error: "You can't review your own submission",
-      };
     }
 
     // Check only the people being added. Someone already on the roster (an
@@ -1561,16 +1566,6 @@ router.patch("/:id/status", authenticate, async (req, res) => {
     const isApproved = !["CANCELLED", "TO_DO"].includes(status);
     let paymentAssigneeId = bounty.assignee;
 
-    if (
-      status === "DONE" &&
-      paymentAssigneeId === req.user.id &&
-      req.user.role !== "ADMIN"
-    ) {
-      return res
-        .status(403)
-        .json({ error: "You can't mark your own work as done" });
-    }
-
     if (status === "DONE") {
       const count = bounty.assignees.length;
       if (count === 1) {
@@ -1589,6 +1584,12 @@ router.patch("/:id/status", authenticate, async (req, res) => {
             .json({ error: "Selected winner is not an assignee" });
         }
         paymentAssigneeId = winnerId;
+      }
+
+      if (paymentAssigneeId === req.user.id && req.user.role !== "ADMIN") {
+        return res
+          .status(403)
+          .json({ error: "You can't mark your own work as done" });
       }
     }
 
@@ -2003,6 +2004,16 @@ router.patch(
                 return {
                   statusCode: 403,
                   error: "You do not have permission to review this submission",
+                };
+              }
+
+              if (
+                submission.submittedBy === userId &&
+                req.user.role !== "ADMIN"
+              ) {
+                return {
+                  statusCode: 403,
+                  error: "You can't review your own submission",
                 };
               }
 
