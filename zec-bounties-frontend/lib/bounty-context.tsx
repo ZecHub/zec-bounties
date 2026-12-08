@@ -259,11 +259,20 @@ interface BountyContextType {
   verifyUaddress: (z_address: string) => Promise<boolean | undefined>;
   fetchBounties: (
     reset?: boolean,
-    opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
+    opts?: {
+      chain?: "MAIN" | "TEST" | "ALL";
+      teamId?: string;
+      user?: string;
+      applicable?: boolean;
+    },
   ) => Promise<void>;
   loadMoreBounties: () => Promise<void>;
   loadAllBounties: () => Promise<boolean>;
   hasMoreBounties: boolean;
+  openBounties: Bounty[];
+  openBountiesLoading: boolean;
+  hasMoreOpenBounties: boolean;
+  loadMoreOpenBounties: () => Promise<void>;
   bountiesPage: number;
   myBounties: Bounty[];
   myBountiesLoading: boolean;
@@ -608,7 +617,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
   const [categories, setCategories] = useState<BountyCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
-  const BOUNTIES_PER_PAGE = 10;
+  const BOUNTIES_PER_PAGE = 20;
   const [bountiesPage, setBountiesPage] = useState(1);
   const [hasMoreBounties, setHasMoreBounties] = useState(true);
   const [totalBountyAmount, setTotalBountyAmount] = useState(0);
@@ -689,6 +698,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       );
     setBounties(patch);
     setMyBounties(patch);
+    setOpenBounties(patch);
     patchTeamBounty(latest);
     // Admin totals cover unloaded pages, so keep using the authoritative stats.
     void fetchTotalStats();
@@ -752,6 +762,12 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+
+  const [openBounties, setOpenBounties] = useState<Bounty[]>([]);
+  const [openBountiesLoading, setOpenBountiesLoading] = useState(true);
+  const [hasMoreOpenBounties, setHasMoreOpenBounties] = useState(true);
+  const openPageRef = useRef(1);
+  const openReqId = useRef(0);
 
   // Helper function to get auth headers
   const getAuthHeaders = () => {
@@ -2659,11 +2675,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     const initializeAuth = async () => {
       const savedToken = localStorage.getItem("authToken");
 
-      await Promise.all([
-        fetchBounties(),
-        fetchCategories(),
-        fetchTotalStats(),
-      ]);
+      // Not awaited: auth must not wait on the bounty lists
+      void fetchOpenBounties();
+      void Promise.all([fetchBounties(), fetchCategories(), fetchTotalStats()]);
 
       if (savedToken) {
         try {
@@ -2795,11 +2809,18 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             break;
 
           case "new_bounties":
-            setBounties((prev) =>
-              prev.some((b) => b.id === msg.payload.id)
-                ? prev // already have it (e.g. creator's own optimistic add)
-                : [msg.payload, ...prev],
-            );
+            if (msg.payload.status === "TO_DO")
+              setOpenBounties((prev) =>
+                prev.some((b) => b.id === msg.payload.id)
+                  ? prev
+                  : [msg.payload, ...prev],
+              );
+            if (!listApplicableRef.current)
+              setBounties((prev) =>
+                prev.some((b) => b.id === msg.payload.id)
+                  ? prev // already have it (e.g. creator's own optimistic add)
+                  : [msg.payload, ...prev],
+              );
             addTeamBounty(msg.payload);
             fetchTotalStats();
             break;
@@ -3289,13 +3310,26 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   // private bounties back via the visibility filter. Never use
   // getPublicHeaders() here.
   const listUserRef = useRef("");
+  // Sticky like listUserRef: loadMore/loadAll and background refetches must
+  // stay on the same list, or later pages come from the unfiltered endpoint.
+  const listApplicableRef = useRef(false);
+  const bountiesListUrl = () =>
+    `${backendUrl}/api/bounties${listApplicableRef.current ? "/applicable" : ""}`;
 
   const fetchBounties = async (
     reset = true,
-    opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
+    opts?: {
+      chain?: "MAIN" | "TEST" | "ALL";
+      teamId?: string;
+      user?: string;
+      applicable?: boolean;
+    },
   ) => {
     if (opts && "user" in opts) {
       listUserRef.current = String(opts.user || "").trim();
+    }
+    if (opts && "applicable" in opts) {
+      listApplicableRef.current = !!opts.applicable;
     }
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
@@ -3316,7 +3350,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (opts?.teamId) params.set("teamId", opts.teamId);
       if (listUserRef.current) params.set("user", listUserRef.current);
 
-      const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+      const res = await fetch(`${bountiesListUrl()}?${params}`, {
         headers: getAuthHeaders(),
       });
 
@@ -3418,6 +3452,52 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
     }
+  };
+
+  const fetchOpenBounties = async (reset = true) => {
+    const requestId = ++openReqId.current;
+    const updatesAtStart = new Map(bountyUpdates.current);
+    setOpenBountiesLoading(true);
+    try {
+      const page = reset ? 1 : openPageRef.current;
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(BOUNTIES_PER_PAGE),
+        chain: currentUser?.role === "ADMIN" ? "ALL" : "MAIN",
+      });
+      const res = await fetch(`${backendUrl}/api/bounties/open?${params}`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw new Error("Failed to fetch open bounties");
+
+      const data = await res.json();
+      if (requestId !== openReqId.current) return;
+      const incoming = reconcileFetchedBounties(
+        data.data ?? [],
+        updatesAtStart,
+      );
+      const total: number = data.total ?? incoming.length;
+
+      setOpenBounties((prev) => {
+        if (reset) return incoming;
+        const seen = new Set(prev.map((b) => b.id));
+        return [...prev, ...incoming.filter((b) => !seen.has(b.id))];
+      });
+      openPageRef.current = page + 1;
+      setHasMoreOpenBounties(
+        incoming.length === BOUNTIES_PER_PAGE &&
+          page * BOUNTIES_PER_PAGE < total,
+      );
+    } catch (error) {
+      console.error("Failed to fetch open bounties:", error);
+    } finally {
+      if (requestId === openReqId.current) setOpenBountiesLoading(false);
+    }
+  };
+
+  const loadMoreOpenBounties = async () => {
+    if (!hasMoreOpenBounties || openBountiesLoading) return;
+    await fetchOpenBounties(false);
   };
 
   const fetchMyBounties = async () => {
@@ -3644,6 +3724,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       const created = await res.json();
       setBounties((prev) => [created, ...prev]);
 
+      if (created.status === "TO_DO")
+        setOpenBounties((prev) => [created, ...prev]);
+
       // A team bounty won't be in the global public feed for non-admins
       // (private teams, or just not yet cached there) — make sure it shows
       // up in the team page immediately too, same as the WS handler would.
@@ -3821,6 +3904,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) throw new Error("Failed to delete bounty");
 
       setBounties((prev) => prev.filter((bounty) => bounty.id !== id));
+      setOpenBounties((prev) => prev.filter((bounty) => bounty.id !== id));
       setTeamBounties((prev) =>
         Object.fromEntries(
           Object.entries(prev).map(([k, v]) => [
@@ -3880,6 +3964,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setZcashParams([]);
     setSyncStatus(null);
     setSyncStatusError(null);
+    listApplicableRef.current = false;
     fetchBounties();
     fetchCategories();
     fetchUsers();
@@ -4300,6 +4385,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         userApplication: applications.find((app) => app.bountyId === bounty.id),
       })),
     [bounties, applications],
+  );
+
+  const populatedOpenBounties = useMemo(
+    () =>
+      openBounties.map((bounty) => ({
+        ...bounty,
+        userApplication: applications.find((app) => app.bountyId === bounty.id),
+      })),
+    [openBounties, applications],
   );
 
   const requestRecoveryOtp = async (): Promise<{
@@ -4753,6 +4847,10 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         loadMoreBounties,
         loadAllBounties,
         hasMoreBounties,
+        openBounties: populatedOpenBounties,
+        openBountiesLoading,
+        hasMoreOpenBounties,
+        loadMoreOpenBounties,
         bountiesPage,
         totalBountyAmount,
         totalBountyCount,

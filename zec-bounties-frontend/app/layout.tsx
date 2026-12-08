@@ -10,6 +10,7 @@ import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
+import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
 
 const geistSans = Geist({ subsets: ["latin"], variable: "--font-sans" });
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
@@ -99,6 +100,7 @@ export default function RootLayout({
               <BountyProvider>
                 {/* <ZAddressProvider> */}
                 <PushNotificationInit />
+                <ExternalLinkGuard />
                 {children}
                 {/* </ZAddressProvider> */}
                 <Toaster position="top-right" />
