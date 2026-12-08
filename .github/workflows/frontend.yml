@@ -95,6 +95,10 @@ jobs:
         if: steps.changes.outputs.skip != 'true'
         run: node --test tests/profile-href.test.cjs
 
+      - name: Run Open feed refresh test
+        if: steps.changes.outputs.skip != 'true'
+        run: node --test tests/open-feed-refresh.test.cjs
+
       - name: Type check
         if: steps.changes.outputs.skip != 'true'
         run: yarn tsc --noEmit
