@@ -2676,7 +2676,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       const savedToken = localStorage.getItem("authToken");
 
       // Not awaited: auth must not wait on the bounty lists
-      void fetchOpenBounties();
       void Promise.all([fetchBounties(), fetchCategories(), fetchTotalStats()]);
 
       if (savedToken) {
@@ -2710,6 +2709,13 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     fetchMyBountiesReqId.current += 1;
     fetchStatsReqId.current += 1;
   }, [currentUser?.id]);
+
+  // The Open feed depends on the viewer (joined private communities, the
+  // admin chain), so load it on mount and again on login, logout or a role
+  // change. Not awaited: auth must not wait on the bounty lists.
+  useEffect(() => {
+    void fetchOpenBounties();
+  }, [currentUser?.id, currentUser?.role]);
 
   useEffect(() => {
     if (currentUser?.role === "ADMIN") {
@@ -3005,7 +3011,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             setTeams((prev) => [msg.payload, ...prev]);
             break;
 
-          case "team_updated":
+          case "team_updated": {
             setTeams((prev) =>
               prev.map((t) => (t.id === msg.payload.id ? msg.payload : t)),
             );
@@ -3014,8 +3020,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             // Bounties embed a lightweight { id, name, logo } snapshot of
             // their team — keep it in sync so cards/modals update live
             // without needing a bounty refetch.
-            setBounties((prev) =>
-              prev.map((b) =>
+            const withTeam = (list: Bounty[]) =>
+              list.map((b) =>
                 b.teamId === msg.payload.id
                   ? {
                       ...b,
@@ -3026,8 +3032,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
                       },
                     }
                   : b,
-              ),
-            );
+              );
+            setBounties(withTeam);
+            setOpenBounties(withTeam);
 
             // Same snapshot lives in the public communities list (Explore
             // page / favorites sidebar)
@@ -3039,6 +3046,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
               ),
             );
             break;
+          }
 
           case "team_deleted":
             setTeams((prev) => prev.filter((t) => t.id !== msg.payload.id));
@@ -3218,6 +3226,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           case "team_favorited":
             setFavoriteTeamIds((prev) => new Set(prev).add(msg.payload.teamId));
             fetchBounties();
+            fetchOpenBounties();
             break;
 
           case "team_unfavorited":
@@ -3233,6 +3242,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             });
 
             fetchBounties();
+            fetchOpenBounties();
             break;
 
           case "team_transactions_fetched":
@@ -3241,6 +3251,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
           case "team_bounties_privacy_changed":
             fetchBounties();
+            fetchOpenBounties();
             if (teamBountiesPageRef.current[msg.payload.teamId]) {
               fetchTeamBounties(msg.payload.teamId);
             }
