@@ -13,7 +13,8 @@ import {
   Plus,
   ArrowRight,
   Loader2,
-  ChevronsDown,
+  ChevronLeft,
+  ChevronRight,
   Ban,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,6 +49,8 @@ import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 import { RevisedBountyCard } from "@/components/revised-bounty-card";
 import { ZecIcon } from "@/components/zec-icon";
 // import { useRoleGuard } from "@/hooks/use-role-guard";
+
+const PAGE_SIZE = 10;
 
 const KANBAN_COLUMNS: {
   status: BountyStatus;
@@ -184,6 +187,10 @@ function HomeContent() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
+
+  const [page, setPage] = useState(1);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+
   const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
   const statusLabel = statusView === "all" ? "All" : activeStatus.label;
 
@@ -334,6 +341,27 @@ function HomeContent() {
     [sourceBounties, filters, activeStatus],
   );
 
+  const totalPages = Math.max(1, Math.ceil(shownBounties.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages); // clamp if the list shrinks
+
+  const pagedBounties = useMemo(
+    () =>
+      shownBounties.slice(
+        (currentPage - 1) * PAGE_SIZE,
+        currentPage * PAGE_SIZE,
+      ),
+    [shownBounties, currentPage],
+  );
+
+  const goToPage = (next: number) => {
+    setPage(Math.min(Math.max(1, next), totalPages));
+    listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  useEffect(() => {
+    setPage(1);
+  }, [filters, statusView, activeTeamId]);
+
   const kanbanGroups = useMemo(
     () =>
       KANBAN_COLUMNS.map((col) => ({
@@ -470,22 +498,11 @@ function HomeContent() {
 
   const canLoadMore = sourceHasMore && !requiresCompleteResults;
 
+  // Pagination needs the full list to know "of N", so keep pulling pages
+  // in the background until the current source is exhausted.
   useEffect(() => {
-    if (!canLoadMore) return;
-    const node = sentinelRef.current;
-    if (!node) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && !isLoadingMore && !sourceLoading) {
-          handleLoadMore();
-        }
-      },
-      { rootMargin: "1200px 0px" }, // prefetch ~1-2 screens ahead
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
+    if (!canLoadMore || isLoadingMore || sourceLoading) return;
+    handleLoadMore();
   }, [canLoadMore, isLoadingMore, sourceLoading, handleLoadMore]);
 
   // On load / when the URL param changes, open the matching bounty
@@ -916,8 +933,11 @@ function HomeContent() {
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col gap-2.5">
-                  {shownBounties.map((bounty) => (
+                <div
+                  ref={listTopRef}
+                  className="scroll-mt-24 flex flex-col gap-2.5"
+                >
+                  {pagedBounties.map((bounty) => (
                     <RevisedBountyCard
                       key={bounty.id}
                       bounty={bounty}
@@ -925,6 +945,41 @@ function HomeContent() {
                     />
                   ))}
                 </div>
+              )}
+
+              {viewMode === "list" && shownBounties.length > PAGE_SIZE && (
+                <nav
+                  aria-label="Pagination"
+                  className="flex items-center justify-between gap-3 pt-2"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage === 1}
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    Previous
+                  </Button>
+
+                  <span
+                    className="text-sm text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    Page {currentPage} of {totalPages}
+                    {canLoadMore && "+"}
+                  </span>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage === totalPages}
+                  >
+                    Next
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </nav>
               )}
 
               {canLoadMore && <div ref={sentinelRef} className="h-4" />}
