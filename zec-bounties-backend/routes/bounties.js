@@ -150,6 +150,20 @@ const invalidateSubmissions = async (bountyId, submittedBy) => {
 
 const HUNTER_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
+// The bounty's latest broadcast payout, exposed as a flat paymentTxId for the
+// explorer link on the bounty page's "Paid" badge.
+const LATEST_PAYMENT_TX = {
+  where: { status: "BROADCAST" },
+  orderBy: { settledAt: "desc" },
+  take: 1,
+  select: { txid: true },
+};
+
+const withPaymentTxId = ({ transactions, ...bounty }) => ({
+  ...bounty,
+  paymentTxId: transactions?.[0]?.txid ?? null,
+});
+
 async function canManageBounty(bounty, user) {
   if (user.role === "ADMIN") return true;
   if (bounty.createdBy === user.id) return true;
@@ -3656,17 +3670,19 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
       profileVisibility: true,
     };
 
-    const bounty = await prisma.bounty.findUnique({
+    const found = await prisma.bounty.findUnique({
       where: { id: bountyId },
       include: {
         assigneeUser: { select: publicUserSelect },
         assignees: { include: { user: { select: publicUserSelect } } },
         createdByUser: { select: publicCreatedBySelect },
         team: { select: { id: true, name: true, logo: true } },
+        transactions: LATEST_PAYMENT_TX,
       },
     });
 
-    if (!bounty) return res.status(404).json({ error: "Bounty not found" });
+    if (!found) return res.status(404).json({ error: "Bounty not found" });
+    const bounty = withPaymentTxId(found);
     // Same rule as OPEN_SUGGESTION_WHERE; a private row with a team belongs to
     // a private team, so only teamless suggestions qualify here.
     const isOpenSuggestion =
