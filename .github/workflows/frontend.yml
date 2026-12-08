@@ -87,9 +87,9 @@ jobs:
         if: steps.changes.outputs.skip != 'true'
         run: node --test tests/payout-panel-team-scope.test.cjs
 
-      - name: Run external-link policy property test
+      - name: Run external-link policy and guard tests
         if: steps.changes.outputs.skip != 'true'
-        run: node --test tests/external-link-policy.test.cjs
+        run: node --test tests/external-link-policy.test.cjs tests/external-link-guard.test.cjs
 
       - name: Type check
         if: steps.changes.outputs.skip != 'true'

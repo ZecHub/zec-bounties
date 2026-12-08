@@ -59,8 +59,10 @@ export function ExternalLinkGuard() {
 
       if (!decision.intercept) return;
 
+      // Hold the navigation only. Stopping propagation here (capture phase,
+      // on the document) would also stop the link's own React onClick, e.g.
+      // the admin team-verification dialog counting reviewed links.
       event.preventDefault();
-      event.stopPropagation();
 
       setPending({
         url: decision.url,
