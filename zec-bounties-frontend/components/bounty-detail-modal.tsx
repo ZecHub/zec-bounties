@@ -54,6 +54,7 @@ import {
 import { ProfileLink } from "@/components/profile-link";
 import { ZecToUsd } from "./ZecToUsd";
 import { ZecIcon } from "@/components/zec-icon";
+import { categoryEmoji } from "@/lib/categoryEmoji";
 import { BountyChat } from "@/components/bounty-chat";
 import { LinkListInput } from "@/components/link-list-input";
 import { MarkdownContent, MarkdownEditor } from "@/components/ui/markdown";
@@ -87,21 +88,6 @@ const STATUS_BADGE: Record<string, string> = {
   pending:
     "text-yellow-700 dark:text-yellow-400 border-yellow-300 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-900/20",
 };
-
-// Keys match both "Design and Videos" and slugs like "design-and-videos"
-const CATEGORY_EMOJI: Record<string, string> = {
-  writing: "✍️",
-  "design-and-videos": "🎨",
-  "web-development": "💻",
-};
-
-function categoryEmoji(categoryId?: string) {
-  const key = categoryId
-    ?.toLowerCase()
-    .replace(/[^a-z]+/g, "-")
-    .replace(/^-|-$/g, "");
-  return key ? CATEGORY_EMOJI[key] : undefined;
-}
 
 // ~4 lines of text-sm / leading-relaxed
 const DESC_COLLAPSED_PX = 92;
@@ -875,7 +861,7 @@ export function BountyDetailModal({
               ) : (
                 <>
                   <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" />
-                  <span>{bounty.bountyAmount}</span>
+                  <span>{Number(bounty.bountyAmount).toFixed(4)}</span>
                 </>
               )}
             </div>

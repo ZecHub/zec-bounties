@@ -11,6 +11,7 @@ import {
 } from "@/lib/displayName";
 import { BountyRepoMark } from "@/components/repo-filter";
 import { ZecIcon, ZCASH_YELLOW } from "@/components/zec-icon";
+import { categoryEmoji } from "@/lib/categoryEmoji";
 import { formatDistanceToNowStrict, isPast } from "date-fns";
 
 const difficultyColors: Record<string, string> = {
@@ -43,7 +44,7 @@ export function RevisedBountyCard({
       : `Due in ${formatDistanceToNowStrict(dueDate!)}`
     : null;
 
-  const amount = bounty.bountyAmount;
+  const amount = Number(bounty.bountyAmount).toFixed(4);
   const creator = bountyCreatorName(bounty);
 
   return (
@@ -90,9 +91,14 @@ export function RevisedBountyCard({
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
           <Badge
             variant="secondary"
-            className="h-5 text-[10px] uppercase tracking-wide"
+            className="h-5 max-w-full text-[10px] uppercase tracking-wide"
           >
-            {bounty.categoryId}
+            {categoryEmoji(bounty.categoryId) && (
+              <span aria-hidden="true" className="mr-1 shrink-0">
+                {categoryEmoji(bounty.categoryId)}
+              </span>
+            )}
+            <span className="truncate">{bounty.categoryId}</span>
           </Badge>
           <BountyRepoMark bounty={bounty} />
           {bounty.difficulty && (

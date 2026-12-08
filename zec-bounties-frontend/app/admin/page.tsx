@@ -100,6 +100,7 @@ import {
   FilterSelect,
   FilterSwitch,
 } from "@/components/filter-panel";
+import { ZecAmount } from "@/components/zec-amount";
 
 /* ------------------------------------------------------------------ */
 /* Status metadata — single source of truth (kills the repeated ternaries) */
@@ -1256,7 +1257,9 @@ export default function AdminDashboard() {
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                   label="Total Rewards"
-                  value={`${totalRewards.toLocaleString()} ZEC`}
+                  value={
+                    <ZecAmount amount={totalRewards} className="h-5 w-5" />
+                  }
                   icon={BarChart3}
                   hintTone="positive"
                   hint={
@@ -1393,7 +1396,7 @@ export default function AdminDashboard() {
                   {/* ============================================== */}
                   {/* Mobile: stacked cards (below sm)                */}
                   {/* ============================================== */}
-                  <div className="sm:hidden divide-y divide-border">
+                  <div className="imd:hidden divide-y divide-border">
                     {bountyRows.length === 0 ? (
                       <div className="flex flex-col items-center px-4 py-16 text-center">
                         <FileText className="mb-3 h-9 w-9 text-muted-foreground/40" />
@@ -1467,7 +1470,10 @@ export default function AdminDashboard() {
                                       {bounty.categoryId}
                                     </Badge>
                                     <span className="font-mono text-[11px] text-muted-foreground">
-                                      {bounty.bountyAmount} ZEC
+                                      <ZecAmount
+                                        amount={bounty.bountyAmount}
+                                        className="h-3 w-3"
+                                      />
                                     </span>
                                   </div>
                                   {(pendingApps > 0 || pendingSubs > 0) && (
@@ -1594,7 +1600,7 @@ export default function AdminDashboard() {
                   {/* ============================================== */}
                   {/* Desktop: table (sm and up)                      */}
                   {/* ============================================== */}
-                  <div className="hidden sm:block">
+                  <div className="hidden imd:block">
                     <Table>
                       <TableHeader className="sticky top-[0px] z-10 bg-muted/50 backdrop-blur">
                         <TableRow>
@@ -1927,7 +1933,10 @@ export default function AdminDashboard() {
                                 </TableCell>
 
                                 <TableCell className="hidden text-right font-mono text-sm tabular-nums sm:table-cell">
-                                  {bounty.bountyAmount} ZEC
+                                  <ZecAmount
+                                    amount={bounty.bountyAmount}
+                                    className="h-4 w-4"
+                                  />
                                 </TableCell>
 
                                 <TableCell className="pr-4 text-right sm:pr-6">
@@ -1989,11 +1998,13 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "payments" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-5">
+              <div className="flex flex-col gap-3 imd:flex-row imd:items-end imd:justify-between">
                 <div>
-                  <h2 className="text-base font-semibold">Payments Due</h2>
-                  <p className="text-xs text-muted-foreground">
+                  <h2 className="text-lg font-semibold tracking-tight">
+                    Payments due
+                  </h2>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
                     {unpaidDoneCount} completed{" "}
                     {unpaidDoneCount === 1 ? "bounty" : "bounties"} awaiting
                     payout
@@ -2002,7 +2013,7 @@ export default function AdminDashboard() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="gap-2"
+                  className="w-fit gap-2"
                   onClick={() => setShowExportModal(true)}
                 >
                   <Download className="h-3.5 w-3.5" />

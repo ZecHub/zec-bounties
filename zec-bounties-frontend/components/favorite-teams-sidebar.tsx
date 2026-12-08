@@ -2,9 +2,10 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { Star, Users, Compass } from "lucide-react";
+import { Star, Compass, Plus } from "lucide-react";
 import { useBounty } from "@/lib/bounty-context";
-import { backendUrl } from "@/lib/configENV";
+
+const COLS = 4;
 
 function initials(name: string) {
   return name
@@ -13,6 +14,43 @@ function initials(name: string) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+}
+
+type Align = "start" | "center" | "end";
+
+// Tooltip sits below the circle. Edge columns anchor to their own edge so the
+// label doesn't spill outside the sidebar.
+function Tooltip({ label, align }: { label: string; align: Align }) {
+  const alignClass =
+    align === "start"
+      ? "left-0"
+      : align === "end"
+        ? "right-0"
+        : "left-1/2 -translate-x-1/2";
+
+  return (
+    <span
+      role="tooltip"
+      className={`pointer-events-none absolute top-full z-50 mt-2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground opacity-0 shadow-md transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${alignClass}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+function alignFor(index: number): Align {
+  const col = index % COLS;
+  if (col === 0) return "start";
+  if (col === COLS - 1) return "end";
+  return "center";
+}
+
+function circleClasses(active: boolean) {
+  return `flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border text-sm font-semibold transition ${
+    active
+      ? "bg-secondary text-primary ring-2 ring-primary"
+      : "bg-muted text-muted-foreground hover:text-primary hover:bg-muted/70"
+  }`;
 }
 
 interface FavoriteTeamsSidebarProps {
@@ -49,9 +87,12 @@ export function FavoriteTeamsSidebar({
       </div>
 
       {loading ? (
-        <div className="space-y-1.5">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-9 animate-pulse rounded-md bg-muted/50" />
+        <div className="grid grid-cols-4 justify-items-center gap-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-10 w-10 animate-pulse rounded-full bg-muted/50"
+            />
           ))}
         </div>
       ) : favoritedTeams.length === 0 ? (
@@ -67,33 +108,30 @@ export function FavoriteTeamsSidebar({
           </Link>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={() => onSelectTeam(null)}
-            className={`flex items-center justify-start gap-2 rounded-md px-3 h-9 text-sm transition ${
-              activeTeamId === null
-                ? "bg-secondary font-bold text-primary"
-                : "text-muted-foreground hover:text-primary hover:bg-muted/50"
-            }`}
-          >
-            All bounties
-          </button>
-
-          {favoritedTeams.map((team) => (
+        <div className="grid grid-cols-4 justify-items-center gap-2 w-50">
+          {/* "All" is index 0, teams start at index 1 */}
+          <div className="group relative">
             <button
-              key={team.id}
               type="button"
-              onClick={() =>
-                onSelectTeam(activeTeamId === team.id ? null : team.id)
-              }
-              className={`flex items-center gap-2 rounded-md px-3 py-6 h-9 text-sm transition ${
-                activeTeamId === team.id
-                  ? "bg-secondary font-bold text-primary"
-                  : "text-muted-foreground hover:text-primary hover:bg-muted/50"
-              }`}
+              aria-label="All bounties"
+              onClick={() => onSelectTeam(null)}
+              className={circleClasses(activeTeamId === null)}
             >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-muted text-xs font-semibold text-muted-foreground">
+              A
+            </button>
+            <Tooltip label="All" align={alignFor(0)} />
+          </div>
+
+          {favoritedTeams.map((team, i) => (
+            <div key={team.id} className="group relative">
+              <button
+                type="button"
+                aria-label={team.name}
+                onClick={() =>
+                  onSelectTeam(activeTeamId === team.id ? null : team.id)
+                }
+                className={circleClasses(activeTeamId === team.id)}
+              >
                 {team.logo ? (
                   <img
                     src={team.logo}
@@ -103,10 +141,25 @@ export function FavoriteTeamsSidebar({
                 ) : (
                   initials(team.name)
                 )}
-              </div>
-              <span className="truncate">{team.name}</span>
-            </button>
+              </button>
+              <Tooltip label={team.name} align={alignFor(i + 1)} />
+            </div>
           ))}
+
+          {/* Add team: last cell in the grid */}
+          <div className="group relative">
+            <Link
+              href="/explore"
+              aria-label="Add team"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dashed text-muted-foreground transition hover:border-primary hover:bg-muted/50 hover:text-primary"
+            >
+              <Plus className="h-4 w-4" />
+            </Link>
+            <Tooltip
+              label="Add team"
+              align={alignFor(favoritedTeams.length + 1)}
+            />
+          </div>
         </div>
       )}
     </div>
