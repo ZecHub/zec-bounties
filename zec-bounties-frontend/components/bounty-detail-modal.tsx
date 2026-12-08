@@ -847,7 +847,7 @@ export function BountyDetailModal({
             <div className="flex items-center gap-2 text-xl sam:text-2xl font-bold tabular-nums">
               {isEditingBounty ? (
                 <>
-                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" />
+                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" size={24} />
                   <input
                     type="number"
                     min="0"
@@ -860,7 +860,7 @@ export function BountyDetailModal({
                 </>
               ) : (
                 <>
-                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" />
+                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" size={24} />
                   <span>{Number(bounty.bountyAmount).toFixed(4)}</span>
                 </>
               )}

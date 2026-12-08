@@ -9,7 +9,7 @@ export function ZecAmount({
 }) {
   return (
     <span className="inline-flex items-center gap-1 tabular-nums">
-      <ZecIcon className={className} />
+      <ZecIcon className={className} size={16} />
       {Number(amount).toFixed(4)}
     </span>
   );
