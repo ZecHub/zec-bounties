@@ -37,3 +37,7 @@ alpha
 uploads
 zecbounties_backup.dump
 .vscode
+
+eslint.config.mjs
+
+yarn.lock
