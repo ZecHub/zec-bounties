@@ -94,6 +94,9 @@ function loadRoutes(prisma) {
     "crypto": require("node:crypto"),
     "../zcash/init": { initZcashOnce: noOp, initZcashOnceForTeams: noOp },
     "../utils/zingo/getZingo": { invalidateZingo: noOp },
+    "../helpers/recoveryOtp": require("../../helpers/recoveryOtp"),
+    "../utils/recoveryApprovals": {},
+    "../utils/payoutAudit": { appendAudit: noOp },
     "../helpers/zcash/zcashHelper.js": { getWalletDataDir: noOp },
     "../utils/ipfs/pinata": { uploadToPinata: noOp, pinataUrl: noOp },
     // Team recovery + payout-audit deps required by routes/teams.js. Only loaded
