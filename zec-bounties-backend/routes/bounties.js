@@ -588,6 +588,32 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   }
 });
 
+function buildBountyListInclude({ isAuthed, isAdmin }) {
+  const { user: assigneeSelect, createdByUser: createdBySelect } =
+    bountyUserSelects({ isAuthed, isAdmin });
+  const publicUserSelect = { ...assigneeSelect, profileVisibility: true };
+  const publicCreatedBySelect = { ...createdBySelect, profileVisibility: true };
+
+  return {
+    assignees: { include: { user: { select: publicUserSelect } } },
+    assigneeUser: { select: publicUserSelect },
+    createdByUser: { select: publicCreatedBySelect },
+    team: { select: { id: true, name: true, logo: true } },
+  };
+}
+
+function redactBountyListRows(bounties, { isAdmin }) {
+  const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
+  return bounties.map((b) => ({
+    ...b,
+    assigneeUser: redactUser(b.assigneeUser),
+    createdByUser: redactUser(b.createdByUser),
+    assignees: Array.isArray(b.assignees)
+      ? b.assignees.map((a) => ({ ...a, user: redactUser(a.user) }))
+      : b.assignees,
+  }));
+}
+
 // Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
 // through the same chain, visibility and audience filters.
 const listBounties =
@@ -858,7 +884,7 @@ router.get("/applicable", authenticate, async (req, res) => {
         select: { teamId: true },
       }),
       user.role === "HUNTER"
-        ? prisma.favoriteTeam.findMany({
+        ? prisma.teamFavorite.findMany({
             where: { userId: user.id },
             select: { teamId: true },
           })
@@ -879,6 +905,8 @@ router.get("/applicable", authenticate, async (req, res) => {
     }
     // TODO: AND in whatever GET / does for ?user= so the search box behaves the same
 
+    const isAdmin = user.role === "ADMIN";
+
     const where = {
       ...(chain !== "ALL" && { chain }),
       status: { notIn: ["DONE", "CANCELLED"] },
@@ -886,18 +914,23 @@ router.get("/applicable", authenticate, async (req, res) => {
       AND: and,
     };
 
-    const [data, total] = await Promise.all([
+    const [bounties, total] = await Promise.all([
       prisma.bounty.findMany({
         where,
         orderBy: { dateCreated: "desc" },
         skip: (page - 1) * limit,
         take: limit,
-        include: bountyListInclude, // reuse GET /'s include/select so the payload shape matches
+        include: buildBountyListInclude({ isAuthed: true, isAdmin }),
       }),
       prisma.bounty.count({ where }),
     ]);
 
-    res.json({ data, total });
+    res.json({
+      data: redactBountyListRows(bounties, { isAdmin }),
+      total,
+      page,
+      limit,
+    });
   } catch (err) {
     console.error("GET /bounties/applicable failed:", err);
     res.status(500).json({ error: "Failed to fetch bounties" });
@@ -1020,13 +1053,6 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
       return res.status(403).json({
         error: "You do not have permission to manage this bounty's assignees",
       });
-    }
-
-    if (submission.submittedBy === userId && req.user.role !== "ADMIN") {
-      return {
-        statusCode: 403,
-        error: "You can't review your own submission",
-      };
     }
 
     // Check only the people being added. Someone already on the roster (an
@@ -2003,6 +2029,16 @@ router.patch(
                 return {
                   statusCode: 403,
                   error: "You do not have permission to review this submission",
+                };
+              }
+
+              if (
+                submission.submittedBy === userId &&
+                req.user.role !== "ADMIN"
+              ) {
+                return {
+                  statusCode: 403,
+                  error: "You can't review your own submission",
                 };
               }
 
