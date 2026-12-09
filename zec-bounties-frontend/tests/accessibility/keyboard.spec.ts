@@ -106,7 +106,7 @@ const applicationBountyFixture = {
   isPaid: false,
   isPrivate: false,
   paymentAuthorized: false,
-  difficulty: "Easy",
+  difficulty: "EASY",
   chain: "TEST",
   categoryId: "Development",
   createdByUser: {
@@ -204,7 +204,7 @@ const reviewerBountyFixture = {
   isPaid: false,
   isPrivate: false,
   paymentAuthorized: false,
-  difficulty: "Easy",
+  difficulty: "EASY",
   chain: "MAIN",
   categoryId: "Development",
   createdByUser: adminFixtureUser,

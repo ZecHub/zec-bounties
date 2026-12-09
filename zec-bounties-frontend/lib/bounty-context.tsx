@@ -204,6 +204,7 @@ interface BountyContextType {
       description?: string;
       bountyAmount?: number;
       timeToComplete?: Date;
+      difficulty?: Bounty["difficulty"];
     },
   ) => Promise<Bounty>;
   bountyQuota: {
@@ -3710,6 +3711,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
                 : currentUser.id
               : data.assignee,
           categoryId: data.category,
+          difficulty: data.difficulty,
           chain: data.chain,
           targetRepo: data.targetRepo || null,
           ...(!useTeamRoute && { teamId: data.teamId ?? null }),
@@ -3754,6 +3756,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       description?: string;
       bountyAmount?: number;
       timeToComplete?: Date;
+      difficulty?: Bounty["difficulty"];
     },
   ): Promise<Bounty> => {
     const res = await fetch(
@@ -3792,6 +3795,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           ...(data.description && { description: data.description }),
           ...(data.bountyAmount && { bountyAmount: data.bountyAmount }),
           ...(data.timeToComplete && { timeToComplete: data.timeToComplete }),
+          ...(data.difficulty !== undefined && {
+            difficulty: data.difficulty,
+          }),
           ...(data.chain && { chain: data.chain }),
           ...(data.targetRepo !== undefined && {
             targetRepo: data.targetRepo || null,

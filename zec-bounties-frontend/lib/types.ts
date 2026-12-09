@@ -172,7 +172,7 @@ export interface Bounty {
   applications?: BountyApplication[];
   categoryId?: string;
   category?: BountyCategory;
-  difficulty: "Easy" | "Medium" | "Hard";
+  difficulty: "EASY" | "MEDIUM" | "HARD";
   chain: "MAIN" | "TEST";
   assignees?: BountyAssignee[];
   teamId?: string | null;
@@ -212,6 +212,7 @@ export interface BountyFormData {
   bountyAmount: number;
   timeToComplete: Date;
   category: string;
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
   chain?: "MAIN" | "TEST";
   teamId?: string;
   targetRepo?: string | null;

@@ -1157,6 +1157,7 @@ router.post(
         timeToComplete,
         assignee,
         categoryId,
+        difficulty,
         chain,
         targetRepo,
       } = req.body;
@@ -1210,6 +1211,7 @@ router.post(
           createdBy: req.user.id,
           assignee: resolvedAssignee,
           isApproved: true,
+          difficulty: difficulty || "EASY",
           categoryId: categoryId || null,
           ...(chain && { chain }),
           ...(targetRepo && { targetRepo }),

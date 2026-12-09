@@ -447,6 +447,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
       timeToComplete,
       assignee,
       categoryId,
+      difficulty,
       chain,
       teamId,
       targetRepo,
@@ -527,6 +528,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
         createdBy: req.user.id,
         assignee: resolvedAssignee,
         isApproved: resolvedIsApproved,
+        difficulty: difficulty || "EASY",
         ...(isHunter &&
           teamId && {
             suggestionReviewStatus: "PENDING",
@@ -1493,6 +1495,7 @@ router.patch("/:id/suggestion-review", authenticate, async (req, res) => {
         "description",
         "bountyAmount",
         "timeToComplete",
+        "difficulty",
       ]) {
         if (req.body[field] !== undefined) changes[field] = req.body[field];
       }
@@ -3774,6 +3777,9 @@ router.put("/:id", authenticate, async (req, res) => {
         ...(req.body.timeToComplete && {
           timeToComplete: new Date(req.body.timeToComplete),
         }),
+        ...(req.body.difficulty !== undefined && {
+          difficulty: req.body.difficulty,
+        }),
         ...(req.body.assignee !== undefined && { assignee: req.body.assignee }),
         ...(chainChanged && { chain: req.body.chain }),
         ...(req.body.isApproved !== undefined && {
@@ -3814,6 +3820,7 @@ router.put("/:id", authenticate, async (req, res) => {
         "description",
         "bountyAmount",
         "timeToComplete",
+        "difficulty",
         "chain",
         "teamId",
       ].filter((k) =>

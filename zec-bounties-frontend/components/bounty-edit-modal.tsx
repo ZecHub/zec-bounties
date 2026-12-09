@@ -25,6 +25,7 @@ import {
   UserPlus,
   MessageSquare,
   History,
+  Gauge,
 } from "lucide-react";
 import {
   Select,
@@ -138,6 +139,8 @@ export function BountyEditModal({
   const [description, setDescription] = useState("");
   const [bountyAmount, setBountyAmount] = useState("");
   const [timeToComplete, setTimeToComplete] = useState("");
+  const [difficulty, setDifficulty] =
+    useState<Bounty["difficulty"]>("EASY");
   const [chain, setChain] = useState<"MAIN" | "TEST">("MAIN");
   const [targetRepo, setTargetRepo] = useState("");
 
@@ -162,6 +165,7 @@ export function BountyEditModal({
         ? toDateInputValue(new Date(bounty.timeToComplete))
         : "",
     );
+    setDifficulty(bounty.difficulty ?? "EASY");
     setChain(bounty.chain ?? "MAIN");
     setTargetRepo(bounty.targetRepo ?? "");
     setSelectedUserIds(bounty.assignees?.map((a) => a.userId) ?? []);
@@ -299,10 +303,11 @@ export function BountyEditModal({
             ? parseDateInputValue(timeToComplete)
             : undefined,
         ...(canEditChain && chain !== (bounty.chain ?? "MAIN") && { chain }),
+        ...(difficulty !== (bounty.difficulty ?? "EASY") && { difficulty }),
         ...(showRepo && { targetRepo: targetRepo || null }),
         notifyUsers,
         ...(assigneesChanged && { userIds: selectedUserIds }),
-      } as any);
+      });
       onOpenChange(false);
     } catch (err) {
       console.error("Failed to save bounty:", err);
@@ -407,7 +412,7 @@ export function BountyEditModal({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label
                     htmlFor="edit-amount"
@@ -433,6 +438,31 @@ export function BountyEditModal({
                         showZec={false}
                       />
                     )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="edit-difficulty"
+                    className="flex items-center gap-1.5"
+                  >
+                    <Gauge className="h-3.5 w-3.5 text-muted-foreground" />
+                    Difficulty
+                  </Label>
+                  <Select
+                    value={difficulty}
+                    onValueChange={(v) =>
+                      setDifficulty(v as Bounty["difficulty"])
+                    }
+                  >
+                    <SelectTrigger id="edit-difficulty" className="w-full">
+                      <SelectValue placeholder="Select difficulty" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="EASY">Easy</SelectItem>
+                      <SelectItem value="MEDIUM">Medium</SelectItem>
+                      <SelectItem value="HARD">Hard</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1.5">
