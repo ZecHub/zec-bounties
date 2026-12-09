@@ -44,6 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { monthlyEarningsSeries } from "@/lib/monthly-earnings";
 import { getAddressReceivers, initAddressDecoder } from "@/lib/decodeAddress";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import {
@@ -485,14 +486,10 @@ export default function KpisDashboard() {
       return earners.length > 0 ? totalZecPaid / earners.length : 0;
     })();
 
-  const earnedOverTime = useMemo(() => {
-    if (!topContributors.length) return [];
-    let cumulative = 0;
-    return topContributors.slice(0, 12).map((user) => {
-      cumulative += user.totalEarned || 0;
-      return { month: user.name, total: cumulative };
-    });
-  }, [topContributors]);
+  const earnedOverTime = useMemo(
+    () => monthlyEarningsSeries(averageEarningsOverTime),
+    [averageEarningsOverTime],
+  );
 
   const addressTypeDistribution = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -984,9 +981,16 @@ export default function KpisDashboard() {
                       />
                       <Legend />
                       <Bar
-                        dataKey="total"
-                        name="Total ZEC Earned"
+                        dataKey="totalPaid"
+                        name="ZEC paid this month"
                         fill="var(--chart-2)"
+                        radius={[4, 4, 0, 0]}
+                        activeBar={false}
+                      />
+                      <Bar
+                        dataKey="cumulative"
+                        name="Cumulative ZEC paid"
+                        fill="var(--chart-1)"
                         radius={[4, 4, 0, 0]}
                         activeBar={false}
                       />
