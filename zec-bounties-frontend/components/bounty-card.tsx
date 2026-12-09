@@ -547,8 +547,8 @@ export function BountyCard({
             {/* Price — always visible */}
             <div className="text-right pl-2 imd:pl-4 shrink-0">
               <p className="flex items-center justify-end gap-1 font-bold text-sm">
-                {bounty.bountyAmount}
                 <ZecIcon className="h-3.5 w-3.5" />
+                {bounty.bountyAmount}
               </p>
               <p className="hidden imd:block text-[10px] text-muted-foreground">
                 {bounty.difficulty}

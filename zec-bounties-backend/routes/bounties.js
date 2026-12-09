@@ -589,55 +589,27 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
 });
 
 function buildBountyListInclude({ isAuthed, isAdmin }) {
-  const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
+  const { user: assigneeSelect, createdByUser: createdBySelect } =
     bountyUserSelects({ isAuthed, isAdmin });
-
-  // Include profileVisibility so private profile fields can be
-  // redacted before returning or caching the response.
-  const publicUserSelect = {
-    ...assigneeUserSelect,
-    profileVisibility: true,
-  };
-
-  const publicCreatedBySelect = {
-    ...createdByUserSelect,
-    profileVisibility: true,
-  };
+  const publicUserSelect = { ...assigneeSelect, profileVisibility: true };
+  const publicCreatedBySelect = { ...createdBySelect, profileVisibility: true };
 
   return {
-    assignees: {
-      include: {
-        user: { select: publicUserSelect },
-      },
-    },
-    assigneeUser: {
-      select: publicUserSelect,
-    },
-    createdByUser: {
-      select: publicCreatedBySelect,
-    },
-    team: {
-      select: {
-        id: true,
-        name: true,
-        logo: true,
-      },
-    },
+    assignees: { include: { user: { select: publicUserSelect } } },
+    assigneeUser: { select: publicUserSelect },
+    createdByUser: { select: publicCreatedBySelect },
+    team: { select: { id: true, name: true, logo: true } },
   };
 }
 
 function redactBountyListRows(bounties, { isAdmin }) {
   const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
-
   return bounties.map((b) => ({
     ...b,
     assigneeUser: redactUser(b.assigneeUser),
     createdByUser: redactUser(b.createdByUser),
     assignees: Array.isArray(b.assignees)
-      ? b.assignees.map((a) => ({
-          ...a,
-          user: redactUser(a.user),
-        }))
+      ? b.assignees.map((a) => ({ ...a, user: redactUser(a.user) }))
       : b.assignees,
   }));
 }
@@ -855,10 +827,10 @@ router.get("/open", optionalAuthenticate, listBounties("TO_DO"));
 router.get("/applicable", authenticate, async (req, res) => {
   try {
     const user = req.user;
-    const isAdminUser = user.role === "ADMIN";
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    const chain = isAdminUser ? String(req.query.chain ?? "ALL") : "MAIN";
+    const chain =
+      user.role === "ADMIN" ? String(req.query.chain ?? "ALL") : "MAIN";
 
     const [memberships, favorites] = await Promise.all([
       prisma.teamMember.findMany({
@@ -879,13 +851,15 @@ router.get("/applicable", authenticate, async (req, res) => {
       // can't apply to your own team's bounties
       { OR: [{ teamId: null }, { teamId: { notIn: myTeamIds } }] },
     ];
-    if (!isAdminUser) {
+    if (user.role !== "ADMIN") {
       // private bounties only for communities the user has joined
       and.push({
         OR: [{ isPrivate: false }, { teamId: { in: favoriteIds } }],
       });
     }
     // TODO: AND in whatever GET / does for ?user= so the search box behaves the same
+
+    const isAdmin = user.role === "ADMIN";
 
     const where = {
       ...(chain !== "ALL" && { chain }),
@@ -900,16 +874,17 @@ router.get("/applicable", authenticate, async (req, res) => {
         orderBy: { dateCreated: "desc" },
         skip: (page - 1) * limit,
         take: limit,
-        include: buildBountyListInclude({
-          isAuthed: true,
-          isAdmin: isAdminUser,
-        }),
+        include: buildBountyListInclude({ isAuthed: true, isAdmin }),
       }),
       prisma.bounty.count({ where }),
     ]);
 
-    const data = redactBountyListRows(bounties, { isAdmin: isAdminUser });
-    res.json({ data, total, page, limit });
+    res.json({
+      data: redactBountyListRows(bounties, { isAdmin }),
+      total,
+      page,
+      limit,
+    });
   } catch (err) {
     console.error("GET /bounties/applicable failed:", err);
     res.status(500).json({ error: "Failed to fetch bounties" });
