@@ -31,9 +31,16 @@ export function RevisedBountyCard({
   bounty: Bounty;
   onClick?: () => void;
 }) {
-  const dueDate = bounty.timeToComplete
-    ? new Date(bounty.timeToComplete)
-    : null;
+  const closedLabel =
+    bounty.status === "DONE"
+      ? "✅"
+      : bounty.status === "CANCELLED"
+        ? "Cancelled"
+        : null;
+  const dueDate =
+    !closedLabel && bounty.timeToComplete
+      ? new Date(bounty.timeToComplete)
+      : null;
   const hasDue = !!dueDate && !isNaN(dueDate.getTime());
   const overdue = hasDue && isPast(dueDate!);
   const dueSoon =
@@ -46,6 +53,11 @@ export function RevisedBountyCard({
 
   const amount = Number(bounty.bountyAmount).toFixed(4);
   const creator = bountyCreatorName(bounty);
+  const dueColor = overdue
+    ? "text-red-500"
+    : dueSoon
+      ? "text-yellow-500"
+      : "text-muted-foreground";
 
   return (
     <div
@@ -66,7 +78,7 @@ export function RevisedBountyCard({
         </span>
       )}
 
-      {/* Creator / team logo */}
+      {/* Image */}
       <Avatar className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-lg border">
         <AvatarImage
           src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
@@ -80,58 +92,89 @@ export function RevisedBountyCard({
         </AvatarFallback>
       </Avatar>
 
-      {/* Title + meta */}
-      <div className="min-w-0 flex-1">
-        <h3 className="truncate text-sm sm:text-base font-semibold leading-tight">
-          {bounty.title}
-        </h3>
-        <p className="mt-0.5 truncate text-xs sm:text-sm text-muted-foreground">
-          {creator}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge
-            variant="secondary"
-            className="h-5 max-w-full text-[10px] uppercase tracking-wide"
-          >
-            {categoryEmoji(bounty.categoryId) && (
-              <span aria-hidden="true" className="mr-1 shrink-0">
-                {categoryEmoji(bounty.categoryId)}
+      {/* Mobile: 2 rows. Desktop (md+): info left, reward right */}
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 md:flex-row md:items-center md:gap-4">
+        {/* Row 1 (mobile) / info (desktop) */}
+        <div className="flex min-w-0 flex-col md:flex-1">
+          <h3 className="truncate text-sm sm:text-base font-semibold leading-tight">
+            {bounty.title}
+          </h3>
+          <p className="mt-0.5 truncate text-xs sm:text-sm text-muted-foreground">
+            {creator}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge
+              variant="secondary"
+              className="h-5 max-w-full text-[10px] uppercase tracking-wide"
+            >
+              {categoryEmoji(bounty.categoryId) && (
+                <span aria-hidden="true" className="mr-1 shrink-0">
+                  {categoryEmoji(bounty.categoryId)}
+                </span>
+              )}
+              <span className="truncate">{bounty.categoryId}</span>
+            </Badge>
+            <BountyRepoMark bounty={bounty} />
+            {bounty.difficulty && (
+              <Badge
+                variant="outline"
+                className={`h-5 text-[10px] uppercase tracking-wide ${
+                  difficultyColors[bounty.difficulty] ?? ""
+                }`}
+              >
+                {bounty.difficulty}
+              </Badge>
+            )}
+            {/* Date: desktop only, in the badge row */}
+            {closedLabel && (
+              <span
+                className={`hidden md:inline-flex ${
+                  bounty.status === "DONE"
+                    ? "text-xs text-green-600 dark:text-green-400"
+                    : "text-xs text-muted-foreground"
+                }`}
+              >
+                {closedLabel}
               </span>
             )}
-            <span className="truncate">{bounty.categoryId}</span>
-          </Badge>
-          <BountyRepoMark bounty={bounty} />
-          {bounty.difficulty && (
-            <Badge
-              variant="outline"
-              className={`h-5 text-[10px] uppercase tracking-wide ${
-                difficultyColors[bounty.difficulty] ?? ""
+            {dueText && (
+              <span
+                className={`hidden md:inline-flex items-center gap-1 text-xs ${dueColor}`}
+              >
+                <Clock className="h-3 w-3" />
+                {dueText}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2 (mobile) / reward on the right (desktop) */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 md:shrink-0">
+          <div className="flex items-center gap-1.5 text-xs imd:text-lg font-bold">
+            <ZecIcon className="h-5 w-5 sm:h-6 sm:w-6" size={12} />
+            {amount}
+          </div>
+          {/* Date: mobile only, next to the reward */}
+          {closedLabel && (
+            <span
+              className={`inline-flex md:hidden ${
+                bounty.status === "DONE"
+                  ? "text-xs text-green-600 dark:text-green-400"
+                  : "text-xs text-muted-foreground"
               }`}
             >
-              {bounty.difficulty}
-            </Badge>
+              {closedLabel}
+            </span>
           )}
           {dueText && (
             <span
-              className={`inline-flex items-center gap-1 text-xs ${
-                overdue
-                  ? "text-red-500"
-                  : dueSoon
-                    ? "text-yellow-500"
-                    : "text-muted-foreground"
-              }`}
+              className={`inline-flex md:hidden items-center gap-1 text-xs ${dueColor}`}
             >
               <Clock className="h-3 w-3" />
               {dueText}
             </span>
           )}
         </div>
-      </div>
-
-      {/* Reward */}
-      <div className="flex shrink-0 items-center gap-1.5 text-sm sm:text-lg font-bold">
-        <ZecIcon className="h-5 w-5 sm:h-6 sm:w-6" />
-        {amount}
       </div>
     </div>
   );

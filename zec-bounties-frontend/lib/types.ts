@@ -476,12 +476,12 @@ export interface LeaderboardEntry {
   name: string;
   nickname: string | null;
   avatar: string | null;
-  earned: number | null;
-  completed: number | null;
-  points: number | null;
-  rank: number;
-  badges?: string[];
-  role?: UserRole;
+  badges: string[];
+  completed: number;
+  submitted: number;
+  cancelled: number;
+  totalEarned: number | null;
+  showEarnings: boolean;
 }
 
 export interface BountyActivity {

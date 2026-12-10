@@ -48,6 +48,7 @@ import { MobileNavShell } from "@/components/layout/mobile-nav-shell";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 import { RevisedBountyCard } from "@/components/revised-bounty-card";
 import { ZecIcon } from "@/components/zec-icon";
+import { LeaderboardSection } from "@/components/leaderboard-section";
 // import { useRoleGuard } from "@/hooks/use-role-guard";
 
 const PAGE_SIZE = 10;
@@ -985,6 +986,10 @@ function HomeContent() {
               {canLoadMore && <div ref={sentinelRef} className="h-4" />}
             </div>
           </div>
+
+          <aside className="hidden xl:block xl:w-80 shrink-0">
+            <LeaderboardSection />
+          </aside>
         </div>
       </div>
     </main>
