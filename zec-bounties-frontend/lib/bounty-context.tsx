@@ -883,27 +883,27 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     chain?: "MAIN" | "TEST" | "ALL";
     limit?: number;
   }) => {
+    const requestId = ++leaderboardReqId.current;
     setLeaderboardLoading(true);
     try {
       const query = new URLSearchParams();
       if (params?.timeRange) query.set("timeRange", params.timeRange);
       if (params?.chain) query.set("chain", params.chain);
-      if (params?.limit) query.set("limit", String(params.limit));
 
       const res = await fetch(
-        `${backendUrl}/api/leaderboard?${query.toString()}`,
-        { headers: getPublicHeaders() }, // public route, no auth required
+        `${backendUrl}/api/kpis/top-contributors?${query.toString()}`,
+        { headers: getAuthHeaders() },
       );
-
       if (!res.ok) throw new Error("Failed to fetch leaderboard");
 
-      const data = await res.json();
-      setLeaderboard(data);
+      const data: LeaderboardEntry[] = await res.json();
+      if (requestId !== leaderboardReqId.current) return; // stale response
+      setLeaderboard(params?.limit ? data.slice(0, params.limit) : data);
     } catch (error) {
       console.error("Failed to fetch leaderboard:", error);
-      setLeaderboard([]);
+      if (requestId === leaderboardReqId.current) setLeaderboard([]);
     } finally {
-      setLeaderboardLoading(false);
+      if (requestId === leaderboardReqId.current) setLeaderboardLoading(false);
     }
   };
 
@@ -3310,6 +3310,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   // private bounties back via the visibility filter. Never use
   // getPublicHeaders() here.
   const listUserRef = useRef("");
+
+  const leaderboardReqId = useRef(0);
+
   // Sticky like listUserRef: loadMore/loadAll and background refetches must
   // stay on the same list, or later pages come from the unfiltered endpoint.
   const listApplicableRef = useRef(false);
