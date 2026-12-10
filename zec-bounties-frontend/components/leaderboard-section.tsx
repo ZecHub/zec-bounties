@@ -152,8 +152,8 @@ function LeaderboardRow({
         </p>
         {row.totalEarned != null && (
           <p className="flex items-center justify-end gap-1 text-[11px] tabular-nums text-muted-foreground">
-            {row.totalEarned.toFixed(2)}
             <ZecIcon className="h-3 w-3" />
+            {row.totalEarned.toFixed(2)}
           </p>
         )}
       </div>
