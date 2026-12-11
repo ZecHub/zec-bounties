@@ -792,21 +792,6 @@ const listBounties =
       const cached = await getCache(cacheKey);
       if (cached) return res.json(cached);
 
-      const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
-        bountyUserSelects({ isAuthed, isAdmin });
-
-      // Include profileVisibility so private profile fields can be
-      // redacted before returning or caching the response.
-      const publicUserSelect = {
-        ...assigneeUserSelect,
-        profileVisibility: true,
-      };
-
-      const publicCreatedBySelect = {
-        ...createdByUserSelect,
-        profileVisibility: true,
-      };
-
       // ------------------------------------------------------------
       // Fetch the requested page and matching total in parallel
       // ------------------------------------------------------------
@@ -816,26 +801,7 @@ const listBounties =
           skip: (page - 1) * limit,
           take: limit,
           orderBy: { dateCreated: "desc" },
-          include: {
-            assignees: {
-              include: {
-                user: { select: publicUserSelect },
-              },
-            },
-            assigneeUser: {
-              select: publicUserSelect,
-            },
-            createdByUser: {
-              select: publicCreatedBySelect,
-            },
-            team: {
-              select: {
-                id: true,
-                name: true,
-                logo: true,
-              },
-            },
-          },
+          include: buildBountyListInclude({ isAuthed, isAdmin }),
         }),
 
         prisma.bounty.count({ where }),
@@ -844,19 +810,7 @@ const listBounties =
       // ------------------------------------------------------------
       // Redact user profiles
       // ------------------------------------------------------------
-      const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
-
-      const data = bounties.map((b) => ({
-        ...b,
-        assigneeUser: redactUser(b.assigneeUser),
-        createdByUser: redactUser(b.createdByUser),
-        assignees: Array.isArray(b.assignees)
-          ? b.assignees.map((a) => ({
-              ...a,
-              user: redactUser(a.user),
-            }))
-          : b.assignees,
-      }));
+      const data = redactBountyListRows(bounties, { isAdmin });
 
       const result = { data, total, page, limit };
 
@@ -1590,16 +1544,6 @@ router.patch("/:id/status", authenticate, async (req, res) => {
     const isApproved = !["CANCELLED", "TO_DO"].includes(status);
     let paymentAssigneeId = bounty.assignee;
 
-    if (
-      status === "DONE" &&
-      paymentAssigneeId === req.user.id &&
-      req.user.role !== "ADMIN"
-    ) {
-      return res
-        .status(403)
-        .json({ error: "You can't mark your own work as done" });
-    }
-
     if (status === "DONE") {
       const count = bounty.assignees.length;
       if (count === 1) {
@@ -1618,6 +1562,12 @@ router.patch("/:id/status", authenticate, async (req, res) => {
             .json({ error: "Selected winner is not an assignee" });
         }
         paymentAssigneeId = winnerId;
+      }
+
+      if (paymentAssigneeId === req.user.id && req.user.role !== "ADMIN") {
+        return res
+          .status(403)
+          .json({ error: "You can't mark your own work as done" });
       }
     }
 
