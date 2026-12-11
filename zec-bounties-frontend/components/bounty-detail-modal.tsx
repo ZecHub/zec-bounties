@@ -89,8 +89,9 @@ const STATUS_BADGE: Record<string, string> = {
     "text-yellow-700 dark:text-yellow-400 border-yellow-300 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-900/20",
 };
 
-// ~4 lines of text-sm / leading-relaxed
-const DESC_COLLAPSED_PX = 92;
+// ~16 lines of text-sm / leading-relaxed, so most task briefs are readable
+// without expanding.
+const DESC_COLLAPSED_PX = 360;
 
 function Status({ status = "pending" }: { status?: string }) {
   return (
