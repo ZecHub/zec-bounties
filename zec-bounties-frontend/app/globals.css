@@ -209,6 +209,25 @@
   }
 }
 
+@keyframes app-preloader-progress {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+
+.app-preloader-progress {
+  width: 38%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-preloader-progress {
+    animation: app-preloader-progress 1.8s ease-in-out infinite;
+  }
+}
+
 /* One consistent dark/card surface model across section panels and cards. */
 [data-slot="card"],
 section.rounded-xl.border,

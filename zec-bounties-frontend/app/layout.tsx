@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { BountyProvider } from "@/lib/bounty-context";
+import { AppPreloader } from "@/components/app-preloader";
 import { ZAddressProvider } from "@/components/address/zaddress-integration-hook";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Suspense } from "react";
@@ -101,7 +102,7 @@ export default function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
-            <Suspense fallback={<div>Loading...</div>}>
+            <Suspense fallback={<AppPreloader />}>
               <BountyProvider>
                 {/* <ZAddressProvider> */}
                 <PushNotificationInit />
