@@ -39,6 +39,12 @@ const ZEC_GLYPH_COLOR = "#000000";
 const ZEC_GLYPH_PATH =
   "M636.3,455.9v-41.1h-73.7v-45.3h-45.3v45.3h-73.7v54.5h114.2l-114.2,155v41.1h73.7v45.2h45.3v-45.2h73.7v-54.5H522L636.3,455.9L636.3,455.9z";
 
+/**
+ * false = the footer keeps a constant, flat layer of snow (no build-up / melt cycle).
+ * Flip to true to bring the animated accumulation back.
+ */
+const ENABLE_FOOTER_BUILDUP = false;
+
 /* ---- footer snow pile tuning ---- */
 const BUCKET = 6; // px per pile column
 const BASE_PILE = 3; // px of snow that always sits on the footer while it's in view
@@ -202,7 +208,7 @@ export function ChristmasBackground({
         if (pile.some((v) => v > 0)) pile.fill(0); // restart clean next time
       }
 
-      if (active && !reduceMotion) {
+      if (active && !reduceMotion && ENABLE_FOOTER_BUILDUP) {
         if (phase === "build") {
           // gentle ambient build-up on top of the real landings below
           for (let k = 0; k < 2; k++) {
@@ -252,7 +258,7 @@ export function ChristmasBackground({
 
         if (active && f.y + f.r >= surfaceAt(x)) {
           // landed on the footer: add to the pile and respawn up top
-          if (!reduceMotion && phase !== "melt") {
+          if (ENABLE_FOOTER_BUILDUP && !reduceMotion && phase !== "melt") {
             bump(Math.floor(x / BUCKET), 1.0);
           }
           Object.assign(f, newFlake(false));
