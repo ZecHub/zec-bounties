@@ -33,12 +33,18 @@ import {
   Users,
   Ban,
   Gauge,
+  Gift,
 } from "lucide-react";
 import { SiZcash } from "react-icons/si";
 import { toast } from "sonner";
 import { toDateInputValue, parseDateInputValue } from "@/lib/utils";
 import { REPOS } from "@/lib/repos";
 import { RepoMenuLabel } from "@/components/repo-filter";
+import { ModalChristmasDecor } from "@/components/modal-christmas";
+import {
+  SantaHat,
+  useChristmasSeason,
+} from "@/components/layout/navbar-christmas";
 
 interface CreateBountyFormProps {
   onSuccess?: () => void;
@@ -70,6 +76,7 @@ export function NewBountyModal({
     fetchCommunities,
     favoriteTeamIds,
   } = useBounty();
+  const christmas = useChristmasSeason();
 
   const [formData, setFormData] = useState<BountyFormData>({
     title: "",
@@ -131,7 +138,9 @@ export function NewBountyModal({
           ? "Bounty suggestions are currently closed."
           : `Complete ${eligibility.required} bounties first (${eligibility.completed}/${eligibility.required} done).`;
       toast.error(
-        eligibility.mode === "closed" ? "Suggestions closed" : "Not eligible to post yet",
+        eligibility.mode === "closed"
+          ? "Suggestions closed"
+          : "Not eligible to post yet",
         { description: desc },
       );
       return false;
@@ -249,6 +258,7 @@ export function NewBountyModal({
           openerRef.current = null;
         }}
       >
+        {christmas && <ModalChristmasDecor spacer={false} />}
         <form
           onSubmit={handleSubmit}
           noValidate
@@ -257,8 +267,21 @@ export function NewBountyModal({
           <DialogHeader className="space-y-3 border-b border-border px-5 py-5 text-left sam:px-6 sam:py-6">
             <div className="space-y-1">
               <DialogTitle className="flex items-center gap-2.5 text-lg font-semibold tracking-tight sam:text-xl">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Plus className="h-4 w-4" />
+                <span
+                  className={`relative flex h-8 w-8 items-center justify-center rounded-xl ${
+                    christmas
+                      ? "bg-red-500/10 text-red-500"
+                      : "bg-primary/10 text-primary"
+                  }`}
+                >
+                  {christmas && (
+                    <SantaHat className="!h-4 !w-5 !-left-1.5 !-top-2.5" />
+                  )}
+                  {christmas ? (
+                    <Gift className="h-4 w-4" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
                 </span>
                 Create New Bounty
               </DialogTitle>
@@ -541,10 +564,7 @@ export function NewBountyModal({
                   }
                   required
                 >
-                  <SelectTrigger
-                    id="difficulty"
-                    className="h-11 rounded-xl"
-                  >
+                  <SelectTrigger id="difficulty" className="h-11 rounded-xl">
                     <SelectValue placeholder="Select difficulty" />
                   </SelectTrigger>
                   <SelectContent>
@@ -622,7 +642,11 @@ export function NewBountyModal({
             <Button
               type="submit"
               disabled={isSubmitting || atLimit || blocked || notEligible}
-              className="h-11 w-full rounded-xl px-6 w-auto"
+              className={`h-11 w-full rounded-xl px-6 w-auto ${
+                christmas
+                  ? "bg-gradient-to-r from-red-600 to-green-700 text-white hover:from-red-700 hover:to-green-800"
+                  : ""
+              }`}
             >
               {isSubmitting ? (
                 <>

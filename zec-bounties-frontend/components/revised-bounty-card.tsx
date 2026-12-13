@@ -13,6 +13,10 @@ import { BountyRepoMark } from "@/components/repo-filter";
 import { ZecIcon, ZCASH_YELLOW } from "@/components/zec-icon";
 import { categoryEmoji } from "@/lib/categoryEmoji";
 import { formatDistanceToNowStrict, isPast } from "date-fns";
+import {
+  SantaHat,
+  useChristmasSeason,
+} from "@/components/layout/navbar-christmas";
 
 const difficultyColors: Record<string, string> = {
   EASY: "text-green-500 border-green-500/30 bg-green-500/10",
@@ -24,6 +28,23 @@ function isNewBounty(dateCreated: Date | string) {
   return (Date.now() - new Date(dateCreated).getTime()) / 3_600_000 <= 24;
 }
 
+/** Snow resting on the top edge of the card. */
+function SnowCap() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 300 12"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-x-4 -top-[6px] z-10 h-2.5 w-[calc(100%-2rem)] text-sky-200 drop-shadow-sm dark:text-slate-100"
+    >
+      <path
+        fill="currentColor"
+        d="M0 12 Q4 4 14 6 Q22 0 34 5 Q46 1 58 6 Q70 0 84 5 Q96 2 110 6 Q124 0 138 5 Q150 1 164 6 Q178 0 192 5 Q204 2 218 6 Q232 0 246 5 Q260 2 272 6 Q286 2 296 6 Q300 8 300 12 Z"
+      />
+    </svg>
+  );
+}
+
 export function RevisedBountyCard({
   bounty,
   onClick,
@@ -31,6 +52,8 @@ export function RevisedBountyCard({
   bounty: Bounty;
   onClick?: () => void;
 }) {
+  const christmas = useChristmasSeason();
+
   const closedLabel =
     bounty.status === "DONE"
       ? "✅"
@@ -72,25 +95,43 @@ export function RevisedBountyCard({
       }}
       className="group relative flex w-full cursor-pointer items-center gap-3 sm:gap-4 rounded-xl border bg-card px-3 py-3 sm:px-4 sm:py-4 text-left transition hover:border-[#F4B728]/60 hover:bg-muted/40 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F4B728]"
     >
+      {christmas && (
+        <>
+          <SnowCap />
+          {/* candy-cane stripe down the left edge */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-3 left-0 top-3 w-[3px] rounded-r-full"
+            style={{
+              background:
+                "repeating-linear-gradient(45deg, #d7263d 0 5px, #ffffff 5px 10px)",
+            }}
+          />
+        </>
+      )}
+
       {isNewBounty(bounty.dateCreated) && (
         <span className="absolute -top-2 -right-2 z-10 rounded-full border-2 border-background bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm">
           NEW
         </span>
       )}
 
-      {/* Image */}
-      <Avatar className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-lg border">
-        <AvatarImage
-          src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
-          className="object-cover"
-        />
-        <AvatarFallback
-          className="rounded-lg text-lg font-bold text-neutral-900"
-          style={{ backgroundColor: `${ZCASH_YELLOW}40` }}
-        >
-          {bountyCreatorInitial(bounty)}
-        </AvatarFallback>
-      </Avatar>
+      {/* Image (wrapper lets the Santa hat sit outside the avatar's clipping) */}
+      <div className="relative shrink-0">
+        {christmas && <SantaHat className="z-10" />}
+        <Avatar className="h-12 w-12 sm:h-14 sm:w-14 rounded-lg border">
+          <AvatarImage
+            src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
+            className="object-cover"
+          />
+          <AvatarFallback
+            className="rounded-lg text-lg font-bold text-neutral-900"
+            style={{ backgroundColor: `${ZCASH_YELLOW}40` }}
+          >
+            {bountyCreatorInitial(bounty)}
+          </AvatarFallback>
+        </Avatar>
+      </div>
 
       {/* Mobile: 2 rows. Desktop (md+): info left, reward right */}
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 md:flex-row md:items-center md:gap-4">

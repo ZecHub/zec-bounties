@@ -6,10 +6,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useBounty } from "@/lib/bounty-context";
 import { backendUrl } from "@/lib/configENV";
-import {
-  clearGithubLoginState,
-  readGithubLoginState,
-} from "@/lib/githubLogin";
+import { clearGithubLoginState, readGithubLoginState } from "@/lib/githubLogin";
 
 export default function GithubCallback() {
   const { setCurrentUser } = useBounty();
@@ -27,7 +24,9 @@ export default function GithubCallback() {
     // servers or included in the Referer header. Query fallback covers any
     // transitional deploys that still emit ?token=.
     const hash = typeof window !== "undefined" ? window.location.hash : "";
-    const tokenFromHash = new URLSearchParams(hash.replace(/^#/, "")).get("token");
+    const tokenFromHash = new URLSearchParams(hash.replace(/^#/, "")).get(
+      "token",
+    );
     const token = tokenFromHash || searchParams.get("token");
     const expectedState = readGithubLoginState();
 

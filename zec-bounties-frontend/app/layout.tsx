@@ -11,6 +11,7 @@ import "./globals.css";
 import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
 import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
+import { ChristmasBackground } from "@/components/christmas-background";
 import { SiteFooter } from "@/components/layout/site-footer";
 
 const geistSans = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -97,6 +98,7 @@ export default function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
+            <ChristmasBackground />
             <Suspense fallback={<div>Loading...</div>}>
               <BountyProvider>
                 {/* <ZAddressProvider> */}
@@ -104,7 +106,7 @@ export default function RootLayout({
                 <ExternalLinkGuard />
                 <div className="flex min-h-screen flex-col">
                   <div className="flex-1">{children}</div>
-                  {/* <SiteFooter /> */}
+                  <SiteFooter />
                 </div>
                 {/* </ZAddressProvider> */}
                 <Toaster position="top-right" />

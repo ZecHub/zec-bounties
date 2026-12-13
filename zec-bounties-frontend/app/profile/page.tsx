@@ -724,13 +724,18 @@ export default function ProfilePage() {
                           <Info className="h-3.5 w-3.5" />
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent side="top" className="max-w-xs space-y-1.5 p-3">
+                      <TooltipContent
+                        side="top"
+                        className="max-w-xs space-y-1.5 p-3"
+                      >
                         <p className="font-medium text-xs">
                           Copy a Unified Address (UA)
                         </p>
                         <p className="text-xs opacity-90">
-                          To receive shielded bounty rewards, copy a Unified Address (starting with{" "}
-                          <code className="font-mono">u1</code>) from a supported wallet like Zashi, YWallet, or Zingo.
+                          To receive shielded bounty rewards, copy a Unified
+                          Address (starting with{" "}
+                          <code className="font-mono">u1</code>) from a
+                          supported wallet like Zashi, YWallet, or Zingo.
                         </p>
                         <a
                           href={WALLET_GUIDE_URL}
@@ -807,12 +812,14 @@ export default function ProfilePage() {
                   </p>
                 )}
 
-                {uaVerified === true && !isTransparent && uaSaveState === "idle" && (
-                  <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Address is valid
-                  </p>
-                )}
+                {uaVerified === true &&
+                  !isTransparent &&
+                  uaSaveState === "idle" && (
+                    <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Address is valid
+                    </p>
+                  )}
 
                 {uaVerified === false && !isTransparent && !uaError && (
                   <p className="text-xs text-destructive flex items-center gap-1">
