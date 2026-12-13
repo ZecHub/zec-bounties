@@ -260,17 +260,19 @@ export default function RootPage() {
     }
   };
 
+  const fullScreenSpinner = (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background">
+      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    </div>
+  );
+
   // While auth or bounties are loading, show spinner (but not during load-more)
   if (isLoading || (bountiesLoading && bounties.length === 0)) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return fullScreenSpinner;
   }
 
-  // Logged-in users are being redirected, render nothing
-  if (currentUser) return null;
+  // Logged-in users are being redirected: keep the spinner up instead of a blank page
+  if (currentUser) return fullScreenSpinner;
 
   return (
     <main className="min-h-screen bg-background text-foreground">
