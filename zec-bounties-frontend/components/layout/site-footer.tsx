@@ -51,7 +51,10 @@ const iconClass =
 
 export function SiteFooter() {
   return (
-    <footer className="relative mt-auto border-t border-border bg-background">
+    <footer
+      data-site-footer
+      className="relative mt-auto border-t border-border bg-background"
+    >
       <FooterChristmasTop />
       <div className="mx-auto max-w-7xl px-4 py-8">
         <div className="flex flex-col items-start justify-between md:flex-row">
