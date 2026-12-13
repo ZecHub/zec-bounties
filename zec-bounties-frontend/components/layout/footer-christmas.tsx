@@ -38,19 +38,6 @@ export function FooterChristmasTop() {
     <>
       <Styles />
 
-      {/* snow drift resting on the border */}
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 1200 28"
-        preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-x-0 bottom-full h-3.5 w-full text-sky-200 dark:text-slate-100"
-      >
-        <path
-          fill="currentColor"
-          d="M0 28 V16 Q40 2 90 14 T200 12 T310 16 T420 8 T530 15 T640 7 T750 15 T860 9 T970 15 T1080 8 T1200 14 V28 Z"
-        />
-      </svg>
-
       {/* lights hanging from the top edge */}
       <div
         aria-hidden="true"
