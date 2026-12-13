@@ -50,6 +50,11 @@ import {
   confirmedTotal,
   fmt,
 } from "@/components/layout/nav-parts";
+import {
+  NavbarChristmasDecor,
+  SantaHat,
+  useChristmasSeason,
+} from "@/components/layout/navbar-christmas";
 
 export function TeamNavbar({
   isTeam = false,
@@ -83,6 +88,7 @@ export function TeamNavbar({
     rescanTeamWallet,
     teamRescanLoading,
   } = useBounty();
+  const christmas = useChristmasSeason();
 
   // Resolve the team whose wallet to show: route team first, then the
   // context's current team, then the default/any team wallet param.
@@ -155,14 +161,16 @@ export function TeamNavbar({
   return (
     <>
       <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        {christmas && <NavbarChristmasDecor />}
         <div className="flex h-14 items-center px-4 md:px-6">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
             <Link
               href="https://zechub.wiki"
               target="_blank"
-              className="transition-colors hover:text-primary"
+              className="transition-colors hover:text-primary relative"
             >
+              {christmas && <SantaHat className="-top-2.5 left-3 rotate-18" />}
               <img
                 src="/ZecHubBlue.png"
                 alt="ZecHubBlue.png"

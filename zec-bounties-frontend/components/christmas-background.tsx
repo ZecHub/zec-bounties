@@ -1,0 +1,326 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+/**
+ * Christmas background: falling snowflakes + drifting Zcash coins.
+ * - Fixed over the page, never intercepts clicks.
+ * - Snow lands on top of the site footer and builds up for a few seconds,
+ *   then melts back to a thin base layer, and repeats while the footer is visible.
+ * - Respects prefers-reduced-motion and pauses when the tab is hidden.
+ */
+
+type Flake = {
+  x: number;
+  y: number;
+  r: number;
+  speed: number;
+  drift: number;
+  phase: number;
+  opacity: number;
+};
+
+type Coin = {
+  x: number;
+  y: number;
+  size: number;
+  speed: number;
+  drift: number;
+  phase: number;
+  rot: number;
+  rotSpeed: number;
+  opacity: number;
+};
+
+const ZEC_GOLD = "#f4b728";
+// Glyph colour on the gold coin. Use "#ffffff" to match the white SVG exactly.
+const ZEC_GLYPH_COLOR = "#000000";
+// Path from the Zcash SVG (viewBox 0 0 1080 1080)
+const ZEC_GLYPH_PATH =
+  "M636.3,455.9v-41.1h-73.7v-45.3h-45.3v45.3h-73.7v54.5h114.2l-114.2,155v41.1h73.7v45.2h45.3v-45.2h73.7v-54.5H522L636.3,455.9L636.3,455.9z";
+
+/* ---- footer snow pile tuning ---- */
+const BUCKET = 6; // px per pile column
+const BASE_PILE = 3; // px of snow that always sits on the footer while it's in view
+const MAX_PILE = 9; // extra px at peak build-up (keep this subtle)
+const BUILD_MS = 9000; // snow accumulates
+const MELT_MS = 4500; // ...then settles back to the base layer
+const REST_MS = 2000; // pause at base before building again
+const LAND_INSET = 9; // px above the footer's top edge where snow lands
+
+function makeCoinSprite(px: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = c.height = px;
+  const g = c.getContext("2d")!;
+  const m = px / 2;
+
+  g.fillStyle = ZEC_GOLD;
+  g.beginPath();
+  g.arc(m, m, m - 1, 0, Math.PI * 2);
+  g.fill();
+
+  const glyph = new Path2D(ZEC_GLYPH_PATH);
+  const scale = (px * 0.56) / 341;
+  g.save();
+  g.translate(m, m);
+  g.scale(scale, scale);
+  g.translate(-540, -540);
+  g.fillStyle = ZEC_GLYPH_COLOR;
+  g.fill(glyph);
+  g.restore();
+
+  return c;
+}
+
+export function ChristmasBackground({
+  snowCount = 110,
+  coinCount = 14,
+}: {
+  snowCount?: number;
+  coinCount?: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    let w = 0;
+    let h = 0;
+    let raf = 0;
+    let last = performance.now();
+    let running = true;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const sprite = makeCoinSprite(96);
+
+    const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+    const newFlake = (initial: boolean): Flake => ({
+      x: rand(0, w),
+      y: initial ? rand(0, h) : rand(-40, -4),
+      r: rand(1, 3.4),
+      speed: rand(0.5, 1.6),
+      drift: rand(8, 28),
+      phase: rand(0, Math.PI * 2),
+      opacity: rand(0.45, 0.95),
+    });
+
+    const newCoin = (initial: boolean): Coin => ({
+      x: rand(0, w),
+      y: initial ? rand(0, h) : rand(-80, -30),
+      size: rand(18, 34),
+      speed: rand(0.35, 0.9),
+      drift: rand(14, 40),
+      phase: rand(0, Math.PI * 2),
+      rot: rand(0, Math.PI * 2),
+      rotSpeed: rand(-0.012, 0.012),
+      opacity: rand(0.15, 0.3),
+    });
+
+    let flakes: Flake[] = [];
+    let coins: Coin[] = [];
+
+    /* ---- footer pile state ---- */
+    let pile = new Float32Array(0); // extra height per column (px above base)
+    let footer: Element | null = null;
+    let cycleStart: number | null = null;
+
+    const getFooter = () => {
+      if (!footer || !footer.isConnected) {
+        footer =
+          document.querySelector("footer[data-snow-footer]") ??
+          document.querySelector("footer");
+      }
+      return footer;
+    };
+
+    /** Add a soft bump of snow around column i. */
+    const bump = (i: number, amount: number) => {
+      for (let d = -3; d <= 3; d++) {
+        const idx = i + d;
+        if (idx < 0 || idx >= pile.length) continue;
+        const wgt = Math.exp(-(d * d) / 3);
+        // soft cap so the pile never gets tall
+        pile[idx] += amount * wgt * Math.max(0, 1 - pile[idx] / MAX_PILE);
+      }
+    };
+
+    const resize = () => {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const scale = w < 640 ? 0.5 : 1;
+      flakes = Array.from({ length: Math.round(snowCount * scale) }, () =>
+        newFlake(true),
+      );
+      coins = Array.from({ length: Math.round(coinCount * scale) }, () =>
+        newCoin(true),
+      );
+      pile = new Float32Array(Math.ceil(w / BUCKET) + 2);
+    };
+
+    const draw = (t: number) => {
+      const dt = Math.min((t - last) / 16.667, 3);
+      last = t;
+      const isDark = document.documentElement.classList.contains("dark");
+      const snowColor = isDark ? "255,255,255" : "120,150,190";
+
+      ctx.clearRect(0, 0, w, h);
+
+      /* ---- is the footer in view? where does snow land? ---- */
+      let active = false;
+      let landingY = Infinity;
+      const el = getFooter();
+      if (el) {
+        const top = el.getBoundingClientRect().top;
+        if (top < h && top > 24) {
+          active = true;
+          landingY = top - LAND_INSET;
+        }
+      }
+
+      let phase: "build" | "melt" | "rest" = "rest";
+      if (active) {
+        if (cycleStart === null) cycleStart = t;
+        const e = (t - cycleStart) % (BUILD_MS + MELT_MS + REST_MS);
+        phase =
+          e < BUILD_MS ? "build" : e < BUILD_MS + MELT_MS ? "melt" : "rest";
+      } else {
+        cycleStart = null;
+        if (pile.some((v) => v > 0)) pile.fill(0); // restart clean next time
+      }
+
+      if (active && !reduceMotion) {
+        if (phase === "build") {
+          // gentle ambient build-up on top of the real landings below
+          for (let k = 0; k < 2; k++) {
+            bump(Math.floor(Math.random() * pile.length), 0.35 * dt);
+          }
+        } else {
+          // melt / rest: settle back toward the base layer
+          const decay = Math.pow(phase === "melt" ? 0.985 : 0.9, dt);
+          for (let i = 0; i < pile.length; i++) pile[i] *= decay;
+        }
+        // smooth neighbours so the surface stays soft
+        for (let i = 1; i < pile.length - 1; i++) {
+          pile[i] += 0.15 * (pile[i - 1] + pile[i + 1] - 2 * pile[i]);
+        }
+      }
+
+      const surfaceAt = (x: number) => {
+        const i = Math.min(
+          pile.length - 1,
+          Math.max(0, Math.floor(x / BUCKET)),
+        );
+        return landingY - BASE_PILE - pile[i];
+      };
+
+      /* ---- coins (behind snow) ---- */
+      for (const c of coins) {
+        if (!reduceMotion) {
+          c.y += c.speed * dt;
+          c.rot += c.rotSpeed * dt;
+        }
+        const x = c.x + Math.sin(t / 1800 + c.phase) * c.drift;
+        const hitFooter = active && c.y + c.size / 2 >= landingY - BASE_PILE;
+        if (c.y - c.size > h || hitFooter) Object.assign(c, newCoin(false));
+
+        ctx.save();
+        ctx.globalAlpha = c.opacity;
+        ctx.translate(x, c.y);
+        ctx.rotate(Math.sin(c.rot) * 0.5);
+        ctx.drawImage(sprite, -c.size / 2, -c.size / 2, c.size, c.size);
+        ctx.restore();
+      }
+
+      /* ---- snow ---- */
+      for (const f of flakes) {
+        if (!reduceMotion) f.y += f.speed * dt;
+        const x = f.x + Math.sin(t / 1500 + f.phase) * f.drift;
+
+        if (active && f.y + f.r >= surfaceAt(x)) {
+          // landed on the footer: add to the pile and respawn up top
+          if (!reduceMotion && phase !== "melt") {
+            bump(Math.floor(x / BUCKET), 1.0);
+          }
+          Object.assign(f, newFlake(false));
+          continue;
+        }
+        if (f.y - f.r > h) {
+          Object.assign(f, newFlake(false));
+          continue;
+        }
+
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(${snowColor},${f.opacity})`;
+        ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      /* ---- the pile on the footer ---- */
+      if (active) {
+        ctx.fillStyle = isDark
+          ? "rgba(241,245,249,0.96)"
+          : "rgba(186,230,253,0.96)";
+        ctx.beginPath();
+        ctx.moveTo(0, landingY + LAND_INSET);
+        for (let i = 0; i < pile.length; i++) {
+          ctx.lineTo(i * BUCKET, landingY - BASE_PILE - pile[i]);
+        }
+        ctx.lineTo(w, landingY + LAND_INSET);
+        ctx.closePath();
+        ctx.fill();
+      }
+    };
+
+    const loop = (t: number) => {
+      if (!running) return;
+      draw(t);
+      // Reduced motion: render one static frame, no animation loop.
+      if (!reduceMotion) raf = requestAnimationFrame(loop);
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        running = false;
+        cancelAnimationFrame(raf);
+      } else if (!running) {
+        running = true;
+        last = performance.now();
+        raf = requestAnimationFrame(loop);
+      }
+    };
+
+    resize();
+    raf = requestAnimationFrame(loop);
+    window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [snowCount, coinCount]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-40"
+    />
+  );
+}

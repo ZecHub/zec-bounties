@@ -65,6 +65,11 @@ import {
   joinLinks,
   hasInvalidLinks,
 } from "@/lib/links";
+import { ModalChristmasDecor } from "@/components/modal-christmas";
+import {
+  SantaHat,
+  useChristmasSeason,
+} from "@/components/layout/navbar-christmas";
 
 interface BountyDetailModalProps {
   bounty: Bounty | null;
@@ -120,6 +125,7 @@ export function BountyDetailModal({
     teams,
     favoriteTeamIds,
   } = useBounty();
+  const christmas = useChristmasSeason();
 
   const [applicationMessage, setApplicationMessage] = useState("");
   const [applicationError, setApplicationError] = useState("");
@@ -698,6 +704,7 @@ export function BountyDetailModal({
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-xl max-h-[85vh] imd:max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sam:p-5 md:p-6 gap-0 [&>*]:min-w-0">
+        {christmas && <ModalChristmasDecor />}
         {/* ── Header ── */}
         <DialogHeader className="space-y-1.5 text-left">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -842,7 +849,13 @@ export function BountyDetailModal({
         </DialogHeader>
 
         {/* ── Reward + issuer ── */}
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-3">
+        <div
+          className={`mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-3 ${
+            christmas
+              ? "bg-gradient-to-r from-red-500/10 via-transparent to-green-500/10"
+              : ""
+          }`}
+        >
           <div>
             <div className="flex items-center gap-2 text-xl sam:text-2xl font-bold tabular-nums">
               {isEditingBounty ? (
@@ -878,14 +891,21 @@ export function BountyDetailModal({
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
-            <Avatar className="h-6 w-6 border">
-              <AvatarImage
-                src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
-              />
-              <AvatarFallback className="text-[10px]">
-                {bountyCreatorInitial(bounty)}
-              </AvatarFallback>
-            </Avatar>
+            <div className="relative shrink-0">
+              {christmas && (
+                <SantaHat className="h-4! w-5! -left-0.75! -top-1.75! z-50" />
+              )}
+              <Avatar className="h-6 w-6 border">
+                <AvatarImage
+                  src={
+                    bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"
+                  }
+                />
+                <AvatarFallback className="text-[10px]">
+                  {bountyCreatorInitial(bounty)}
+                </AvatarFallback>
+              </Avatar>
+            </div>
             <ProfileLink user={bounty.team ? null : bounty.createdByUser}>
               <p className="truncate text-sm font-medium">
                 {bountyCreatorName(bounty)}

@@ -1,8 +1,24 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Github, Mail } from "lucide-react";
+import {
+  FooterChristmasTop,
+  FooterChristmasBottom,
+  FooterLogoHat,
+} from "@/components/layout/footer-christmas";
 
-const columns = [
+type FooterLink = {
+  label: string;
+  href: string;
+  external?: boolean;
+};
+
+type FooterColumn = {
+  title: string;
+  links: FooterLink[];
+};
+
+const columns: FooterColumn[] = [
   {
     title: "Opportunities",
     links: [
@@ -16,16 +32,16 @@ const columns = [
       { label: "Development", href: "/home/?category=Web+Development" },
       { label: "Design", href: "/home/?category=Design+and+Videos" },
       { label: "Writing", href: "/home/?category=Writing+and+Docs" },
-      { label: "Others", href: "/home/?category=other" },
+      // { label: "Others", href: "/home/?category=other" },
     ],
   },
   {
     title: "About",
     links: [
       { label: "ZecHub", href: "https://zechub.wiki", external: true },
-      { label: "FAQ", href: "/faq" },
-      { label: "Terms", href: "/terms" },
-      { label: "Privacy Policy", href: "/privacy" },
+      // { label: "FAQ", href: "/faq" },
+      // { label: "Terms", href: "/terms" },
+      // { label: "Privacy Policy", href: "/privacy" },
     ],
   },
 ];
@@ -35,18 +51,22 @@ const iconClass =
 
 export function SiteFooter() {
   return (
-    <footer className="mt-auto border-t border-border bg-background">
+    <footer className="relative mt-auto border-t border-border bg-background">
+      <FooterChristmasTop />
       <div className="mx-auto max-w-7xl px-4 py-8">
         <div className="flex flex-col items-start justify-between md:flex-row">
           {/* Brand */}
           <div className="mb-8 flex max-w-[540px] flex-col md:mb-0">
             <div className="mb-4 flex items-center gap-2">
-              <Image
-                src="/ZecHubBlue.png"
-                alt="ZEC Bounties"
-                width={24}
-                height={24}
-              />
+              <span className="relative">
+                <FooterLogoHat />
+                <Image
+                  src="/ZecHubBlue.png"
+                  alt="ZEC Bounties"
+                  width={24}
+                  height={24}
+                />
+              </span>
               <span className="font-semibold">ZEC Bounties</span>
             </div>
             <p className="mb-6 text-sm text-muted-foreground">
@@ -80,17 +100,17 @@ export function SiteFooter() {
                   <path d="M389.2 48h70.6L305.6 224.2 487 464H345L233.7 318.6 106.5 464H35.8L200.7 275.5 26.8 48H172.4L272.9 180.9 389.2 48zM364.4 421.8h39.1L151.1 88h-42L364.4 421.8z" />
                 </svg>
               </a>
-              <a
+              {/* <a
                 href="mailto:hello@zechub.wiki"
                 aria-label="Email"
                 className={iconClass}
               >
                 <Mail className="size-5" />
-              </a>
+              </a> */}
             </div>
-            <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {/* <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Powered by Zcash
-            </p>
+            </p> */}
           </div>
 
           {/* Link columns */}
@@ -123,10 +143,11 @@ export function SiteFooter() {
 
       {/* Bottom bar */}
       <div className="bg-muted py-4">
-        <div className="mx-auto max-w-7xl px-4">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
             © {new Date().getFullYear()} ZecHub. All rights reserved.
           </p>
+          <FooterChristmasBottom />
         </div>
       </div>
     </footer>
