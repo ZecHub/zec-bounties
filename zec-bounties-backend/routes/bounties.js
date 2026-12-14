@@ -1063,6 +1063,17 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
     const currentIds = new Set(bounty.assignees.map((a) => a.userId));
     const addedIds = [...new Set(userIds)].filter((id) => !currentIds.has(id));
     if (addedIds.length > 0) {
+      if (bounty.teamId) {
+        const leaderChecks = await Promise.all(
+          addedIds.map((userId) => isLeaderOfBountyTeam(bounty, userId)),
+        );
+        if (leaderChecks.some(Boolean)) {
+          return res.status(403).json({
+            error:
+              "Team leaders can't be assigned to their own team's bounties",
+          });
+        }
+      }
       const where = {
         id: { in: addedIds },
         role: { not: "ADMIN" },
@@ -2847,6 +2858,15 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
     if (!(await canAdministerBounty(application.bounty, req.user))) {
       return res.status(403).json({
         error: "You do not have permission to manage this application",
+      });
+    }
+
+    if (
+      status === "accepted" &&
+      (await isLeaderOfBountyTeam(application.bounty, application.applicantId))
+    ) {
+      return res.status(403).json({
+        error: "Team leaders can't be assigned to their own team's bounties",
       });
     }
 
