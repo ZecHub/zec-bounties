@@ -3,11 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RxDiscordLogo } from "react-icons/rx";
-import { ArrowLeft, ArrowRight, Ban, Compass, Pause, Play, Plus, Trophy } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Compass,
+  Gift,
+  Pause,
+  Play,
+  Plus,
+  Trophy,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { COLOR_THEMES } from "@/lib/color-themes";
 import { discordInviteUrl } from "@/lib/configENV";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
+import { useReaderChristmasSeason } from "@/components/christmas/reader-christmas";
 
 interface HeroCarouselProps {
   onNewBounty: () => void;
@@ -16,10 +27,23 @@ interface HeroCarouselProps {
 const AUTOPLAY_INTERVAL = 6000;
 const SWIPE_THRESHOLD = 48;
 
+function getChristmasCountdown() {
+  const now = new Date();
+  if (now.getMonth() !== 11) return "Merry Christmas!";
+
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const christmas = new Date(now.getFullYear(), 11, 25);
+  const days = Math.round((christmas.getTime() - today.getTime()) / 86_400_000);
+
+  if (days === 0) return "It's Christmas Day!";
+  return `${days} ${days === 1 ? "day" : "days"} until Christmas`;
+}
+
 export function HeroCarousel({
   onNewBounty,
 }: HeroCarouselProps) {
   const taskCreationBlocked = useTaskCreationBlocked();
+  const christmasActive = useReaderChristmasSeason();
   const [active, setActive] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -28,42 +52,7 @@ export function HeroCarousel({
   const [reducedMotion, setReducedMotion] = useState(false);
   const pointerStart = useRef<number | null>(null);
 
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReducedMotion(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    const update = () => setHidden(document.hidden);
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-
-  const next = useCallback(() => {
-    setActive((current) => (current + 1) % 4);
-  }, []);
-  const previous = useCallback(() => {
-    setActive((current) => (current - 1 + 4) % 4);
-  }, []);
-
-  useEffect(() => {
-    if (
-      reducedMotion ||
-      paused ||
-      hovered ||
-      focused ||
-      hidden
-    )
-      return;
-    const timer = window.setTimeout(next, AUTOPLAY_INTERVAL);
-    return () => window.clearTimeout(timer);
-  }, [active, focused, hidden, hovered, next, paused, reducedMotion]);
-
-  const slides = [
+  const baseSlides = [
     {
       id: "bounties",
       themeId: "ocean",
@@ -101,6 +90,57 @@ export function HeroCarousel({
       cta: { label: "Join Discord", href: discordInviteUrl, external: true, icon: RxDiscordLogo },
     },
   ] as const;
+  const christmasSlide = {
+    id: "christmas",
+    themeId: "forest",
+    eyebrow: "Happy Holidays, Zcashers",
+    title: "Unwrap ZEC this Christmas",
+    subtitle:
+      "Pick up a bounty, ship something great, and get paid in shielded ZEC. The best gift is a fuller wallet and a stronger ecosystem.",
+    cta: { label: "Browse bounties", href: "#opportunities", icon: Gift },
+  } as const;
+  const slides = christmasActive
+    ? [christmasSlide, ...baseSlides]
+    : baseSlides;
+
+  useEffect(() => {
+    setActive((current) => (current < slides.length ? current : 0));
+  }, [slides.length]);
+
+  const next = useCallback(() => {
+    setActive((current) => (current + 1) % slides.length);
+  }, [slides.length]);
+  const previous = useCallback(() => {
+    setActive((current) => (current - 1 + slides.length) % slides.length);
+  }, [slides.length]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+
+  useEffect(() => {
+    if (
+      reducedMotion ||
+      paused ||
+      hovered ||
+      focused ||
+      hidden
+    )
+      return;
+    const timer = window.setTimeout(next, AUTOPLAY_INTERVAL);
+    return () => window.clearTimeout(timer);
+  }, [active, focused, hidden, hovered, next, paused, reducedMotion]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowLeft") {
@@ -145,6 +185,22 @@ export function HeroCarousel({
       }}
       className="group relative mb-5 h-[190px] touch-pan-y overflow-hidden rounded-xl border border-ledger-border bg-ledger-bg imd:h-[180px]"
     >
+      {christmasActive && (
+        <style>{`
+          @keyframes reader-christmas-snowfall {
+            to { transform: translate3d(14px, 210px, 0); }
+          }
+          .reader-christmas-snowflake {
+            animation: reader-christmas-snowfall 9s linear infinite;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .reader-christmas-snowflake {
+              display: none !important;
+              animation: none !important;
+            }
+          }
+        `}</style>
+      )}
       {slides.map((slide, index) => {
         const theme = COLOR_THEMES.find((item) => item.id === slide.themeId);
         const accent = theme?.swatch.accentDark ?? theme?.swatch.accent;
@@ -160,15 +216,41 @@ export function HeroCarousel({
             aria-hidden={!activeSlide}
             style={{
               "--slide-accent": accent ?? "var(--ledger-gold)",
-              borderColor: `color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 25%, transparent)`,
-              backgroundImage: `radial-gradient(680px circle at 82% 0%, color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 16%, transparent), transparent 68%)`,
+              borderColor:
+                slide.id === "christmas"
+                  ? "rgba(255,255,255,0.22)"
+                  : `color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 25%, transparent)`,
+              backgroundImage:
+                slide.id === "christmas"
+                  ? "linear-gradient(115deg, rgba(127,29,29,0.96), rgba(74,26,34,0.94) 50%, rgba(20,83,45,0.96))"
+                  : `radial-gradient(680px circle at 82% 0%, color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 16%, transparent), transparent 68%)`,
               opacity: activeSlide ? 1 : 0,
               pointerEvents: activeSlide ? "auto" : "none",
               transition: reducedMotion ? "none" : "opacity 700ms ease",
             } as React.CSSProperties}
             className="absolute inset-0 flex h-full flex-col justify-between border px-4 pt-4 pb-8 imd:flex-row imd:items-center imd:px-7 imd:py-5"
           >
-            <div className="max-w-2xl">
+            {slide.id === "christmas" && activeSlide && !reducedMotion && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+              >
+                {Array.from({ length: 16 }, (_, index) => (
+                  <span
+                    key={index}
+                    className="reader-christmas-snowflake absolute -top-1 rounded-full bg-white/75"
+                    style={{
+                      left: `${(index * 37) % 100}%`,
+                      width: `${2 + (index % 2)}px`,
+                      height: `${2 + (index % 2)}px`,
+                      animationDuration: `${8 + (index % 6)}s`,
+                      animationDelay: `-${index % 9}s`,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+            <div className="relative z-10 max-w-2xl">
               <p
                 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white"
               >
@@ -177,11 +259,17 @@ export function HeroCarousel({
               <h1 className="mt-2 font-mono text-xl font-bold tracking-tight text-white imd:text-2xl">
                 {slide.title}
               </h1>
+              {slide.id === "christmas" && (
+                <p className="mt-2 inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-xs font-medium text-white">
+                  <span aria-hidden="true">🎄</span>
+                  {getChristmasCountdown()}
+                </p>
+              )}
               <p className="mt-2 hidden max-w-xl text-sm leading-6 text-white/75 imd:block">
                 {slide.subtitle}
               </p>
             </div>
-            <div className="flex shrink-0 gap-2 imd:ml-6">
+            <div className="relative z-10 flex shrink-0 gap-2 imd:ml-6">
               {"action" in slide.cta ? (
                 <Button
                   tabIndex={activeSlide ? 0 : -1}

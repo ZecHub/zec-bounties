@@ -57,7 +57,11 @@ import { MobileNavShell } from "@/components/layout/mobile-nav-shell";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 import { HeroCarousel } from "@/components/hero-carousel";
 import { socialLinks } from "@/lib/social-links";
-import { useReaderChristmasSeason } from "@/components/christmas/reader-christmas";
+import {
+  ReaderFooterChristmasLights,
+  ReaderHolidayTrees,
+  useReaderChristmasSeason,
+} from "@/components/christmas/reader-christmas";
 import { RxDiscordLogo } from "react-icons/rx";
 import { FaXTwitter, FaGithub } from "react-icons/fa6";
 import { formatDistanceToNow } from "date-fns";
@@ -1245,7 +1249,8 @@ function HomeContent() {
         </div>
       </div>
 
-      <footer className="mt-10 border-t bg-muted/20">
+      <footer className="relative mt-10 border-t bg-muted/20">
+        <ReaderFooterChristmasLights active={christmasSeason} />
         <div className="mx-auto grid w-full max-w-[1360px] gap-8 px-4 py-8 imd:grid-cols-2 imd:px-6 lg:grid-cols-[minmax(0,1fr)_repeat(3,140px)]">
           <div>
             <Link href="/home" className="font-mono text-lg font-bold tracking-tight">
@@ -1291,12 +1296,15 @@ function HomeContent() {
         </div>
         <div className="border-t">
           <div className="mx-auto flex w-full max-w-[1360px] flex-col items-center justify-between gap-3 px-4 py-3 sm:flex-row sm:px-6">
-            <p className="text-center font-mono text-xs text-muted-foreground sm:text-left">
-              © {new Date().getFullYear()} ZEC Bounties.{" "}
-              {christmasSeason
-                ? "Merry Christmas from the ZecHub family 🎄"
-                : "Built for the Zcash community."}
-            </p>
+            <div className="flex items-center gap-3">
+              <p className="text-center font-mono text-xs text-muted-foreground sm:text-left">
+                © {new Date().getFullYear()} ZEC Bounties.{" "}
+                {christmasSeason
+                  ? "Happy holidays from the ZecHub family"
+                  : "Built for the Zcash community."}
+              </p>
+              {christmasSeason && <ReaderHolidayTrees />}
+            </div>
             <nav aria-label="ZecHub social links" className="flex items-center gap-1">
               {[
                 { key: "discord", href: socialLinks.discord.href, label: socialLinks.discord.label, Icon: RxDiscordLogo },

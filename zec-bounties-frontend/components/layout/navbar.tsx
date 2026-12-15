@@ -52,7 +52,10 @@ import { cn } from "@/lib/utils";
 import { ThemePicker } from "@/components/theme/theme-picker";
 import { NotificationsInbox } from "@/components/notifications-inbox";
 import { AuthDialog } from "@/components/auth/auth-dialog";
-import { ZecHubLogo } from "@/components/christmas/reader-christmas";
+import {
+  ReaderNavbarChristmasDecor,
+  ZecHubLogo,
+} from "@/components/christmas/reader-christmas";
 
 // ── Role toggle button ────────────────────────────────────────────────────────
 const ROLE_OPTIONS = [
@@ -190,6 +193,7 @@ export function Navbar({
   return (
     <>
       <nav className="sticky top-0 z-50 w-full border-b border-white/10 bg-background/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(255,255,255,0.08)] supports-[backdrop-filter]:bg-background/55">
+        <ReaderNavbarChristmasDecor />
         <div className="mx-auto flex h-14 w-full max-w-[1360px] items-center px-3 sm:px-5">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">

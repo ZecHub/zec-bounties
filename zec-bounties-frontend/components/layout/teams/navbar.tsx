@@ -42,7 +42,10 @@ import { AuthDialog } from "@/components/auth/auth-dialog";
 import { useBounty } from "@/lib/bounty-context";
 import { useRouter, useParams } from "next/navigation";
 import { ThemePicker } from "@/components/theme/theme-picker";
-import { ZecHubLogo } from "@/components/christmas/reader-christmas";
+import {
+  ReaderNavbarChristmasDecor,
+  ZecHubLogo,
+} from "@/components/christmas/reader-christmas";
 import {
   NavDivider,
   WalletBalanceGroup,
@@ -160,6 +163,7 @@ export function TeamNavbar({
   return (
     <>
       <nav className="sticky top-0 z-50 w-full border-b border-white/10 bg-background/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(255,255,255,0.08)] supports-[backdrop-filter]:bg-background/55">
+        <ReaderNavbarChristmasDecor />
         <div className="flex h-14 items-center px-4 md:px-6">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
