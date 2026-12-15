@@ -313,6 +313,9 @@ export function TeamAuthorizePaymentPanel({
       const description =
         rest.join(": ") || error.message || "Failed to authorize payment";
       toast.error(title || "Payment failed", { description, duration: 8000 });
+
+      setSelectedRoundIds(new Set());
+      fetchPayoutRounds(ids).catch(() => {});
     } finally {
       setIsProcessing(false);
       setNymSending(false);
