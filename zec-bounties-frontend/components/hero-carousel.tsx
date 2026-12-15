@@ -181,7 +181,9 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
   const taskCreationBlocked = useTaskCreationBlocked();
   const router = useRouter();
   const daysToChristmas = useDaysToChristmas();
-  const [isPaused, setIsPaused] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+  const isPaused = isHovered || hasFocus;
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // pos is the track position: 0..N-1 are real slides, -1 and N are clones
@@ -391,8 +393,15 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
       className={`relative mb-12 overflow-hidden rounded-2xl border touch-pan-y ${
         isDragging ? "cursor-grabbing select-none" : "cursor-grab"
       }`}
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
+      role="region"
+      aria-label="Featured opportunities"
+      aria-roledescription="carousel"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onFocusCapture={() => setHasFocus(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
@@ -424,6 +433,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
           return (
             <div
               key={`${slide.id}-${i}`}
+              inert={onClone || i !== pos + 1}
               className={`relative overflow-hidden bg-gradient-to-br ${slide.gradient}`}
               style={{ width: `${100 / trackCount}%` }}
             >
@@ -486,26 +496,24 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
 
                 <div className="flex shrink-0 items-center gap-3 pb-2 imd:pb-0">
                   {slide.cta.href && !slide.cta.onClick ? (
-                    slide.cta.external ? (
-                      <a
-                        href={slide.cta.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        draggable={false}
-                      >
-                        <Button className={ctaClass}>
+                    <Button asChild className={ctaClass}>
+                      {slide.cta.external ? (
+                        <a
+                          href={slide.cta.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          draggable={false}
+                        >
                           {slide.cta.icon}
                           <span className="ml-2">{slide.cta.label}</span>
-                        </Button>
-                      </a>
-                    ) : (
-                      <Link href={slide.cta.href} draggable={false}>
-                        <Button className={ctaClass}>
+                        </a>
+                      ) : (
+                        <Link href={slide.cta.href} draggable={false}>
                           {slide.cta.icon}
                           <span className="ml-2">{slide.cta.label}</span>
-                        </Button>
-                      </Link>
-                    )
+                        </Link>
+                      )}
+                    </Button>
                   ) : (
                     <Button
                       onClick={() => handleCtaClick(slide)}
