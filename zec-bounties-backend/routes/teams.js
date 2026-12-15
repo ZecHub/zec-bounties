@@ -2897,7 +2897,7 @@ router.post(
             title: bounty.title,
             reason:
               rejected.get(bounty.id) ||
-              "No decided payout round (needs 3 signed votes)",
+              "No usable decided payout round for this bounty",
           });
           continue;
         }
@@ -2912,9 +2912,13 @@ router.post(
       }
 
       if (paymentList.length === 0) {
+        console.warn(
+          `Team payout rejected: team=${teamId} user=${req.user.id} skipped=${JSON.stringify(skipped)}`,
+        );
         return res.status(400).json({
-          error:
-            "No payable bounties — none of the selected bounties has a decided payout round",
+          error: `No payable bounties: ${skipped
+            .map((s) => `${s.title} (${s.reason})`)
+            .join("; ")}`,
           skipped,
         });
       }
