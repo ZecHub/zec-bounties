@@ -1,27 +1,38 @@
 "use client";
 
-import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useRef,
+  useEffect,
+  useCallback,
+  type CSSProperties,
+} from "react";
 import Link from "next/link";
 import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Navbar } from "@/components/layout/navbar";
 import { BountyCard } from "@/components/bounty-card";
+import {
+  BOUNTY_PAGE_SIZE,
+  BountyPagination,
+} from "@/components/bounty-pagination";
 import { Button } from "@/components/ui/button";
 import {
   LayoutGrid,
   List,
-  Grid3X3,
-  Plus,
   ArrowRight,
-  Loader2,
-  ChevronLeft,
-  ChevronRight,
-  Ban,
+  ArrowUpRight,
+  ChevronDown,
+  Coins,
+  ExternalLink,
+  Search,
+  UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { NewBountyModal } from "@/components/new-bounty-modal";
 import { BountyDetailModal } from "@/components/bounty-detail-modal";
-import { RepoFilter } from "@/components/repo-filter";
 import {
   FilterPanel,
   FilterSection,
@@ -29,29 +40,28 @@ import {
   FilterSelect,
   filterFieldClass,
 } from "@/components/filter-panel";
-import { bountyRepo } from "@/lib/repos";
-import { Bounty } from "@/lib/types";
+import { REPOS } from "@/lib/repos";
+import type { Bounty } from "@/lib/types";
 import { useBounty } from "@/lib/bounty-context";
 import type { BountyStatus } from "@/lib/types";
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
   filterAndSortBounties,
+  isPublicTestBounty,
   readBountyBoardFilters,
   writeBountyBoardFilters,
   type BountyBoardFilters,
 } from "@/lib/bounty-filters";
 import { formatStatus } from "@/lib/utils";
-import { ProtectedRoute } from "@/components/auth/protected-route";
-import { FavoriteTeamsSidebar } from "@/components/favorite-teams-sidebar";
-import { HeroCarousel } from "@/components/hero-carousel";
 import { MobileNavShell } from "@/components/layout/mobile-nav-shell";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
-import { RevisedBountyCard } from "@/components/revised-bounty-card";
-import { ZecIcon } from "@/components/zec-icon";
-import { LeaderboardSection } from "@/components/leaderboard-section";
+import { HeroCarousel } from "@/components/hero-carousel";
+import { socialLinks } from "@/lib/social-links";
+import { useReaderChristmasSeason } from "@/components/christmas/reader-christmas";
+import { RxDiscordLogo } from "react-icons/rx";
+import { FaXTwitter, FaGithub } from "react-icons/fa6";
+import { formatDistanceToNow } from "date-fns";
 // import { useRoleGuard } from "@/hooks/use-role-guard";
-
-const PAGE_SIZE = 10;
 
 const KANBAN_COLUMNS: {
   status: BountyStatus;
@@ -85,33 +95,6 @@ const KANBAN_COLUMNS: {
   },
 ];
 
-// Windows 98-style defrag map colors (inspired by classic Disk Defragmenter)
-const DEFRAG_STATUS_COLORS: Record<BountyStatus, string> = {
-  TO_DO: "bg-cyan-400", // free / pending
-  IN_PROGRESS: "bg-blue-800", // allocated / in use
-  IN_REVIEW: "bg-red-500", // fragmented / needs attention
-  DONE: "bg-blue-500", // contiguous / completed
-  CANCELLED: "bg-zinc-700",
-};
-
-const DEFRAG_LEGEND: { status: BountyStatus; label: string; color: string }[] =
-  [
-    { status: "TO_DO", label: "Todo", color: "bg-cyan-400" },
-    { status: "IN_PROGRESS", label: "In Progress", color: "bg-blue-800" },
-    { status: "IN_REVIEW", label: "In Review", color: "bg-red-500" },
-    { status: "DONE", label: "Done", color: "bg-blue-500" },
-    { status: "CANCELLED", label: "Cancelled", color: "bg-zinc-700" },
-  ];
-
-// Order for defrag map so same-status blocks form contiguous runs (classic look)
-const STATUS_ORDER: BountyStatus[] = [
-  "TO_DO",
-  "IN_PROGRESS",
-  "IN_REVIEW",
-  "DONE",
-  "CANCELLED",
-];
-
 // YYYY-MM-DD in the user's local timezone, `days` from today
 const dateInDays = (days: number) => {
   const d = new Date();
@@ -124,28 +107,36 @@ const DEADLINE_PRESETS = [
   { label: "This month", days: 30 },
 ];
 
-type StatusView =
-  | "open"
-  | "assigned"
-  | "in_review"
-  | "done"
-  | "cancelled"
-  | "all";
+const DAO_PROPOSAL_CONTRACT =
+  "juno14futcfehnc8fn4nz6gtm25svn05mzz09ju8rtj0jvven2hpxj85s0q8a55";
+const DAO_DAO_LOGO_URL =
+  "https://pbs.twimg.com/profile_images/1487643355353796610/OAvKjhNZ_400x400.jpg";
+const DAO_PROPOSALS_URL =
+  "https://daodao.zone/dao/juno1nktrulhakwm0n3wlyajpwxyg54n39xx4y8hdaqlty7mymf85vweq7m6t0y/proposals";
+const TOP_EARNERS_VISIBLE_COUNT = 5;
+const TOP_EARNER_ROW_HEIGHT = 44;
 
-const STATUS_VIEWS: {
-  value: StatusView;
-  label: string;
-  status: BountyStatus | null; // null = every status
-}[] = [
-  { value: "open", label: "Open", status: "TO_DO" },
-  { value: "assigned", label: "In progress", status: "IN_PROGRESS" },
-  { value: "in_review", label: "In review", status: "IN_REVIEW" },
-  { value: "done", label: "Done", status: "DONE" },
-  { value: "cancelled", label: "Cancelled", status: "CANCELLED" },
-  { value: "all", label: "All", status: null },
-];
+interface DaoProposal {
+  id: number;
+  proposal: {
+    title: string;
+    status: string;
+  };
+}
+
+interface DaoProposalResponse {
+  data?: {
+    proposals?: DaoProposal[];
+  };
+}
+
+type TopEarnerTrackStyle = CSSProperties & {
+  "--top-earners-scroll-distance": string;
+  "--top-earners-scroll-duration": string;
+};
 
 function HomeContent() {
+  const christmasSeason = useReaderChristmasSeason();
   const taskCreationBlocked = useTaskCreationBlocked();
   const { bountyQuota } = useBounty();
   const {
@@ -154,10 +145,6 @@ function HomeContent() {
     categories,
     communities,
     bountiesLoading,
-    openBounties,
-    openBountiesLoading,
-    hasMoreOpenBounties,
-    loadMoreOpenBounties,
     loadMoreBounties,
     loadAllBounties,
     hasMoreBounties,
@@ -167,8 +154,9 @@ function HomeContent() {
     teamBountiesHasMore,
     fetchTeamBounties,
     loadMoreTeamBounties,
-    activeTeamId: shellTeamId,
-    setActiveTeamId,
+    leaderboard,
+    leaderboardLoading,
+    fetchLeaderboard,
   } = useBounty();
 
   const router = useRouter();
@@ -181,34 +169,25 @@ function HomeContent() {
   const [filterLoadError, setFilterLoadError] = useState(false);
   const [filterLoadRetry, setFilterLoadRetry] = useState(0);
   const filterLoadStarted = useRef(false);
-  const [viewMode, setViewMode] = useState<"list" | "defrag">("list");
+  const leaderboardFetchStarted = useRef(false);
+  const [daoProposals, setDaoProposals] = useState<DaoProposal[]>([]);
+  const [daoProposalsLoading, setDaoProposalsLoading] = useState(true);
+  const [daoProposalsError, setDaoProposalsError] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [isNewBountyModalOpen, setIsNewBountyModalOpen] = useState(false);
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-
-  const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
-
-  const [page, setPage] = useState(1);
-  const listTopRef = useRef<HTMLDivElement | null>(null);
-
-  const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
-  const statusLabel = statusView === "all" ? "All" : activeStatus.label;
-
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const {
     category: activeCategory,
-    repo: activeRepo,
     teamId: activeTeamId,
     query: searchQuery,
   } = filters;
+  const showDone = filters.status === "done";
 
-  const updateFilter = <K extends keyof BountyBoardFilters>(
-    key: K,
-    value: BountyBoardFilters[K],
-  ) => {
-    const nextFilters = { ...filters, [key]: value };
+  const applyFilters = (nextFilters: BountyBoardFilters) => {
     setFilters(nextFilters);
     const params = writeBountyBoardFilters(
       new URLSearchParams(window.location.search),
@@ -222,39 +201,20 @@ function HomeContent() {
     );
   };
 
-  const prevShellTeam = useRef(shellTeamId);
-  const teamSyncMounted = useRef(false);
+  const updateFilter = <K extends keyof BountyBoardFilters>(
+    key: K,
+    value: BountyBoardFilters[K],
+  ) => {
+    applyFilters({ ...filters, [key]: value });
+  };
 
   const searchParamString = searchParams.toString();
   useEffect(() => {
     setFilters(readBountyBoardFilters(new URLSearchParams(searchParamString)));
   }, [searchParamString]);
-
   useEffect(() => {
-    if (prevShellTeam.current === shellTeamId) return;
-    prevShellTeam.current = shellTeamId;
-    if ((shellTeamId ?? "") !== filters.teamId) {
-      updateFilter("teamId", shellTeamId ?? "");
-    }
-  }, [shellTeamId]);
-
-  useEffect(() => {
-    if (!teamSyncMounted.current) {
-      teamSyncMounted.current = true;
-      // First render: the URL wins; otherwise adopt the shell's selection
-      // (covers the sheet pushing the user here from another page)
-      if (!filters.teamId && shellTeamId) updateFilter("teamId", shellTeamId);
-      else if (filters.teamId && filters.teamId !== (shellTeamId ?? "")) {
-        prevShellTeam.current = filters.teamId;
-        setActiveTeamId(filters.teamId);
-      }
-      return;
-    }
-    if ((shellTeamId ?? "") !== filters.teamId) {
-      prevShellTeam.current = filters.teamId || null; // don't echo back
-      setActiveTeamId(filters.teamId || null);
-    }
-  }, [filters.teamId]);
+    setCurrentPage(1);
+  }, [filters, activeTeamId]);
 
   // currentUser is guaranteed non-null here — ProtectedRoute handles the gate
   const displayCategories = ["All", ...categories.map((c) => c.name)];
@@ -277,113 +237,145 @@ function HomeContent() {
     if (activeTeamId) fetchTeamBounties(activeTeamId);
   }, [activeTeamId]);
 
-  const hasActiveFilters =
-    filters.query.trim() !== "" ||
-    filters.category !== "All" ||
-    filters.repo !== "all" ||
-    filters.minReward != null ||
-    filters.maxReward != null ||
-    filters.deadline !== "" ||
-    filters.status !== "" ||
-    filters.sort !== "newest";
-  const useOpenFeed =
-    !activeTeamId && statusView === "open" && !hasActiveFilters;
-
-  const sourceBounties = activeTeamId
+  const rawSourceBounties = activeTeamId
     ? (teamBounties[activeTeamId] ?? [])
-    : useOpenFeed
-      ? openBounties
-      : bounties;
+    : bounties;
+  const sourceBounties = useMemo(
+    () =>
+      currentUser?.role === "ADMIN"
+        ? rawSourceBounties
+        : rawSourceBounties.filter((bounty) => !isPublicTestBounty(bounty)),
+    [rawSourceBounties, currentUser?.role],
+  );
   const sourceLoading = activeTeamId
     ? !!teamBountiesLoading[activeTeamId]
-    : useOpenFeed
-      ? openBountiesLoading
-      : bountiesLoading;
+    : bountiesLoading;
   const sourceHasMore = activeTeamId
     ? !!teamBountiesHasMore[activeTeamId]
-    : useOpenFeed
-      ? hasMoreOpenBounties
-      : hasMoreBounties;
+    : hasMoreBounties;
+
+  const countedBounties = useMemo(
+    () =>
+      showDone
+        ? sourceBounties.filter((bounty) => bounty.status === "DONE")
+        : sourceBounties.filter((bounty) => bounty.status !== "DONE"),
+    [sourceBounties, showDone],
+  );
 
   const categoryFilteredBounties = useMemo(() => {
-    return filterAndSortBounties(sourceBounties, {
-      ...filters,
-      repo: "all",
-      sort: "newest",
-    });
-  }, [sourceBounties, filters]);
-
-  const repoCounts = useMemo(() => {
-    const counts = {
-      namada: 0,
-      zechub: 0,
-      "zechub-wiki": 0,
-      "zec-bounties": 0,
-      untagged: 0,
-    };
-    for (const bounty of categoryFilteredBounties) {
-      const repo = bountyRepo(bounty);
-      if (repo) counts[repo] += 1;
-      else counts.untagged += 1;
-    }
-    return counts;
-  }, [categoryFilteredBounties]);
+    return filterAndSortBounties(
+      sourceBounties,
+      {
+        ...filters,
+        repo: "all",
+        sort: "newest",
+      },
+      currentUser?.role === "ADMIN",
+    );
+  }, [sourceBounties, filters, currentUser?.role]);
 
   const filteredBounties = useMemo(
-    () => filterAndSortBounties(sourceBounties, filters),
-    [sourceBounties, filters],
-  );
-
-  const shownBounties = useMemo(
     () =>
-      filterAndSortBounties(sourceBounties, { ...filters, status: "" }).filter(
-        (b) => activeStatus.status === null || b.status === activeStatus.status,
+      filterAndSortBounties(
+        sourceBounties,
+        filters,
+        currentUser?.role === "ADMIN",
       ),
-    [sourceBounties, filters, activeStatus],
+    [sourceBounties, filters, currentUser?.role],
   );
 
-  const totalPages = Math.max(1, Math.ceil(shownBounties.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages); // clamp if the list shrinks
-
-  const pagedBounties = useMemo(
+  const paginatedBounties = useMemo(
     () =>
-      shownBounties.slice(
-        (currentPage - 1) * PAGE_SIZE,
-        currentPage * PAGE_SIZE,
+      filteredBounties.slice(
+        (currentPage - 1) * BOUNTY_PAGE_SIZE,
+        currentPage * BOUNTY_PAGE_SIZE,
       ),
-    [shownBounties, currentPage],
+    [filteredBounties, currentPage],
   );
-
-  const goToPage = (next: number) => {
-    setPage(Math.min(Math.max(1, next), totalPages));
-    listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  useEffect(() => {
-    setPage(1);
-  }, [filters, statusView, activeTeamId]);
 
   const kanbanGroups = useMemo(
     () =>
       KANBAN_COLUMNS.map((col) => ({
         ...col,
-        bounties: filteredBounties.filter((b) => b.status === col.status),
+        bounties: paginatedBounties.filter((b) => b.status === col.status),
       })),
-    [filteredBounties],
+    [paginatedBounties],
   );
 
-  const defragBounties = useMemo(() => {
-    return [...shownBounties].sort((a, b) => {
-      const ai = STATUS_ORDER.indexOf(a.status);
-      const bi = STATUS_ORDER.indexOf(b.status);
-      if (ai !== bi) return ai - bi;
-      return (
-        new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime()
-      );
-    });
-  }, [shownBounties]);
-
   const missingUA = !currentUser?.UA_address;
+  const topEarnerVisibleCount = Math.min(
+    TOP_EARNERS_VISIBLE_COUNT,
+    leaderboard.length,
+  );
+  const topEarnerAutoScroll =
+    leaderboard.length > topEarnerVisibleCount;
+  const topEarnerRows = topEarnerAutoScroll
+    ? [
+        ...leaderboard,
+        ...leaderboard.slice(0, topEarnerVisibleCount),
+      ]
+    : leaderboard;
+  const topEarnerTrackStyle: TopEarnerTrackStyle = {
+    "--top-earners-scroll-distance": `-${
+      leaderboard.length * TOP_EARNER_ROW_HEIGHT
+    }px`,
+    "--top-earners-scroll-duration": `${leaderboard.length * 2.4}s`,
+  };
+
+  useEffect(() => {
+    if (leaderboardFetchStarted.current) return;
+    leaderboardFetchStarted.current = true;
+    void fetchLeaderboard({ timeRange: "all", chain: "MAIN", limit: 10 });
+  }, [fetchLeaderboard]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = btoa(JSON.stringify({ reverse_proposals: { limit: 3 } }));
+
+    fetch(
+      `https://juno-api.polkachu.com/cosmwasm/wasm/v1/contract/${DAO_PROPOSAL_CONTRACT}/smart/${query}`,
+      { signal: controller.signal },
+    )
+      .then((response) => {
+        if (!response.ok) throw new Error("Failed to fetch DAO proposals");
+        return response.json() as Promise<DaoProposalResponse>;
+      })
+      .then((result) => {
+        if (!Array.isArray(result.data?.proposals)) {
+          throw new Error("Invalid DAO proposal response");
+        }
+        setDaoProposals(result.data.proposals.slice(0, 3));
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === "AbortError") return;
+        console.error("Failed to fetch DAO proposals:", error);
+        setDaoProposalsError(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDaoProposalsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  const recentBounties = useMemo(
+    () =>
+      [...countedBounties]
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt ?? b.dateCreated).getTime() -
+            new Date(a.updatedAt ?? a.dateCreated).getTime(),
+        )
+        .slice(0, 5),
+    [countedBounties],
+  );
+  const openBountyCount = filteredBounties.filter(
+    (bounty) => bounty.status === "TO_DO",
+  ).length;
+  const visibleRewards = filteredBounties.reduce(
+    (total, bounty) => total + bounty.bountyAmount,
+    0,
+  );
 
   // Open a bounty and reflect it in the URL
   const openBounty = (bounty: Bounty) => {
@@ -404,24 +396,40 @@ function HomeContent() {
 
   const getCategoryCount = (name: string) =>
     name === "All"
-      ? sourceBounties.length
-      : sourceBounties.filter((b) => b.categoryId === name).length;
+      ? countedBounties.length
+      : countedBounties.filter((b) => b.categoryId === name).length;
 
-  const handleLoadMore = useCallback(async () => {
+  const selectCategory = (category: string) => {
+    applyFilters({
+      ...filters,
+      category,
+      status: showDone ? "" : filters.status,
+    });
+  };
+
+  const toggleDoneFilter = () => {
+    applyFilters(
+      showDone
+        ? { ...filters, status: "" }
+        : { ...filters, category: "All", status: "done" },
+    );
+  };
+
+  const handleLoadMore = useCallback(async (): Promise<boolean> => {
+    if (isLoadingMore || sourceLoading) return false;
     setIsLoadingMore(true);
     try {
-      if (activeTeamId) await loadMoreTeamBounties(activeTeamId);
-      else if (useOpenFeed) await loadMoreOpenBounties();
-      else await loadMoreBounties();
+      if (activeTeamId) return await loadMoreTeamBounties(activeTeamId);
+      return await loadMoreBounties();
     } finally {
       setIsLoadingMore(false);
     }
   }, [
+    isLoadingMore,
+    sourceLoading,
     loadMoreBounties,
-    loadMoreOpenBounties,
     loadMoreTeamBounties,
     activeTeamId,
-    useOpenFeed,
   ]);
 
   const handleNewBounty = () => {
@@ -445,7 +453,15 @@ function HomeContent() {
     setIsNewBountyModalOpen(true);
   };
 
-  const requiresCompleteResults = hasActiveFilters || statusView !== "open";
+  const requiresCompleteResults =
+    filters.query.trim() !== "" ||
+    filters.category !== "All" ||
+    filters.repo !== "all" ||
+    filters.minReward != null ||
+    filters.maxReward != null ||
+    filters.deadline !== "" ||
+    filters.status !== "" ||
+    filters.sort !== "newest";
 
   const activeFilterCount = [
     filters.category !== "All",
@@ -497,14 +513,28 @@ function HomeContent() {
     activeTeamId,
   ]);
 
-  const canLoadMore = sourceHasMore && !requiresCompleteResults;
+  const canLoadNextPage = sourceHasMore && !requiresCompleteResults;
+  const handlePageChange = async (page: number) => {
+    const loadedPageCount = Math.max(
+      1,
+      Math.ceil(filteredBounties.length / BOUNTY_PAGE_SIZE),
+    );
+    if (page < 1 || page > loadedPageCount + 1) return;
+    if (page <= loadedPageCount) {
+      setCurrentPage(page);
+      return;
+    }
+    if (!canLoadNextPage || sourceLoading || isLoadingMore) return;
+    if (await handleLoadMore()) setCurrentPage(page);
+  };
 
-  // Pagination needs the full list to know "of N", so keep pulling pages
-  // in the background until the current source is exhausted.
   useEffect(() => {
-    if (!canLoadMore || isLoadingMore || sourceLoading) return;
-    handleLoadMore();
-  }, [canLoadMore, isLoadingMore, sourceLoading, handleLoadMore]);
+    const loadedPageCount = Math.max(
+      1,
+      Math.ceil(filteredBounties.length / BOUNTY_PAGE_SIZE),
+    );
+    if (currentPage > loadedPageCount) setCurrentPage(loadedPageCount);
+  }, [currentPage, filteredBounties.length]);
 
   // On load / when the URL param changes, open the matching bounty
   useEffect(() => {
@@ -536,70 +566,8 @@ function HomeContent() {
         onSearchChange={(value) => updateFilter("query", value)}
       />
 
-      <div className="xl:container xl:mx-auto px-3 imd:px-4 py-6 imd:py-8">
+      <div className="mx-auto w-full max-w-[1360px] px-4 py-5 sm:px-5 sm:py-7">
         <HeroCarousel onNewBounty={handleNewBounty} />
-
-        {/* {taskCreationBlocked && (
-          <div
-            role="alert"
-            className="mb-6 flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3"
-          >
-            <Ban className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-            <div>
-              <p className="text-sm font-semibold text-destructive">
-                You can't create tasks
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                An admin has disabled task creation for your account. You can
-                still browse bounties, apply, and submit work.
-              </p>
-            </div>
-          </div>
-        )} */}
-
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 sm:gap-6 mb-8 imd:mb-12">
-          <div className="space-y-2 min-w-0">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight">
-              Welcome!
-            </h1>
-            <p className="text-muted-foreground text-sm sm:text-base md:text-lg max-w-2xl">
-              Complete tasks to earn ZEC. You could also create yours and get
-              ZEC for it.
-            </p>
-          </div>
-          <div className="hidden imd:grid imd:grid-cols-2 gap-2 imd:gap-3 shrink-0">
-            <Button
-              title={
-                taskCreationBlocked
-                  ? bountyQuota?.postEligibility?.mode === "closed"
-                    ? "Bounty suggestions are currently closed"
-                    : bountyQuota?.postEligibility?.allowed === false
-                      ? `Complete ${bountyQuota.postEligibility.required} bounties to post your own`
-                      : "An admin has disabled task creation for your account"
-                  : undefined
-              }
-              className={`w-full sm:w-auto rounded-full shadow-lg shadow-primary/20 ${
-                taskCreationBlocked ? "opacity-50" : ""
-              }`}
-              onClick={handleNewBounty}
-            >
-              {taskCreationBlocked ? (
-                <Ban className="mr-2 h-4 w-4" />
-              ) : (
-                <Plus className="mr-2 h-4 w-4" />
-              )}{" "}
-              New Bounty
-            </Button>
-            <Link href="/my-bounties" className="w-full sm:w-auto">
-              <Button
-                variant="outline"
-                className="w-full sm:w-auto rounded-full bg-transparent"
-              >
-                My Bounties <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
-            </Link>
-          </div>
-        </div>
 
         <NewBountyModal
           open={isNewBountyModalOpen}
@@ -615,30 +583,72 @@ function HomeContent() {
           }
         />
 
-        <div className="flex flex-col imd:flex-row gap-6 imd:gap-8 min-w-0">
-          <aside className="hidden imd:block imd:w-auto shrink-0">
-            <FavoriteTeamsSidebar
-              activeTeamId={activeTeamId}
-              onSelectTeam={(id) => updateFilter("teamId", id ?? "")}
-            />
-          </aside>
-
-          <div className="space-y-6 min-w-0 flex-1">
+        <div className="grid min-w-0 grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_292px] xl:gap-8">
+          <div className="min-w-0 space-y-6">
             <div className="space-y-6 min-w-0 flex-1">
+              <section id="opportunities" className="scroll-mt-20">
+                <div className="mb-4">
+                  <div>
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                      Browse opportunities
+                    </p>
+                    <h2 className="mt-1 font-mono text-xl font-bold tracking-tight sm:text-2xl">
+                      Find your next bounty
+                    </h2>
+                  </div>
+                  <div className="-mx-1 mt-4 flex gap-2 overflow-x-auto px-1 pb-1">
+                    {displayCategories.map((category) => (
+                      <FilterChip
+                        key={category}
+                        active={!showDone && activeCategory === category}
+                        onClick={() => selectCategory(category)}
+                        count={getCategoryCount(category)}
+                      >
+                        {category === "All" ? "Active" : category}
+                      </FilterChip>
+                    ))}
+                    <FilterChip
+                      active={showDone}
+                      onClick={toggleDoneFilter}
+                      count={
+                        sourceBounties.filter((bounty) => bounty.status === "DONE")
+                          .length
+                      }
+                      dotClassName="bg-green-500"
+                    >
+                      Done
+                    </FilterChip>
+                  </div>
+                </div>
+              </section>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 sm:pb-4 border-b">
-                <h2 className="truncate text-base sm:text-xl font-bold">
-                  {activeTeamId
-                    ? `${communities.find((c) => c.id === activeTeamId)?.name ?? "Team"} Bounties`
-                    : activeCategory === "All"
-                      ? `${statusLabel} Bounties`
-                      : `${statusLabel} ${activeCategory} Bounties`}
+                <h2 className="truncate font-mono text-base sm:text-xl font-bold">
+                  <span className="imd:hidden">
+                    {activeTeamId
+                      ? (communities.find((c) => c.id === activeTeamId)?.name ??
+                        "Team")
+                      : showDone
+                        ? "Done"
+                        : activeCategory === "All"
+                          ? "Active"
+                          : activeCategory}
+                  </span>
+                  <span className="hidden imd:inline">
+                    {activeTeamId
+                      ? `${communities.find((c) => c.id === activeTeamId)?.name ?? "Team"} Bounties`
+                      : showDone
+                        ? "Done Bounties"
+                        : activeCategory === "All"
+                          ? "Active Bounties"
+                          : `${activeCategory} Bounties`}
+                  </span>
                 </h2>
 
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                   <FilterPanel
                     activeCount={activeFilterCount}
                     onClear={clearFilters}
-                    applyLabel={`Show ${shownBounties.length} bounties`}
+                    applyLabel={`Show ${filteredBounties.length} bounties`}
                     loading={
                       bountiesLoading &&
                       hasMoreBounties &&
@@ -650,25 +660,68 @@ function HomeContent() {
                         {displayCategories.map((cat) => (
                           <FilterChip
                             key={cat}
-                            active={activeCategory === cat}
-                            onClick={() => updateFilter("category", cat)}
+                            active={!showDone && activeCategory === cat}
+                            onClick={() => selectCategory(cat)}
                             count={getCategoryCount(cat)}
                           >
-                            {cat}
+                            {cat === "All" ? "Active" : cat}
+                          </FilterChip>
+                        ))}
+                        <FilterChip
+                          active={showDone}
+                          onClick={toggleDoneFilter}
+                          count={
+                            sourceBounties.filter(
+                              (bounty) => bounty.status === "DONE",
+                            ).length
+                          }
+                          dotClassName="bg-green-500"
+                        >
+                          Done
+                        </FilterChip>
+                      </div>
+                    </FilterSection>
+
+                    <FilterSection label="Teams">
+                      <div className="flex flex-wrap gap-2">
+                        <FilterChip
+                          active={activeTeamId === ""}
+                          onClick={() => updateFilter("teamId", "")}
+                        >
+                          All teams
+                        </FilterChip>
+                        {filterTeams.map((team) => (
+                          <FilterChip
+                            key={team.id}
+                            active={activeTeamId === team.id}
+                            onClick={() => updateFilter("teamId", team.id)}
+                          >
+                            {team.name}
                           </FilterChip>
                         ))}
                       </div>
                     </FilterSection>
 
-                    <FilterSection label="Repository">
-                      <RepoFilter
-                        value={activeRepo}
-                        onChange={(repo) => updateFilter("repo", repo)}
-                        counts={repoCounts}
-                      />
-                    </FilterSection>
-
                     <div className="grid grid-cols-1 gap-3 sam:grid-cols-2">
+                      <FilterSelect
+                        className="sam:col-span-2"
+                        label="Repository"
+                        value={filters.repo}
+                        options={[
+                          { value: "all", label: "All repositories" },
+                          ...REPOS.map((repo) => ({
+                            value: repo.id,
+                            label: repo.label,
+                          })),
+                          { value: "untagged", label: "Untagged" },
+                        ]}
+                        onChange={(value) =>
+                          updateFilter(
+                            "repo",
+                            value as BountyBoardFilters["repo"],
+                          )
+                        }
+                      />
                       <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
                         Min reward
                         <div className="relative">
@@ -690,8 +743,8 @@ function HomeContent() {
                             }
                             className={`${filterFieldClass} pr-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                           />
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
-                            <ZecIcon className="h-4 w-4" />
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                            ZEC
                           </span>
                         </div>
                       </label>
@@ -716,8 +769,8 @@ function HomeContent() {
                             }
                             className={`${filterFieldClass} pr-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                           />
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
-                            <ZecIcon className="h-4 w-4" />
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                            ZEC
                           </span>
                         </div>
                       </label>
@@ -775,6 +828,23 @@ function HomeContent() {
                       </div>
 
                       <FilterSelect
+                        label="Status"
+                        value={filters.status}
+                        options={[
+                          { value: "", label: "All except Done" },
+                          { value: "open", label: "Open" },
+                          { value: "assigned", label: "Assigned" },
+                          { value: "in_review", label: "In review" },
+                          { value: "done", label: "Done" },
+                        ]}
+                        onChange={(v) =>
+                          updateFilter(
+                            "status",
+                            v as BountyBoardFilters["status"],
+                          )
+                        }
+                      />
+                      <FilterSelect
                         label="Sort by"
                         value={filters.sort}
                         options={[
@@ -789,58 +859,30 @@ function HomeContent() {
                           updateFilter("sort", v as BountyBoardFilters["sort"])
                         }
                       />
-                      <FilterSelect
-                        label="Team"
-                        value={filters.teamId}
-                        options={[
-                          { value: "", label: "All teams" },
-                          ...filterTeams.map((team) => ({
-                            value: team.id,
-                            label: team.name,
-                          })),
-                        ]}
-                        onChange={(v) => updateFilter("teamId", v)}
-                      />
                     </div>
                   </FilterPanel>
                   <div className="mx-1 hidden h-5 w-px bg-border sam:block" />
                   <Button
+                    variant={viewMode === "grid" ? "secondary" : "ghost"}
+                    size="icon"
+                    className="h-11 w-11"
+                    onClick={() => setViewMode("grid")}
+                    title="Grid view"
+                    aria-label="Grid view"
+                  >
+                    <LayoutGrid className="h-4 w-4" />
+                  </Button>
+                  <Button
                     variant={viewMode === "list" ? "secondary" : "ghost"}
                     size="icon"
-                    className="h-8 w-8"
+                    className="h-11 w-11"
                     onClick={() => setViewMode("list")}
                     title="List view"
-                    aria-pressed={viewMode === "list"}
+                    aria-label="List view"
                   >
                     <List className="h-4 w-4" />
                   </Button>
-                  <Button
-                    variant={viewMode === "defrag" ? "secondary" : "ghost"}
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => setViewMode("defrag")}
-                    title="Defrag map view"
-                    aria-pressed={viewMode === "defrag"}
-                  >
-                    <Grid3X3 className="h-4 w-4" />
-                  </Button>
                 </div>
-              </div>
-
-              <div
-                role="tablist"
-                aria-label="Bounty status"
-                className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {STATUS_VIEWS.map((v) => (
-                  <FilterChip
-                    key={v.value}
-                    active={statusView === v.value}
-                    onClick={() => setStatusView(v.value)}
-                  >
-                    {v.label}
-                  </FilterChip>
-                ))}
               </div>
 
               {requiresCompleteResults && (
@@ -850,7 +892,7 @@ function HomeContent() {
                       ? "Loading all bounties for complete filter results…"
                       : filterLoadError
                         ? "Could not load all bounties. Showing the results currently available."
-                        : `${shownBounties.length} matching bounties`}
+                        : `${filteredBounties.length} matching bounties`}
                   </span>
                   {filterLoadError && (
                     <Button
@@ -870,139 +912,420 @@ function HomeContent() {
               )}
 
               {sourceLoading && sourceBounties.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 sm:py-20">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
-                  <p className="text-muted-foreground">Loading bounties...</p>
+                <div className="grid grid-cols-1 gap-3 imd:grid-cols-2" aria-label="Loading bounties">
+                  {[0, 1, 2, 3].map((item) => (
+                    <div key={item} className="h-44 animate-pulse rounded-xl border bg-card" />
+                  ))}
                 </div>
-              ) : shownBounties.length === 0 ? (
+              ) : filteredBounties.length === 0 ? (
                 <div className="text-center py-12 sm:py-20 px-4 border rounded-xl bg-muted/20">
                   <p className="text-muted-foreground">
-                    No {statusLabel.toLowerCase()} bounties found
+                    No bounties found
                     {activeCategory !== "All" ? ` in ${activeCategory}` : ""}
                     {searchQuery ? " matching your search" : ""}.
                   </p>
+                  <Button type="button" variant="outline" className="mt-4" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
                 </div>
-              ) : viewMode === "defrag" ? (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                    {DEFRAG_LEGEND.map((item) => (
-                      <div
-                        key={item.status}
-                        className="flex items-center gap-1.5"
-                      >
-                        <span
-                          className={`inline-block h-3 w-3 border border-black/80 ${item.color}`}
-                        />
-                        <span>{item.label}</span>
-                      </div>
-                    ))}
-                    <span className="w-full sm:w-auto sm:ml-auto text-[11px] opacity-70">
-                      {shownBounties.length} bounties · click a block to open
-                    </span>
-                  </div>
-                  <div
-                    className="rounded border border-border bg-black p-1.5 overflow-hidden"
-                    style={{ imageRendering: "pixelated" }}
-                  >
-                    <div className="grid gap-px [grid-template-columns:repeat(auto-fill,10px)] sm:[grid-template-columns:repeat(auto-fill,14px)] justify-start">
-                      {defragBounties.map((bounty) => {
-                        const color =
-                          DEFRAG_STATUS_COLORS[bounty.status] ?? "bg-zinc-600";
-                        return (
-                          <button
-                            key={bounty.id}
-                            type="button"
-                            title={`${bounty.title} — ${formatStatus(bounty.status)}`}
-                            onClick={() => openBounty(bounty)}
-                            className={`
-                              relative h-[10px] w-[10px] sm:h-[14px] sm:w-[14px]
-                              border border-black/90 ${color}
-                              hover:z-10 hover:scale-[1.8] hover:border-white
-                              focus:outline-none focus:ring-1 focus:ring-white
-                              transition-transform duration-75
-                              cursor-pointer
-                            `}
-                          >
-                            {(bounty.status === "DONE" ||
-                              bounty.status === "IN_PROGRESS") && (
-                              <span className="absolute inset-0 m-auto h-1 w-1 rounded-full bg-white/80 pointer-events-none" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  ref={listTopRef}
-                  className="scroll-mt-24 flex flex-col gap-2.5"
-                >
-                  {pagedBounties.map((bounty) => (
-                    <RevisedBountyCard
+              ) : viewMode === "grid" ? (
+                <div className="grid grid-cols-1 gap-3 imd:grid-cols-2">
+                  {paginatedBounties.map((bounty) => (
+                    <BountyCard
                       key={bounty.id}
                       bounty={bounty}
+                      viewMode="grid"
                       onClick={() => openBounty(bounty)}
                     />
                   ))}
                 </div>
-              )}
+              ) : viewMode === "list" ? (
+                <div className="space-y-8">
+                  {kanbanGroups
+                    .filter((col) => col.bounties.length > 0)
+                    .map((col) => (
+                      <div key={col.status} className="space-y-3">
+                        <div className="flex items-center gap-2">
+                          <p className="text-[11px] font-mono font-semibold uppercase tracking-[0.12em] text-primary">
+                            {col.label} · {col.bounties.length}
+                          </p>
+                          <div className="flex-1 border-t border-border/50 ml-1" />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          {col.bounties.map((bounty) => (
+                            <BountyCard
+                              key={bounty.id}
+                              bounty={bounty}
+                              viewMode="list"
+                              onClick={() => openBounty(bounty)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              ) : null}
 
-              {viewMode === "list" && shownBounties.length > PAGE_SIZE && (
-                <nav
-                  aria-label="Pagination"
-                  className="flex items-center justify-between gap-3 pt-2"
-                >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => goToPage(currentPage - 1)}
-                    disabled={currentPage === 1}
+              <BountyPagination
+                currentPage={currentPage}
+                totalItems={filteredBounties.length}
+                hasMore={canLoadNextPage}
+                loading={isLoadingMore || sourceLoading}
+                onPageChange={handlePageChange}
+              />
+
+              <section id="grants" className="scroll-mt-20 pt-4">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="mt-1 font-mono text-xl font-bold tracking-tight text-[var(--info)]">
+                      DAO Grants
+                    </h2>
+                  </div>
+                  <a
+                    href={DAO_PROPOSALS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-sm font-medium text-[var(--info)] hover:underline"
                   >
-                    <ChevronLeft className="mr-1 h-4 w-4" />
-                    Previous
-                  </Button>
-
-                  <span
-                    className="text-sm text-muted-foreground"
-                    aria-live="polite"
-                  >
-                    Page {currentPage} of {totalPages}
-                    {canLoadMore && "+"}
-                  </span>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => goToPage(currentPage + 1)}
-                    disabled={currentPage === totalPages}
-                  >
-                    Next
-                    <ChevronRight className="ml-1 h-4 w-4" />
-                  </Button>
-                </nav>
-              )}
-
-              {canLoadMore && <div ref={sentinelRef} className="h-4" />}
+                    View proposals <ArrowUpRight className="h-4 w-4" />
+                  </a>
+                </div>
+                {daoProposalsLoading ? (
+                  <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                    Loading recent proposals…
+                  </p>
+                ) : daoProposalsError ? (
+                  <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                    Recent proposals could not be loaded. Use “View proposals”
+                    to see them on DAO DAO.
+                  </p>
+                ) : daoProposals.length === 0 ? (
+                  <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                    No proposals are available right now.
+                  </p>
+                ) : (
+                  <ol className="space-y-2">
+                    {daoProposals.map(({ id, proposal }) => (
+                      <li key={id}>
+                        <a
+                          href={`${DAO_PROPOSALS_URL}/${id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-start gap-3 rounded-xl border bg-card p-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+                        >
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-background">
+                            <img
+                              src={DAO_DAO_LOGO_URL}
+                              alt="DAO DAO logo"
+                              width={36}
+                              height={36}
+                              className="h-full w-full object-cover"
+                            />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-medium leading-snug group-hover:text-primary">
+                              {proposal.title}
+                            </span>
+                            <span className="mt-1 hidden text-xs text-muted-foreground imd:block">
+                              Proposal #{id}
+                            </span>
+                          </span>
+                          <Badge
+                            variant="secondary"
+                            className={`shrink-0 capitalize ${
+                              /executed|passed|completed/i.test(proposal.status)
+                                ? "border-green-600/30 bg-green-600/10 text-green-800 dark:text-green-300"
+                                : /reject|fail/i.test(proposal.status)
+                                  ? "border-red-600/30 bg-red-600/10 text-red-800 dark:text-red-300"
+                                  : "border-blue-500/30 bg-blue-500/10 text-blue-800 dark:text-blue-300"
+                            }`}
+                          >
+                            {proposal.status.replaceAll("_", " ")}
+                          </Badge>
+                          <ExternalLink className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                        </a>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
             </div>
           </div>
 
-          <aside className="hidden xl:block xl:w-80 shrink-0">
-            <LeaderboardSection />
+          <aside className="space-y-5">
+            <section className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border bg-card p-4">
+                <p className="text-xs text-muted-foreground">Open bounties</p>
+                <p className="mt-1 font-mono text-2xl font-bold tabular-nums">
+                  {openBountyCount === 0 ? "None" : openBountyCount}
+                </p>
+              </div>
+              <div className="rounded-xl border bg-card p-4">
+                <p className="text-xs text-muted-foreground">Rewards listed</p>
+                <p className="mt-1 flex items-center gap-1.5 font-mono text-xl font-bold tabular-nums">
+                  <Coins className="h-4 w-4 text-[var(--zec-gold)]" />
+                  {visibleRewards.toFixed(visibleRewards >= 1 ? 3 : 4)}
+                </p>
+                <p className="text-[11px] text-muted-foreground">ZEC</p>
+              </div>
+            </section>
+
+            <section className="rounded-xl border bg-card p-4">
+              <h2 className="font-mono text-sm font-semibold">How it works</h2>
+              <ol className="mt-4 space-y-2 imd:space-y-4">
+                {[
+                  {
+                    title: "Complete your profile",
+                    description: "Add your skills and a payout address.",
+                    icon: UserRound,
+                    iconClass: "text-primary",
+                  },
+                  {
+                    title: "Choose a bounty",
+                    description: "Apply to tasks that match your experience.",
+                    icon: Search,
+                    iconClass: "text-primary",
+                  },
+                  {
+                    title: "Get paid in ZEC",
+                    description:
+                      "Submit approved work and receive your reward.",
+                    icon: Coins,
+                    iconClass: "text-primary",
+                  },
+                ].map(({ title, description, icon: StepIcon, iconClass }) => (
+                  <li key={title} className="flex gap-3">
+                    <StepIcon
+                      className={`mt-0.5 h-5 w-5 shrink-0 ${iconClass}`}
+                    />
+                    <div>
+                      <p className="text-sm font-medium">{title}</p>
+                      <p className="mt-0.5 hidden text-xs leading-relaxed text-muted-foreground imd:block">
+                        {description}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {missingUA && (
+                <Link
+                  href="/profile"
+                  className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--info)] hover:underline"
+                >
+                  Complete your profile <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
+            </section>
+
+            <section className="rounded-xl border bg-card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="top-earners-title" className="font-mono text-sm font-semibold">
+                  Top earners
+                </h2>
+                <Link
+                  href="/leaderboard"
+                  className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium text-[var(--info)] hover:underline"
+                >
+                  Leaderboard <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+              {leaderboardLoading ? (
+                <div className="mt-2 space-y-2" aria-label="Loading leaderboard">
+                  {[0, 1, 2].map((item) => (
+                    <div
+                      key={item}
+                      className="h-11 animate-pulse rounded-md bg-muted/50"
+                    />
+                  ))}
+                </div>
+              ) : leaderboard.length === 0 ? (
+                <p className="py-3 text-sm text-muted-foreground">
+                  No leaderboard entries yet
+                </p>
+              ) : (
+                <div
+                  role="region"
+                  aria-labelledby="top-earners-title"
+                  aria-roledescription="carousel"
+                  aria-label="Top earners scrolling vertically"
+                  className="mt-2 overflow-hidden"
+                  style={{
+                    height: `${topEarnerVisibleCount * TOP_EARNER_ROW_HEIGHT}px`,
+                  }}
+                  tabIndex={0}
+                >
+                  <ol
+                    className={`divide-y ${
+                      topEarnerAutoScroll ? "top-earners-flow" : ""
+                    }`}
+                    style={
+                      topEarnerAutoScroll ? topEarnerTrackStyle : undefined
+                    }
+                  >
+                    {topEarnerRows.map((earner, index) => {
+                        const isClone =
+                          topEarnerAutoScroll &&
+                          index >= leaderboard.length;
+                        const realIndex = index % leaderboard.length;
+                        return (
+                          <li
+                            key={`${earner.id}-${isClone ? "clone" : "original"}`}
+                            className="flex h-11 items-center gap-2.5"
+                            aria-hidden={isClone || undefined}
+                          >
+                            <span className="w-4 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                              {realIndex + 1}
+                            </span>
+                            <Avatar className="h-7 w-7 shrink-0">
+                              <AvatarImage
+                                src={earner.avatar ?? undefined}
+                                alt=""
+                              />
+                              <AvatarFallback className="text-[10px]">
+                                {earner.name.charAt(0).toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                              {earner.nickname || earner.name}
+                            </span>
+                          </li>
+                        );
+                      })}
+                  </ol>
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-xl border bg-card p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="font-mono text-sm font-semibold">Recently updated</h2>
+                <span className="hidden text-xs text-muted-foreground imd:inline">
+                  {recentBounties.length}
+                </span>
+              </div>
+              {recentBounties.length === 0 ? (
+                <p className="py-3 text-xs text-muted-foreground">
+                  New bounty activity will appear here.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {recentBounties.map((bounty, index) => (
+                    <li
+                      key={bounty.id}
+                      className={
+                        index < 3
+                          ? "flex items-start gap-2.5"
+                          : "hidden items-start gap-2.5 imd:flex"
+                      }
+                    >
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted">
+                        <Coins className="h-3.5 w-3.5 text-primary" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => openBounty(bounty)}
+                          className="line-clamp-2 text-left text-xs font-medium hover:text-primary"
+                        >
+                          {bounty.title}
+                        </button>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {formatDistanceToNow(
+                            new Date(bounty.updatedAt ?? bounty.dateCreated),
+                            { addSuffix: true },
+                          )}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </aside>
         </div>
       </div>
+
+      <footer className="mt-10 border-t bg-muted/20">
+        <div className="mx-auto grid w-full max-w-[1360px] gap-8 px-4 py-8 imd:grid-cols-2 imd:px-6 lg:grid-cols-[minmax(0,1fr)_repeat(3,140px)]">
+          <div>
+            <Link href="/home" className="font-mono text-lg font-bold tracking-tight">
+              <span className="text-primary">ZEC</span> Bounties
+            </Link>
+            <p className="mt-2 max-w-md text-sm text-muted-foreground">
+              Discover open-source work and community grants across the Zcash ecosystem. Contribute, collaborate, and earn ZEC.
+            </p>
+            <a
+              href="https://zechub.wiki"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[var(--info)] hover:underline"
+            >
+              Explore ZecHub <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+
+          </div>
+          <div className="hidden imd:block">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Opportunities</h2>
+            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+              <li><a href="#opportunities" className="hover:text-foreground">Bounties</a></li>
+              <li><Link href="/my-bounties" className="hover:text-foreground">My Bounties</Link></li>
+              <li><a href="#grants" className="hover:text-foreground">Grants</a></li>
+            </ul>
+          </div>
+          <div className="hidden imd:block">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">Explore</h2>
+            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+              <li><Link href="/leaderboard" className="hover:text-foreground">Leaderboard</Link></li>
+              <li><Link href="/teams" className="hover:text-foreground">Teams</Link></li>
+              <li><Link href="/docs" className="hover:text-foreground">Documentation</Link></li>
+            </ul>
+          </div>
+          <div className="hidden imd:block">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">About</h2>
+            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+              <li><Link href="/docs/faq" className="hover:text-foreground">FAQ</Link></li>
+              <li><Link href="/docs/privacy-payments" className="hover:text-foreground">Privacy &amp; payments</Link></li>
+              <li><Link href="/docs/contributors" className="hover:text-foreground">Contributors</Link></li>
+            </ul>
+          </div>
+        </div>
+        <div className="border-t">
+          <div className="mx-auto flex w-full max-w-[1360px] flex-col items-center justify-between gap-3 px-4 py-3 sm:flex-row sm:px-6">
+            <p className="text-center font-mono text-xs text-muted-foreground sm:text-left">
+              © {new Date().getFullYear()} ZEC Bounties.{" "}
+              {christmasSeason
+                ? "Merry Christmas from the ZecHub family 🎄"
+                : "Built for the Zcash community."}
+            </p>
+            <nav aria-label="ZecHub social links" className="flex items-center gap-1">
+              {[
+                { key: "discord", href: socialLinks.discord.href, label: socialLinks.discord.label, Icon: RxDiscordLogo },
+                { key: "x", href: socialLinks.x.href, label: socialLinks.x.label, Icon: FaXTwitter },
+                { key: "github", href: socialLinks.github.href, label: socialLinks.github.label, Icon: FaGithub },
+              ].map(({ key, href, label, Icon }) => (
+                <a
+                  key={key}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={label}
+                  className="flex h-11 w-11 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-9"
+                >
+                  <Icon className="h-4 w-4" />
+                </a>
+              ))}
+            </nav>
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }
 
 export default function HomePage() {
-  // useRoleGuard("CLIENT");
   return (
-    <ProtectedRoute blockAdmin blockTeam>
-      <MobileNavShell>
-        <HomeContent />
-      </MobileNavShell>
-    </ProtectedRoute>
+    <MobileNavShell>
+      <HomeContent />
+    </MobileNavShell>
   );
 }

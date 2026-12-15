@@ -28,7 +28,75 @@ import { setNymSending } from "@/components/nym-sending-indicator";
 import { PayoutKeysCard } from "@/components/payout-keys-card";
 import { PayoutOpenCard, PayoutRoundCard } from "@/components/payout-round-row";
 import type { Bounty, Team } from "@/lib/types";
-import { ActivityCard, zec } from "@/components/payments/payout-ui";
+
+const zec = (n: number) => `${n.toFixed(4)} ZEC`;
+
+type Tone = "green" | "amber" | "yellow" | "red" | "muted";
+
+const TONES: Record<Tone, { card: string; icon: string }> = {
+  green: {
+    card: "border-emerald-500/30 bg-emerald-500/5",
+    icon: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  },
+  amber: {
+    card: "border-amber-500/40 bg-amber-500/5",
+    icon: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  },
+  yellow: {
+    card: "border-yellow-500/40 bg-yellow-500/5",
+    icon: "bg-yellow-500/15 text-yellow-600 dark:text-yellow-400",
+  },
+  red: {
+    card: "border-destructive/30 bg-destructive/5",
+    icon: "bg-destructive/10 text-destructive",
+  },
+  muted: {
+    card: "bg-card",
+    icon: "bg-muted text-muted-foreground",
+  },
+};
+
+// One of the three header cards (wallet / settlement / hidden).
+function ActivityCard({
+  tone,
+  icon: Icon,
+  title,
+  children,
+  live,
+}: {
+  tone: Tone;
+  icon: React.ElementType;
+  title: React.ReactNode;
+  children: React.ReactNode;
+  live?: boolean;
+}) {
+  const t = TONES[tone];
+  return (
+    <div
+      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors duration-200 hover:border-foreground/20 ${t.card}`}
+    >
+      <span
+        className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${t.icon}`}
+      >
+        <Icon className="h-3.5 w-3.5" />
+        {live && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full border border-background bg-emerald-500" />
+          </span>
+        )}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-semibold leading-tight">
+          {title}
+        </p>
+        <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // --- Awaiting -> Ready "explosion" -----------------------------------------
 const PAY_ANIM_CSS = `
@@ -324,41 +392,6 @@ export function TeamAuthorizePaymentPanel({
   const nInFlight = inFlightBounties.length;
   const nBlocked = blockedBounties.length;
 
-  // Keep a freshly opened round in focus: scroll to it and ring it briefly.
-  const roundEls = useRef<Map<string, HTMLDivElement>>(new Map());
-  const seenRoundIds = useRef<Set<string> | null>(null);
-  const [focusRoundId, setFocusRoundId] = useState<string | null>(null);
-  // null = pick a default: Select if there's anything to choose, else Rounds.
-  const [awaitingView, setAwaitingView] = useState<"rounds" | "select" | null>(
-    null,
-  );
-  const view =
-    waitingRounds.length === 0
-      ? "select"
-      : (awaitingView ?? (uncovered.length > 0 ? "select" : "rounds"));
-  const waitingKey = waitingRounds
-    .map((r) => r.id)
-    .sort()
-    .join(",");
-  useEffect(() => {
-    if (roundsLoading) return;
-    const ids = new Set(waitingKey ? waitingKey.split(",") : []);
-    const prev = seenRoundIds.current;
-    seenRoundIds.current = ids;
-    if (prev === null) return; // first load: don't animate existing rounds
-    const fresh = [...ids].find((id) => !prev.has(id));
-    if (!fresh) return;
-    setAwaitingView("rounds");
-    setFocusRoundId(fresh);
-    // Wait a tick so the Rounds list has mounted before scrolling.
-    setTimeout(() => {
-      roundEls.current
-        .get(fresh)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 50);
-    setTimeout(() => setFocusRoundId(null), 2500);
-  }, [roundsLoading, waitingKey]);
-
   // --- Awaiting / Ready slot -------------------------------------------------
   // hasReady === "I am the selected executor and the lock delay has passed".
   // Awaiting shows immediately from local data (no waiting on the network), with
@@ -401,7 +434,7 @@ export function TeamAuthorizePaymentPanel({
 
   const awaitingCard = (exploding: boolean, checking: boolean) => (
     <section
-      className={`flex min-h-[18rem] flex-1 flex-col overflow-hidden rounded-xl border bg-card ${
+      className={`flex h-full min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card ${
         exploding ? "pay-explode" : ""
       }`}
     >
@@ -425,28 +458,10 @@ export function TeamAuthorizePaymentPanel({
             Syncing
           </span>
         ) : (
-          waitingRounds.length > 0 && (
-            <div className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1">
-              {(
-                [
-                  ["rounds", "Rounds", waitingRounds.length],
-                  ["select", "Select", uncovered.length],
-                ] as const
-              ).map(([key, label, n]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setAwaitingView(key)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums ${
-                    view === key
-                      ? "bg-background shadow-sm text-foreground"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  {label} ({n})
-                </button>
-              ))}
-            </div>
+          awaitingCount > 0 && (
+            <span className="shrink-0 rounded-full bg-blue-500/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-blue-700 dark:text-blue-400">
+              {awaitingCount}
+            </span>
           )
         )}
       </header>
@@ -464,34 +479,10 @@ export function TeamAuthorizePaymentPanel({
           </div>
         ) : (
           <div className="space-y-2 p-3">
-            {view === "select" ? (
-              uncovered.length > 0 ? (
-                <PayoutOpenCard bounties={uncovered} />
-              ) : (
-                <p className="py-8 text-center text-xs text-muted-foreground">
-                  Every due bounty is already in a round.
-                </p>
-              )
-            ) : waitingRounds.length > 0 ? (
-              waitingRounds.map((r) => (
-                <div
-                  key={r.id}
-                  ref={(el) => {
-                    if (el) roundEls.current.set(r.id, el);
-                    else roundEls.current.delete(r.id);
-                  }}
-                  className={`rounded-lg transition-shadow duration-500 ${
-                    focusRoundId === r.id ? "ring-2 ring-primary/60" : ""
-                  }`}
-                >
-                  <PayoutRoundCard round={r} bounties={bountiesOf(r)} />
-                </div>
-              ))
-            ) : (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                No open rounds yet. Pick bounties in Select to start one.
-              </p>
-            )}
+            {uncovered.length > 0 && <PayoutOpenCard bounties={uncovered} />}
+            {waitingRounds.map((r) => (
+              <PayoutRoundCard key={r.id} round={r} bounties={bountiesOf(r)} />
+            ))}
           </div>
         )}
       </div>
@@ -741,20 +732,15 @@ export function TeamAuthorizePaymentPanel({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-stretch">
         <PayoutKeysCard />
 
-        <div className="relative flex h-full flex-col gap-4">
+        <div className="relative h-full">
           <style>{PAY_ANIM_CSS}</style>
 
-          {readyNow ? (
-            <>
-              {readyCard}
-              {awaitingCount > 0 && awaitingCard(false, false)}
-            </>
-          ) : (
-            awaitingCard(
-              hasReady && bursting,
-              (roundsLoading || bountiesLoading) && !hasReady,
-            )
-          )}
+          {readyNow
+            ? readyCard
+            : awaitingCard(
+                hasReady && bursting,
+                (roundsLoading || bountiesLoading) && !hasReady,
+              )}
 
           {bursting && <Burst />}
         </div>

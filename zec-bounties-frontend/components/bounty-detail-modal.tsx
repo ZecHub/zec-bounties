@@ -53,11 +53,8 @@ import {
 } from "@/lib/displayName";
 import { ProfileLink } from "@/components/profile-link";
 import { ZecToUsd } from "./ZecToUsd";
-import { ZecIcon } from "@/components/zec-icon";
-import { categoryEmoji } from "@/lib/categoryEmoji";
 import { BountyChat } from "@/components/bounty-chat";
 import { LinkListInput } from "@/components/link-list-input";
-import { MarkdownContent, MarkdownEditor } from "@/components/ui/markdown";
 import {
   MAX_LINKS,
   parseLinks,
@@ -65,11 +62,6 @@ import {
   joinLinks,
   hasInvalidLinks,
 } from "@/lib/links";
-import { ModalChristmasDecor } from "@/components/modal-christmas";
-import {
-  SantaHat,
-  useChristmasSeason,
-} from "@/components/layout/navbar-christmas";
 
 interface BountyDetailModalProps {
   bounty: Bounty | null;
@@ -81,6 +73,8 @@ const inputCls =
   "w-full rounded-md border bg-transparent px-3 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring";
 const inlineEditCls =
   "bg-transparent border-b border-dashed border-primary/50 focus:border-primary focus:outline-none";
+const URL_REGEX = /(https?:\/\/[^\s]+)/g;
+
 const STATUS_BADGE: Record<string, string> = {
   approved:
     "text-green-700 dark:text-green-400 border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-900/20",
@@ -94,6 +88,21 @@ const STATUS_BADGE: Record<string, string> = {
     "text-yellow-700 dark:text-yellow-400 border-yellow-300 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-900/20",
 };
 
+// Keys match both "Design and Videos" and slugs like "design-and-videos"
+const CATEGORY_EMOJI: Record<string, string> = {
+  writing: "✍️",
+  "design-and-videos": "🎨",
+  "web-development": "💻",
+};
+
+function categoryEmoji(categoryId?: string) {
+  const key = categoryId
+    ?.toLowerCase()
+    .replace(/[^a-z]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return key ? CATEGORY_EMOJI[key] : undefined;
+}
+
 // ~4 lines of text-sm / leading-relaxed
 const DESC_COLLAPSED_PX = 92;
 
@@ -105,6 +114,24 @@ function Status({ status = "pending" }: { status?: string }) {
     >
       {status.replace("_", " ")}
     </Badge>
+  );
+}
+
+function renderDescriptionWithLinks(text: string) {
+  return text.split(URL_REGEX).map((part, i) =>
+    /^https?:\/\//.test(part) ? (
+      <a
+        key={i}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-blue-600 dark:text-blue-400 hover:underline break-all"
+      >
+        {part}
+      </a>
+    ) : (
+      <span key={i}>{part}</span>
+    ),
   );
 }
 
@@ -125,7 +152,6 @@ export function BountyDetailModal({
     teams,
     favoriteTeamIds,
   } = useBounty();
-  const christmas = useChristmasSeason();
 
   const [applicationMessage, setApplicationMessage] = useState("");
   const [applicationError, setApplicationError] = useState("");
@@ -154,7 +180,7 @@ export function BountyDetailModal({
   const [copyOnlyState, setCopyOnlyState] = useState(false);
   const [assigneesExpanded, setAssigneesExpanded] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
-  const [descEl, setDescEl] = useState<HTMLDivElement | null>(null);
+  const [descEl, setDescEl] = useState<HTMLParagraphElement | null>(null);
   const [descFullHeight, setDescFullHeight] = useState(0);
 
   const [isEditingBounty, setIsEditingBounty] = useState(false);
@@ -674,7 +700,9 @@ export function BountyDetailModal({
         <ProfileLink user={a.user}>
           <p
             className={`truncate text-xs font-semibold ${
-              isWinner ? "text-amber-700 dark:text-amber-300" : "text-primary"
+              isWinner
+                ? "text-amber-700 dark:text-amber-300"
+                : "text-primary"
             }`}
           >
             {a.user?.nickname || a.user?.name || "Unknown"}
@@ -703,21 +731,20 @@ export function BountyDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-xl max-h-[85vh] imd:max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sam:p-5 md:p-6 gap-0 [&>*]:min-w-0">
-        {christmas && <ModalChristmasDecor />}
+      <DialogContent className="sm:max-w-xl max-h-[85vh] imd:max-h-[90vh] overflow-y-auto p-4 sam:p-5 md:p-6 gap-0">
         {/* ── Header ── */}
         <DialogHeader className="space-y-1.5 text-left">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge
               variant="secondary"
-              className="max-w-full text-[11px] font-normal capitalize"
+              className="text-[11px] font-normal capitalize"
             >
               {categoryEmoji(bounty.categoryId) && (
-                <span aria-hidden="true" className="mr-1 shrink-0">
+                <span aria-hidden="true" className="mr-1">
                   {categoryEmoji(bounty.categoryId)}
                 </span>
               )}
-              <span className="truncate">{bounty.categoryId}</span>
+              {bounty.categoryId}
             </Badge>
             <Badge
               variant="outline"
@@ -744,7 +771,7 @@ export function BountyDetailModal({
           </div>
 
           <div className="flex items-start justify-between gap-2">
-            <DialogTitle className="min-w-0 flex-1 text-base sam:text-lg font-semibold leading-snug break-words [overflow-wrap:anywhere]">
+            <DialogTitle className="flex-1 text-base sam:text-lg font-semibold leading-snug">
               {isEditingBounty ? (
                 <input
                   value={bEditTitle}
@@ -849,18 +876,11 @@ export function BountyDetailModal({
         </DialogHeader>
 
         {/* ── Reward + issuer ── */}
-        <div
-          className={`mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-3 ${
-            christmas
-              ? "bg-gradient-to-r from-red-500/10 via-transparent to-green-500/10"
-              : ""
-          }`}
-        >
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-3">
           <div>
-            <div className="flex items-center gap-2 text-xl sam:text-2xl font-bold tabular-nums">
+            <div className="flex items-baseline gap-1.5 text-xl sam:text-2xl font-bold tabular-nums">
               {isEditingBounty ? (
                 <>
-                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" size={24} />
                   <input
                     type="number"
                     min="0"
@@ -870,12 +890,10 @@ export function BountyDetailModal({
                     className={`w-24 ${inlineEditCls}`}
                     aria-label="Reward in ZEC"
                   />
+                  <span>ZEC</span>
                 </>
               ) : (
-                <>
-                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" size={24} />
-                  <span>{Number(bounty.bountyAmount).toFixed(4)}</span>
-                </>
+                <span>{bounty.bountyAmount} ZEC</span>
               )}
             </div>
             <p className="text-xs text-muted-foreground">
@@ -891,21 +909,14 @@ export function BountyDetailModal({
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
-            <div className="relative shrink-0">
-              {christmas && (
-                <SantaHat className="h-4! w-5! -left-0.75! -top-1.75! z-50" />
-              )}
-              <Avatar className="h-6 w-6 border">
-                <AvatarImage
-                  src={
-                    bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"
-                  }
-                />
-                <AvatarFallback className="text-[10px]">
-                  {bountyCreatorInitial(bounty)}
-                </AvatarFallback>
-              </Avatar>
-            </div>
+            <Avatar className="h-6 w-6 border">
+              <AvatarImage
+                src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
+              />
+              <AvatarFallback className="text-[10px]">
+                {bountyCreatorInitial(bounty)}
+              </AvatarFallback>
+            </Avatar>
             <ProfileLink user={bounty.team ? null : bounty.createdByUser}>
               <p className="truncate text-sm font-medium">
                 {bountyCreatorName(bounty)}
@@ -917,13 +928,11 @@ export function BountyDetailModal({
         {/* ── Description ── */}
         <div className="mt-4">
           {isEditingBounty ? (
-            <MarkdownEditor
-              id="bounty-desc-inline"
+            <Textarea
               value={bEditDescription}
-              onChange={setBEditDescription}
-              rows={5}
-              textareaClassName="min-h-[120px] text-sm border-dashed border-primary/50"
-              placeholder="Describe the bounty requirements, deliverables, and any specific instructions..."
+              onChange={(e) => setBEditDescription(e.target.value)}
+              className="min-h-[120px] text-sm border-dashed border-primary/50"
+              aria-label="Description"
             />
           ) : (
             <>
@@ -932,9 +941,12 @@ export function BountyDetailModal({
                   className="overflow-hidden transition-[max-height] duration-300 ease-out motion-reduce:transition-none"
                   style={{ maxHeight: descMaxHeight }}
                 >
-                  <div ref={setDescEl}>
-                    <MarkdownContent content={bounty.description} />
-                  </div>
+                  <p
+                    ref={setDescEl}
+                    className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words"
+                  >
+                    {renderDescriptionWithLinks(bounty.description)}
+                  </p>
                 </div>
                 <div
                   aria-hidden="true"

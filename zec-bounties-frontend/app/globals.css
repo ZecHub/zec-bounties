@@ -3,15 +3,22 @@
 
 @custom-variant dark (&:is(.dark *));
 
-body:has([data-app-loader]) footer[data-site-footer] {
-  display: none;
-}
-
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --bg: oklch(0.985 0.006 245);
+  --surface: oklch(1 0.004 245);
+  --text-primary: oklch(0.18 0.018 250);
+  --text-secondary: oklch(0.42 0.025 250);
+  --text-muted: oklch(0.55 0.02 250);
+  --accent: oklch(0.58 0.14 235);
+  --zec-gold: oklch(0.78 0.15 85);
+  --success: oklch(0.55 0.16 145);
+  --warning: oklch(0.68 0.16 75);
+  --danger: oklch(0.58 0.21 25);
+  --info: oklch(0.58 0.14 235);
+  --background: var(--bg);
+  --foreground: var(--text-primary);
+  --card: var(--surface);
+  --card-foreground: var(--text-primary);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
@@ -26,7 +33,7 @@ body:has([data-app-loader]) footer[data-site-footer] {
   --destructive-foreground: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: var(--info);
   /* --chart-1: oklch(0.646 0.222 41.116); */
   --chart-0: oklch(0.15 0 0);
   --chart-1: oklch(0.6 0.243 264.376);
@@ -58,10 +65,21 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
+  --bg: #000000;
+  --surface: oklch(0.115 0.008 250);
+  --text-primary: oklch(0.94 0.01 245);
+  --text-secondary: oklch(0.76 0.018 245);
+  --text-muted: oklch(0.64 0.018 245);
+  --accent: oklch(0.68 0.14 235);
+  --zec-gold: oklch(0.78 0.15 85);
+  --success: oklch(0.72 0.16 145);
+  --warning: oklch(0.78 0.15 75);
+  --danger: oklch(0.68 0.19 25);
+  --info: oklch(0.68 0.14 235);
+  --background: var(--bg);
+  --foreground: var(--text-primary);
+  --card: var(--surface);
+  --card-foreground: var(--text-primary);
   --popover: oklch(0.145 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.985 0 0);
@@ -76,7 +94,7 @@ body:has([data-app-loader]) footer[data-site-footer] {
   --destructive-foreground: oklch(0.637 0.237 25.331);
   --border: oklch(0.269 0 0);
   --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
+  --ring: var(--info);
   --chart-0: oklch(0.85 0 0);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
@@ -104,8 +122,16 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-sans: "Inter", "Inter Fallback", sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", monospace;
+  --text-display: 32px;
+  --text-h2: 24px;
+  --text-h3: 18px;
+  --text-body: 14px;
+  --text-small: 12px;
+  --text-caption: 11px;
+  --radius-card: 12px;
+  --spacing-page: 24px;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -163,6 +189,79 @@ body:has([data-app-loader]) footer[data-site-footer] {
   }
   body {
     @apply bg-background text-foreground selection:bg-primary selection:text-primary-foreground;
+    font-family: var(--font-sans);
+    background-image:
+      radial-gradient(
+        900px circle at 18% 0%,
+        color-mix(in oklab, var(--accent) 7%, transparent),
+        transparent 62%
+      );
+    background-attachment: fixed;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    body,
+    body :where(*) {
+      transition:
+        background-color 180ms ease,
+        border-color 180ms ease,
+        color 180ms ease;
+    }
+  }
+}
+
+@keyframes app-preloader-progress {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+
+.app-preloader-progress {
+  width: 38%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-preloader-progress {
+    animation: app-preloader-progress 1.8s ease-in-out infinite;
+  }
+}
+
+/* One consistent dark/card surface model across section panels and cards. */
+[data-slot="card"],
+section.rounded-xl.border,
+[class*="rounded-xl"][class*="border"][class*="bg-card"] {
+  background: color-mix(in oklab, var(--surface) 82%, transparent) !important;
+  border-color: color-mix(in oklab, var(--primary) 18%, var(--border));
+  border-radius: 12px;
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  box-shadow:
+    0 18px 44px -28px color-mix(in oklab, var(--primary) 34%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.dark [data-slot="card"],
+.dark section.rounded-xl.border,
+.dark [class*="rounded-xl"][class*="border"][class*="bg-card"] {
+  background: color-mix(in oklab, var(--surface) 72%, transparent) !important;
+  border-color: color-mix(in oklab, var(--primary) 24%, var(--border));
+  box-shadow:
+    0 18px 48px -26px color-mix(in oklab, var(--primary) 42%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--foreground) 11%, transparent);
+}
+
+@media (max-width: 767px) {
+  body {
+    background-attachment: scroll;
+  }
+
+  [data-slot="card"],
+  section.rounded-xl.border,
+  [class*="rounded-xl"][class*="border"][class*="bg-card"] {
+    backdrop-filter: blur(10px) saturate(125%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
   }
 }
 
@@ -183,6 +282,27 @@ body:has([data-app-loader]) footer[data-site-footer] {
   to {
     transform: rotate(-8deg) scale(1);
     opacity: 1;
+  }
+}
+
+@keyframes top-earners-flow {
+  to {
+    transform: translateY(var(--top-earners-scroll-distance));
+  }
+}
+
+.top-earners-flow {
+  animation: top-earners-flow var(--top-earners-scroll-duration) linear infinite;
+}
+
+.top-earners-flow:hover,
+.top-earners-flow:focus-within {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-earners-flow {
+    animation: none;
   }
 }
 
@@ -223,9 +343,11 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 .dark[data-color-theme="ocean"] {
-  --background: oklch(0.16 0.03 230);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.012 230);
   --foreground: oklch(0.92 0.01 220);
-  --card: oklch(0.2 0.03 230);
+  --card: var(--surface);
   --card-foreground: oklch(0.92 0.01 220);
   --popover: oklch(0.2 0.03 230);
   --popover-foreground: oklch(0.92 0.01 220);
@@ -294,9 +416,11 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 .dark[data-color-theme="sunset"] {
-  --background: oklch(0.17 0.025 30);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.012 30);
   --foreground: oklch(0.93 0.015 50);
-  --card: oklch(0.21 0.03 30);
+  --card: var(--surface);
   --card-foreground: oklch(0.93 0.015 50);
   --popover: oklch(0.21 0.03 30);
   --popover-foreground: oklch(0.93 0.015 50);
@@ -365,9 +489,11 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 .dark[data-color-theme="forest"] {
-  --background: oklch(0.15 0.025 150);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.012 150);
   --foreground: oklch(0.92 0.015 140);
-  --card: oklch(0.19 0.03 150);
+  --card: var(--surface);
   --card-foreground: oklch(0.92 0.015 140);
   --popover: oklch(0.19 0.03 150);
   --popover-foreground: oklch(0.92 0.015 140);
@@ -436,9 +562,11 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 .dark[data-color-theme="ledger"] {
-  --background: oklch(0.17 0.012 245);
+  --background: #000000;
+  --bg: #000000;
+  --surface: oklch(0.115 0.008 245);
   --foreground: oklch(0.92 0.006 240);
-  --card: oklch(0.195 0.012 245);
+  --card: var(--surface);
   --card-foreground: oklch(0.92 0.006 240);
   --popover: oklch(0.195 0.012 245);
   --popover-foreground: oklch(0.92 0.006 240);
@@ -591,4 +719,99 @@ body:has([data-app-loader]) footer[data-site-footer] {
       transform: none;
     }
   }
+}
+
+html[data-interface="classic"] body {
+  --font-sans: var(--font-classic-sans);
+  --font-mono: var(--font-classic-mono);
+  font-family: var(--font-classic-sans), sans-serif;
+  background-image: none;
+  background-attachment: scroll;
+}
+
+html[data-interface="classic"][data-color-theme="default"],
+html[data-interface="classic"]:not([data-color-theme]) {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --ring: oklch(0.708 0 0);
+  --bg: var(--background);
+  --surface: var(--card);
+  --text-primary: var(--foreground);
+}
+
+html.dark[data-interface="classic"][data-color-theme="default"],
+html.dark[data-interface="classic"]:not([data-color-theme]) {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.145 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.439 0 0);
+  --bg: var(--background);
+  --surface: var(--card);
+  --text-primary: var(--foreground);
+}
+
+html.dark[data-interface="classic"][data-color-theme="ocean"] {
+  --background: oklch(0.16 0.03 230);
+  --card: oklch(0.2 0.03 230);
+  --surface: var(--card);
+  --bg: var(--background);
+}
+
+html.dark[data-interface="classic"][data-color-theme="sunset"] {
+  --background: oklch(0.17 0.025 30);
+  --card: oklch(0.21 0.03 30);
+  --surface: var(--card);
+  --bg: var(--background);
+}
+
+html.dark[data-interface="classic"][data-color-theme="forest"] {
+  --background: oklch(0.15 0.025 150);
+  --card: oklch(0.19 0.03 150);
+  --surface: var(--card);
+  --bg: var(--background);
+}
+
+html.dark[data-interface="classic"][data-color-theme="ledger"] {
+  --background: oklch(0.17 0.012 245);
+  --card: oklch(0.195 0.012 245);
+  --surface: var(--card);
+  --bg: var(--background);
+}
+
+html[data-interface="classic"] body [data-slot="card"],
+html[data-interface="classic"] body section.rounded-xl.border,
+html[data-interface="classic"]
+  body
+  [class*="rounded-xl"][class*="border"][class*="bg-card"] {
+  background: var(--card) !important;
+  border-color: var(--border);
+  border-radius: var(--radius);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+html[data-interface="classic"] nav.sticky {
+  border-color: var(--border);
+  background-color: color-mix(
+    in oklab,
+    var(--background) 95%,
+    transparent
+  );
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: none;
+}
+
+html[data-interface="classic"]
+  main
+  > div.mx-auto[class*="max-w-[1360px]"] {
+  max-width: 1280px !important;
+}
+
+html[data-interface="classic"] .top-earners-flow {
+  animation: none;
 }

@@ -34,6 +34,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
 import {
@@ -50,11 +51,8 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ThemePicker } from "@/components/theme/theme-picker";
 import { NotificationsInbox } from "@/components/notifications-inbox";
-import {
-  NavbarChristmasDecor,
-  SantaHat,
-  useChristmasSeason,
-} from "@/components/layout/navbar-christmas";
+import { AuthDialog } from "@/components/auth/auth-dialog";
+import { ZecHubLogo } from "@/components/christmas/reader-christmas";
 
 // ── Role toggle button ────────────────────────────────────────────────────────
 const ROLE_OPTIONS = [
@@ -184,24 +182,23 @@ export function Navbar({
   const router = useRouter();
   const [topupOpen, setTopupOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [openAuthAfterMenu, setOpenAuthAfterMenu] = useState(false);
   const [zecBalance] = useState(0.0);
   const { currentUser, logout } = useBounty();
-  const christmas = useChristmasSeason();
 
   return (
     <>
-      <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        {christmas && <NavbarChristmasDecor />}
-        <div className="flex h-14 items-center px-4 md:px-6">
+      <nav className="sticky top-0 z-50 w-full border-b border-white/10 bg-background/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(255,255,255,0.08)] supports-[backdrop-filter]:bg-background/55">
+        <div className="mx-auto flex h-14 w-full max-w-[1360px] items-center px-3 sm:px-5">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
             <Link
               href="https://zechub.wiki"
               target="_blank"
-              className="transition-colors hover:text-primary relative"
+              className="transition-colors hover:text-primary"
             >
-              {christmas && <SantaHat className="-top-2.5 left-3 rotate-18" />}
-              <img
+              <ZecHubLogo
                 src="/ZecHubBlue.png"
                 alt="ZecHub"
                 width={32}
@@ -217,8 +214,26 @@ export function Navbar({
             </Link>
           </div>
 
-          {/* Docs — public */}
-          <div className="hidden xl:flex items-center space-x-5 text-sm font-medium mr-4">
+          {/* Public navigation */}
+          <div className="hidden xl:flex items-center space-x-5 font-mono text-sm font-medium mr-4">
+            <Link
+              href={currentUser ? "/home#opportunities" : "/#opportunities"}
+              className="transition-colors hover:text-primary"
+            >
+              Bounties
+            </Link>
+            <a
+              href={
+                currentUser
+                  ? "/home#grants"
+                  : "https://daodao.zone/dao/juno1nktrulhakwm0n3wlyajpwxyg54n39xx4y8hdaqlty7mymf85vweq7m6t0y/proposals"
+              }
+              target={currentUser ? undefined : "_blank"}
+              rel={currentUser ? undefined : "noopener noreferrer"}
+              className="transition-colors hover:text-primary"
+            >
+              Grants
+            </a>
             <Link
               href="/docs"
               className="flex items-center gap-1.5 transition-colors hover:text-primary"
@@ -295,10 +310,10 @@ export function Navbar({
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-9 w-9"
+              className="relative h-9 w-9 flex-none"
             >
-              <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              <Sun className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-transform duration-200 dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-transform duration-200 dark:rotate-0 dark:scale-100" />
               <span className="sr-only">Toggle theme</span>
             </Button>
 
@@ -308,8 +323,9 @@ export function Navbar({
 
             {!currentUser ? (
               <Button
-                onClick={() => router.push("/login")}
-                className="gap-2 h-9 px-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                onClick={() => setAuthOpen(true)}
+                variant="outline"
+                className="gap-2 h-9 px-4 border-primary/60 text-primary hover:bg-primary/10"
               >
                 <LogIn className="h-4 w-4" />
                 Sign In
@@ -354,10 +370,10 @@ export function Navbar({
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-9 w-9"
+              className="relative h-9 w-9 flex-none"
             >
-              <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              <Sun className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-transform duration-200 dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-transform duration-200 dark:rotate-0 dark:scale-100" />
               <span className="sr-only">Toggle theme</span>
             </Button>
 
@@ -370,9 +386,22 @@ export function Navbar({
                   <span className="sr-only">Toggle menu</span>
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-[300px] p-4">
+              <SheetContent
+                side="right"
+                className="w-[300px] p-4"
+                onCloseAutoFocus={(event) => {
+                  if (openAuthAfterMenu) {
+                    event.preventDefault();
+                    setOpenAuthAfterMenu(false);
+                    setAuthOpen(true);
+                  }
+                }}
+              >
                 <SheetHeader>
                   <SheetTitle>Menu</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Navigate the ZEC Bounties site.
+                  </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
                   <div className="relative">
@@ -394,15 +423,36 @@ export function Navbar({
                     <BookOpen className="h-4 w-4" />
                     Docs
                   </Link>
+                  <Link
+                    href={currentUser ? "/home#opportunities" : "/#opportunities"}
+                    className="px-3 py-2 text-sm font-medium rounded-md hover:bg-accent transition-colors"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    Bounties
+                  </Link>
+                  <a
+                    href={
+                      currentUser
+                        ? "/home#grants"
+                        : "https://daodao.zone/dao/juno1nktrulhakwm0n3wlyajpwxyg54n39xx4y8hdaqlty7mymf85vweq7m6t0y/proposals"
+                    }
+                    target={currentUser ? undefined : "_blank"}
+                    rel={currentUser ? undefined : "noopener noreferrer"}
+                    className="px-3 py-2 text-sm font-medium rounded-md hover:bg-accent transition-colors"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    Grants
+                  </a>
 
                   {!currentUser && (
                     <>
                       <Button
                         onClick={() => {
-                          router.push("/login");
+                          setOpenAuthAfterMenu(true);
                           setMobileMenuOpen(false);
                         }}
-                        className="gap-2 w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                        variant="outline"
+                        className="gap-2 w-full border-primary/60 text-primary hover:bg-primary/10"
                       >
                         <LogIn className="h-4 w-4" />
                         Sign In
@@ -519,6 +569,7 @@ export function Navbar({
       {isAdmin && currentUser && (
         <WalletTopupModal open={topupOpen} onOpenChange={setTopupOpen} />
       )}
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </>
   );
 }

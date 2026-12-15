@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useBounty } from "@/lib/bounty-context";
 import type {
@@ -27,13 +27,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  FilterPanel,
-  FilterSection,
-  FilterChip,
-  FilterSelect,
-  FilterSwitch,
-} from "@/components/filter-panel";
 import { Label } from "@/components/ui/label";
 import { ArrowLeft, Loader2, Plus, UserPlus, X, Info } from "lucide-react";
 import { confirmedTotal, fmt } from "@/lib/utils";
@@ -112,29 +105,26 @@ import {
 import { toast } from "sonner";
 import { SelectWinnerModal } from "@/components/admin/select-winner-modal";
 import { ProfileLink } from "@/components/profile-link";
-import { RecoveryPanel } from "@/components/recovery/recovery-panel";
-import { api } from "@/lib/payout-passkeys";
-import { Pagination, usePagination } from "@/components/pagination";
-import { ZecIcon } from "@/components/zec-icon";
-import { ZecAmount } from "@/components/zec-amount";
 
 type Tab =
   | "Overview"
   | "Bounty program"
   | "Community"
-  | "Team Leaders"
+  | "Members"
   | "Treasury"
-  | "Activity"
   | "Settings";
 const TABS: Tab[] = [
   "Overview",
   "Bounty program",
   "Community",
-  "Team Leaders",
+  "Members",
   "Treasury",
-  "Activity",
   "Settings",
 ];
+
+function formatZec(amount: number) {
+  return `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ZEC`;
+}
 
 function initials(name: string) {
   return name
@@ -313,12 +303,6 @@ export default function TeamConsolePage() {
   const role = getUserRole(team, currentUser.id, currentUser.role === "ADMIN");
   const canManage = role === "OWNER" || role === "ADMIN";
 
-  // Passkey features are for this team's own leaders, not platform admins.
-  const isTeamLeader = team.members.some(
-    (m) =>
-      m.userId === currentUser.id && (m.role === "OWNER" || m.role === "ADMIN"),
-  );
-
   return (
     <main className="min-h-screen bg-background text-foreground">
       <TeamNavbar
@@ -410,7 +394,7 @@ export default function TeamConsolePage() {
             msOverflowStyle: "none",
           }}
         >
-          {TABS.filter((t) => t !== "Activity" || isTeamLeader).map((tab) => (
+          {TABS.map((tab) => (
             <button
               key={tab}
               type="button"
@@ -442,8 +426,8 @@ export default function TeamConsolePage() {
             canManage={canManage}
           />
         )}
-        {activeTab === "Team Leaders" && (
-          <LeadersTab team={team} canManage={canManage} />
+        {activeTab === "Members" && (
+          <MembersTab team={team} canManage={canManage} />
         )}
         {activeTab === "Community" && <CommunityTab team={team} />}
         {activeTab === "Treasury" && (
@@ -451,12 +435,7 @@ export default function TeamConsolePage() {
             team={team}
             teamBounties={teamBounties}
             canManage={canManage}
-            isOwner={role === "OWNER"}
-            isTeamLeader={isTeamLeader}
           />
-        )}
-        {activeTab === "Activity" && isTeamLeader && (
-          <PasskeyActivityTab team={team} />
         )}
         {activeTab === "Settings" && (
           <SettingsTab
@@ -480,7 +459,7 @@ export default function TeamConsolePage() {
   );
 }
 
-function StatCard({ label, value }: { label: string; value: React.ReactNode }) {
+function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
@@ -488,31 +467,6 @@ function StatCard({ label, value }: { label: string; value: React.ReactNode }) {
     </div>
   );
 }
-
-const STATUS_FILTERS: {
-  status: BountyStatus | "ALL";
-  label: string;
-  dotColor?: string;
-}[] = [
-  { status: "ALL", label: "All" },
-  { status: "TO_DO", label: "Todo", dotColor: statusDotColor("TO_DO") },
-  {
-    status: "IN_PROGRESS",
-    label: "In Progress",
-    dotColor: statusDotColor("IN_PROGRESS"),
-  },
-  {
-    status: "IN_REVIEW",
-    label: "In Review",
-    dotColor: statusDotColor("IN_REVIEW"),
-  },
-  { status: "DONE", label: "Done", dotColor: statusDotColor("DONE") },
-  {
-    status: "CANCELLED",
-    label: "Cancelled",
-    dotColor: statusDotColor("CANCELLED"),
-  },
-];
 
 function statusDotColor(status: Bounty["status"]) {
   switch (status) {
@@ -750,7 +704,7 @@ function ReviewStatusNote({
   );
 }
 
-export function DuePaymentsView({
+function DuePaymentsView({
   team,
   teamBounties,
   paidBountyIds,
@@ -822,7 +776,6 @@ function OverviewTab({
 }) {
   const {
     currentUser,
-    categories,
     fetchTeamApplications,
     fetchTeamSubmissions,
     acceptApplication,
@@ -849,57 +802,6 @@ function OverviewTab({
   const [winnerBounty, setWinnerBounty] = useState<Bounty | null>(null);
   const [assigneeSectionBounty, setAssigneeSectionBounty] =
     useState<Bounty | null>(null);
-
-  const [statusFilter, setStatusFilter] = useState<BountyStatus | "ALL">("ALL");
-  const [categoryFilter, setCategoryFilter] = useState<string | "ALL">("ALL");
-  const [showCancelled, setShowCancelled] = useState(false);
-  const [suggestionOnly, setSuggestionOnly] = useState(false);
-
-  const pendingSuggestionCount = teamBounties.filter(
-    (b) => b.suggestionReviewStatus === "PENDING",
-  ).length;
-
-  const filteredBounties = useMemo(() => {
-    let result =
-      statusFilter === "ALL"
-        ? teamBounties
-        : teamBounties.filter((b) => b.status === statusFilter);
-
-    if (statusFilter === "ALL" && !showCancelled) {
-      result = result.filter((b) => b.status !== "CANCELLED");
-    }
-    if (categoryFilter !== "ALL") {
-      result = result.filter((b) => b.categoryId === categoryFilter);
-    }
-    if (suggestionOnly) {
-      result = result.filter((b) => b.suggestionReviewStatus === "PENDING");
-    }
-    return result;
-  }, [
-    teamBounties,
-    statusFilter,
-    categoryFilter,
-    showCancelled,
-    suggestionOnly,
-  ]);
-
-  const activeFilterCount =
-    (statusFilter !== "ALL" ? 1 : 0) +
-    (categoryFilter !== "ALL" ? 1 : 0) +
-    (showCancelled ? 1 : 0) +
-    (suggestionOnly ? 1 : 0);
-
-  const statusCountFor = (status: BountyStatus | "ALL") =>
-    status === "ALL"
-      ? teamBounties.length
-      : teamBounties.filter((b) => b.status === status).length;
-
-  const resetFilters = () => {
-    setStatusFilter("ALL");
-    setCategoryFilter("ALL");
-    setShowCancelled(false);
-    setSuggestionOnly(false);
-  };
 
   const loadActivity = async () => {
     const [apps, subs] = await Promise.all([
@@ -1061,12 +963,9 @@ function OverviewTab({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 imd:grid-cols-4">
-        <StatCard label="Team leaders" value={String(team.members.length)} />
+        <StatCard label="Members" value={String(team.members.length)} />
         <StatCard label="Active bounties" value={String(active)} />
-        <StatCard
-          label="Paid out"
-          value={<ZecAmount amount={totalPaid} className="h-5 w-5" />}
-        />
+        <StatCard label="Paid out" value={formatZec(totalPaid)} />
         <StatCard
           label="Treasury"
           value={team.wallet ? "See Treasury tab" : "—"}
@@ -1099,60 +998,9 @@ function OverviewTab({
           <div>
             <h2 className="text-sm font-semibold">Team bounties</h2>
             <p className="text-xs text-muted-foreground">
-              {filteredBounties.length} of {teamBounties.length} posted under{" "}
-              {team.name}
+              Every bounty posted under {team.name}
             </p>
           </div>
-
-          <FilterPanel
-            activeCount={activeFilterCount}
-            onClear={resetFilters}
-            applyLabel={`Show ${filteredBounties.length} bounties`}
-          >
-            <FilterSection label="Status">
-              <div className="flex flex-wrap gap-2">
-                {STATUS_FILTERS.map((f) => (
-                  <FilterChip
-                    key={f.status}
-                    active={statusFilter === f.status}
-                    onClick={() => setStatusFilter(f.status)}
-                    dotClassName={f.dotColor}
-                    count={statusCountFor(f.status)}
-                  >
-                    {f.label}
-                  </FilterChip>
-                ))}
-              </div>
-            </FilterSection>
-
-            <FilterSelect
-              label="Category"
-              value={categoryFilter === "ALL" ? "" : categoryFilter}
-              options={[
-                { value: "", label: "All Categories" },
-                ...categories.map((c) => ({ value: c.name, label: c.name })),
-              ]}
-              onChange={(v) => setCategoryFilter(v === "" ? "ALL" : v)}
-            />
-
-            <div className="space-y-2">
-              <FilterSwitch
-                id="team-show-cancelled"
-                label="Show cancelled"
-                checked={showCancelled}
-                onCheckedChange={setShowCancelled}
-              />
-              {(pendingSuggestionCount > 0 || suggestionOnly) && (
-                <FilterSwitch
-                  id="team-suggestion-only"
-                  label="Suggestion review only"
-                  hint={`${pendingSuggestionCount} pending`}
-                  checked={suggestionOnly}
-                  onCheckedChange={setSuggestionOnly}
-                />
-              )}
-            </div>
-          </FilterPanel>
         </div>
 
         <Table>
@@ -1200,27 +1048,8 @@ function OverviewTab({
                   </p>
                 </TableCell>
               </TableRow>
-            ) : filteredBounties.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={canManage ? 8 : 7}
-                  className="text-center py-12"
-                >
-                  <p className="text-sm text-muted-foreground">
-                    No bounties match these filters.
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-3"
-                    onClick={resetFilters}
-                  >
-                    Clear filters
-                  </Button>
-                </TableCell>
-              </TableRow>
             ) : (
-              filteredBounties.map((bounty) => {
+              teamBounties.map((bounty) => {
                 const bountyApps = applications.filter(
                   (a) => a.bountyId === bounty.id,
                 );
@@ -1281,11 +1110,8 @@ function OverviewTab({
                             <span className="text-[11px] text-muted-foreground">
                               ·
                             </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              <ZecAmount
-                                amount={bounty.bountyAmount}
-                                className="h-3 w-3"
-                              />
+                            <span className="text-[11px] tabular-nums text-muted-foreground">
+                              {bounty.bountyAmount.toLocaleString()} ZEC
                             </span>
                           </div>
                         </div>
@@ -1370,10 +1196,7 @@ function OverviewTab({
                       />
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-right tabular-nums text-sm">
-                      <ZecAmount
-                        amount={bounty.bountyAmount}
-                        className="h-4 w-4"
-                      />
+                      {bounty.bountyAmount.toLocaleString()} ZEC
                     </TableCell>
                     {canManage && (
                       <TableCell className="text-right pr-4 sm:pr-6">
@@ -1475,11 +1298,8 @@ function OverviewTab({
                 </div>
               </div>
               {managingBounty && (
-                <span className="text-xs text-muted-foreground flex-shrink-0">
-                  <ZecAmount
-                    amount={managingBounty.bountyAmount}
-                    className="h-3 w-3"
-                  />
+                <span className="text-xs tabular-nums text-muted-foreground flex-shrink-0">
+                  {managingBounty.bountyAmount.toLocaleString()} ZEC
                 </span>
               )}
             </div>
@@ -1614,11 +1434,8 @@ function OverviewTab({
                 </div>
               </div>
               {managingBounty && (
-                <span className="text-xs text-muted-foreground flex-shrink-0">
-                  <ZecAmount
-                    amount={managingBounty.bountyAmount}
-                    className="h-3 w-3"
-                  />
+                <span className="text-xs tabular-nums text-muted-foreground flex-shrink-0">
+                  {managingBounty.bountyAmount.toLocaleString()} ZEC
                 </span>
               )}
             </div>
@@ -1837,15 +1654,8 @@ function BountyProgramTab({
   teamBountiesLoading: boolean;
   canManage: boolean;
 }) {
-  const { teamBountiesHasMore } = useBounty();
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  const {
-    pageItems: pagedBounties,
-    page,
-    totalPages,
-    setPage,
-  } = usePagination(teamBounties, 12);
 
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -1865,7 +1675,7 @@ function BountyProgramTab({
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-3 imd:grid-cols-3">
-            {pagedBounties.map((bounty) => (
+            {teamBounties.map((bounty) => (
               <BountyCard
                 key={bounty.id}
                 bounty={bounty}
@@ -1878,14 +1688,6 @@ function BountyProgramTab({
             ))}
           </div>
         )}
-
-        <Pagination
-          page={page}
-          totalPages={totalPages}
-          onPageChange={setPage}
-          hasMore={!!teamBountiesHasMore[team.id]}
-          className="pt-4"
-        />
       </div>
 
       <div className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[300px] xl:w-[340px]">
@@ -1899,20 +1701,6 @@ function BountyProgramTab({
       />
     </div>
   );
-}
-
-const RECENT_LIMIT = 5;
-
-function newest<T>(
-  items: T[],
-  getDate: (item: T) => string | Date,
-  limit = RECENT_LIMIT,
-) {
-  return [...items]
-    .sort(
-      (a, b) => new Date(getDate(b)).getTime() - new Date(getDate(a)).getTime(),
-    )
-    .slice(0, limit);
 }
 
 function TeamActivityFeed({
@@ -1957,15 +1745,6 @@ function TeamActivityFeed({
     (a) => a.status === "pending",
   );
   const pendingSubmissions = submissions.filter((s) => s.status === "pending");
-
-  const recentApplications = useMemo(
-    () => newest(applications, (a) => a.appliedAt),
-    [applications],
-  );
-  const recentSubmissions = useMemo(
-    () => newest(submissions, (s) => s.submittedAt),
-    [submissions],
-  );
 
   const handleAccept = async (id: string) => {
     setActioningId(id);
@@ -2025,10 +1804,10 @@ function TeamActivityFeed({
       {applications.length > 0 && (
         <div>
           <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            Applications ({recentApplications.length} of {applications.length})
+            Applications ({applications.length})
           </h4>
           <div className="space-y-2">
-            {recentApplications.map((app) => (
+            {applications.map((app) => (
               <div key={app.id} className="rounded-lg border bg-muted/20 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -2081,10 +1860,10 @@ function TeamActivityFeed({
       {submissions.length > 0 && (
         <div>
           <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            Submissions ({recentSubmissions.length} of {submissions.length})
+            Submissions ({submissions.length})
           </h4>
           <div className="space-y-2">
-            {recentSubmissions.map((sub) => (
+            {submissions.map((sub) => (
               <div key={sub.id} className="rounded-lg border bg-muted/20 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -2156,349 +1935,7 @@ function TeamActivityFeed({
   );
 }
 
-function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
-  const {
-    currentUser,
-    recoveryApprovals,
-    fetchRecoveryApproval,
-    requestRecoveryApproval,
-    approveRecoveryApproval,
-    cancelRecoveryApproval,
-    requestTeamRecoveryOtp,
-    verifyTeamRecoveryOtp,
-  } = useBounty();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const approval = recoveryApprovals[team.id] ?? null;
-
-  useEffect(() => {
-    fetchRecoveryApproval(team.id);
-  }, [team.id]);
-
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await fn();
-    } catch (e: any) {
-      setError(e?.message ?? "Something went wrong");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const wrap = (children: React.ReactNode) => (
-    <div className="space-y-3 rounded-xl border bg-card p-5">
-      <h3 className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-        Recovery information
-      </h3>
-      {children}
-      {error && <p className="text-xs text-destructive">{error}</p>}
-    </div>
-  );
-
-  if (!approval) {
-    if (!isOwner) {
-      return wrap(
-        <p className="text-xs text-muted-foreground">
-          The owner can request access to the seed phrase. You'll be asked to
-          approve with your passkey.
-        </p>,
-      );
-    }
-    const eligible = team.members.filter(
-      (m) => m.role === "OWNER" || m.role === "ADMIN",
-    ).length;
-    const needed = Math.min(3, eligible);
-    return wrap(
-      <>
-        <p className="text-xs text-muted-foreground">
-          Viewing the seed phrase needs passkey approval from {needed} of{" "}
-          {eligible} owners/admins
-          {eligible < 3
-            ? " (all of them, since the team has fewer than 3)"
-            : ""}
-          .
-        </p>
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => run(() => requestRecoveryApproval(team.id))}
-        >
-          {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-          Request approval
-        </Button>
-      </>,
-    );
-  }
-
-  const isRequester = approval.requesterId === currentUser?.id;
-  const iSigned = !!currentUser && approval.signedIds.includes(currentUser.id);
-  const canSign =
-    !!currentUser && approval.approvers.some((a) => a.id === currentUser.id);
-
-  if (approval.status === "APPROVED" && isRequester) {
-    return wrap(
-      <>
-        <p className="text-xs text-muted-foreground">
-          Approved. Verify by email to reveal. This expires shortly and works
-          once.
-        </p>
-        <RecoveryPanel
-          key={approval.id}
-          requestOtp={() => requestTeamRecoveryOtp(team.id, approval.id)}
-          verifyOtp={(otp) => verifyTeamRecoveryOtp(team.id, otp, approval.id)}
-        />
-      </>,
-    );
-  }
-
-  return wrap(
-    <>
-      <div className="flex items-center justify-between text-sm">
-        <span className="font-medium">
-          {approval.status === "APPROVED"
-            ? "Approved, waiting for the requester"
-            : `${approval.signedIds.length} / ${approval.threshold} signed`}
-        </span>
-        <span className="text-[11px] text-muted-foreground">
-          Expires {format(new Date(approval.expiresAt), "HH:mm")}
-        </span>
-      </div>
-      <div className="divide-y rounded-lg border">
-        {approval.approvers.map((a) => (
-          <div
-            key={a.id}
-            className="flex items-center justify-between px-3 py-2"
-          >
-            <span className="text-sm">{displayName(a as any)}</span>
-            {approval.signedIds.includes(a.id) ? (
-              <CheckCircle2 className="h-4 w-4 text-green-600" />
-            ) : (
-              <Clock className="h-4 w-4 text-muted-foreground" />
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="flex gap-2">
-        {approval.status === "OPEN" && canSign && !iSigned && (
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => run(() => approveRecoveryApproval(team.id))}
-          >
-            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-            Approve with passkey
-          </Button>
-        )}
-        {isRequester && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              run(() => cancelRecoveryApproval(team.id, approval.id))
-            }
-          >
-            Cancel request
-          </Button>
-        )}
-      </div>
-    </>,
-  );
-}
-
-type ActivityEvent = {
-  id: number;
-  at: string;
-  event: string;
-  actorId: string | null;
-  data: {
-    candidateId?: string;
-    executorId?: string;
-    revealerId?: string;
-    totalZat?: number;
-    itemCount?: number;
-    wasStatus?: string;
-  };
-};
-
-function PasskeyActivityTab({ team }: { team: Team }) {
-  const [view, setView] = useState<"payout" | "recovery">("payout");
-
-  const [events, setEvents] = useState<ActivityEvent[]>([]);
-  const [users, setUsers] = useState<Record<string, any>>({});
-  const [cursor, setCursor] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = async (next?: number | null, kind = view) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const q = `?kind=${kind}${next ? `&cursor=${next}` : ""}`;
-      const json = await api(`/teams/${team.id}/passkey-activity${q}`);
-      setEvents((prev) => (next ? [...prev, ...json.events] : json.events));
-      setUsers((prev) => ({ ...prev, ...json.users }));
-      setCursor(json.nextCursor);
-    } catch (e: any) {
-      setError(e?.message ?? "Failed to load activity");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    setEvents([]);
-    setCursor(null);
-    load();
-  }, [team.id, view]);
-
-  const name = (id?: string | null) =>
-    id && users[id] ? displayName(users[id]) : "Someone";
-
-  const kind = (e: string) =>
-    e.startsWith("recovery.")
-      ? "Recovery"
-      : e.startsWith("key.")
-        ? "Passkey"
-        : "Payout";
-
-  const describeEvent = (e: ActivityEvent) => {
-    const d = e.data;
-    const zec =
-      d.totalZat !== undefined ? ` · ${(d.totalZat / 1e8).toFixed(4)} ZEC` : "";
-    switch (e.event) {
-      case "round.opened":
-        return `opened a payout round (${d.itemCount ?? "?"} bounties${zec})`;
-      case "vote.cast":
-        return `voted for ${name(d.candidateId)} to process a payout`;
-      case "round.decided":
-        return `cast the deciding vote: ${name(d.executorId)} will process the payout`;
-      case "round.cancelled":
-        return `cancelled a payout round${d.wasStatus ? ` (was ${d.wasStatus})` : ""}`;
-      case "round.executed":
-        return `executed a payout (${d.itemCount ?? "?"} bounties)`;
-      case "recovery.requested":
-        return "opened a seed phrase access request";
-      case "recovery.vote":
-        return `approved ${name(d.revealerId)} viewing the seed phrase`;
-      case "recovery.approved":
-        return `gave the final approval: ${name(d.revealerId)} may view the seed phrase`;
-      case "recovery.cancelled":
-        return "cancelled a seed phrase access request";
-      case "recovery.otp_sent":
-        return "requested the email code to view the seed phrase";
-      case "recovery.revealed":
-        return "viewed the seed phrase";
-      case "key.enrolled":
-        return "enrolled a payout passkey";
-      case "key.revoked":
-        return "revoked a payout passkey";
-      default:
-        return e.event.replace(/[._]/g, " ");
-    }
-  };
-
-  return (
-    <div>
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-semibold">Passkey activity</h2>
-          <p className="text-xs text-muted-foreground">
-            Payout votes and seed phrase access, from the tamper-evident audit
-            log.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={loading}
-          onClick={() => load()}
-        >
-          {loading ? (
-            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-          ) : (
-            <RefreshCw className="mr-1.5 h-4 w-4" />
-          )}
-          Refresh
-        </Button>
-      </div>
-
-      <div className="mb-4 flex w-fit items-center gap-1 rounded-lg border bg-muted/40 p-1">
-        {(
-          [
-            ["payout", "Payout activity"],
-            ["recovery", "Recovery activity"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setView(key)}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              view === key
-                ? "bg-background shadow-sm text-foreground"
-                : "text-muted-foreground"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {error && <p className="mb-3 text-xs text-destructive">{error}</p>}
-
-      {events.length === 0 && !loading ? (
-        <p className="rounded-xl border border-dashed bg-muted/20 px-4 py-10 text-center text-sm text-muted-foreground">
-          No {view} activity yet.
-        </p>
-      ) : (
-        <div className="divide-y rounded-xl border bg-card">
-          {events.map((e) => (
-            <div key={e.id} className="flex items-start gap-3 px-4 py-3">
-              <Avatar className="h-8 w-8 shrink-0 border">
-                <AvatarImage
-                  src={(e.actorId && users[e.actorId]?.avatar) || undefined}
-                />
-                <AvatarFallback className="text-[10px]">
-                  {initials(name(e.actorId))}
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm">
-                  <span className="font-medium">{name(e.actorId)}</span>{" "}
-                  {describeEvent(e)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {format(new Date(e.at), "MMM d, yyyy 'at' HH:mm")}
-                </p>
-              </div>
-              <Badge variant="outline" className="shrink-0 text-[10px]">
-                {kind(e.event)}
-              </Badge>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {cursor && (
-        <div className="mt-3 flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading}
-            onClick={() => load(cursor)}
-          >
-            Load more
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function LeadersTab({ team, canManage }: { team: Team; canManage: boolean }) {
+function MembersTab({ team, canManage }: { team: Team; canManage: boolean }) {
   const { addTeamMembers, removeTeamMember, users, fetchUsers } = useBounty();
   const [showInvite, setShowInvite] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState("");
@@ -2533,7 +1970,7 @@ function LeadersTab({ team, canManage }: { team: Team; canManage: boolean }) {
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-muted-foreground">
           {team.members.length}{" "}
-          {team.members.length === 1 ? "leader" : "leaders"}
+          {team.members.length === 1 ? "member" : "members"}
         </h2>
         {canManage && (
           <Button
@@ -2541,7 +1978,7 @@ function LeadersTab({ team, canManage }: { team: Team; canManage: boolean }) {
             size="sm"
             onClick={() => setShowInvite(true)}
           >
-            <UserPlus className="mr-1.5 h-4 w-4" /> Invite leader
+            <UserPlus className="mr-1.5 h-4 w-4" /> Invite member
           </Button>
         )}
       </div>
@@ -2996,14 +2433,10 @@ function TreasuryTab({
   team,
   teamBounties,
   canManage,
-  isOwner,
-  isTeamLeader,
 }: {
   team: Team;
   teamBounties: Bounty[];
   canManage: boolean;
-  isOwner: boolean;
-  isTeamLeader: boolean;
 }) {
   const {
     deleteTeamWallet,
@@ -3021,8 +2454,6 @@ function TreasuryTab({
     teamSyncStatusLoading,
     teamSyncStatusError,
     fetchTeamSyncStatus,
-    requestTeamRecoveryOtp,
-    verifyTeamRecoveryOtp,
   } = useBounty();
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -3221,7 +2652,6 @@ function TreasuryTab({
             <h3 className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
               Wallet details
             </h3>
-            {isTeamLeader && <TeamRecoveryGate team={team} isOwner={isOwner} />}
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-muted-foreground">Account name</dt>
