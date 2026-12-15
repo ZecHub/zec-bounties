@@ -230,7 +230,7 @@ export function HeroCarousel({
             } as React.CSSProperties}
             className="absolute inset-0 flex h-full flex-col justify-between border px-4 pt-4 pb-8 imd:flex-row imd:items-center imd:px-7 imd:py-5"
           >
-            {slide.id === "christmas" && activeSlide && !reducedMotion && (
+            {christmasActive && activeSlide && !reducedMotion && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
