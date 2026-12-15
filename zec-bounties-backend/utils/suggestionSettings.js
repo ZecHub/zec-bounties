@@ -20,11 +20,10 @@ async function loadSettings() {
   const mode = VALID_MODES.has(map.suggestionMode)
     ? map.suggestionMode
     : DEFAULT_MODE;
-  const threshold = Math.max(
-    0,
-    parseInt(map.suggestionThreshold ?? String(DEFAULT_THRESHOLD), 10) ||
-      DEFAULT_THRESHOLD,
-  );
+  const stored = parseInt(map.suggestionThreshold, 10);
+  const threshold = Number.isNaN(stored)
+    ? DEFAULT_THRESHOLD
+    : Math.max(0, stored);
 
   cache = { mode, threshold };
   cacheAt = now;

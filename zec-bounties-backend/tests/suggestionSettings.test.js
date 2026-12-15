@@ -35,4 +35,12 @@ describe("suggestionSettings", { skip: !hasDb }, () => {
     // restore default
     await setSuggestionSettings({ mode: "threshold", threshold: 5 });
   });
+
+  it("keeps a threshold of 0 instead of falling back to 5", async () => {
+    await setSuggestionSettings({ mode: "threshold", threshold: 0 });
+    const s = await getSuggestionSettings();
+    assert.equal(s.threshold, 0);
+
+    await setSuggestionSettings({ mode: "threshold", threshold: 5 });
+  });
 });
