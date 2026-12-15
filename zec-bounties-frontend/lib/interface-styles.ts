@@ -10,12 +10,12 @@ export const INTERFACE_STYLES: InterfaceStyle[] = [
   {
     id: "reader",
     name: "Reader",
-    description: "Downloaded frontend",
+    description: "Wiki consistent design",
   },
   {
     id: "classic",
     name: "Classic",
-    description: "Workspace frontend",
+    description: "The standard zechub look",
   },
 ];
 
