@@ -38,6 +38,7 @@ async function openBoard(
     rows?: ReturnType<typeof bounty>[];
     teams?: Array<{ id: string; name: string }>;
     path?: string;
+    guest?: boolean;
   } = {},
 ) {
   const rows = options.rows ?? Array.from({ length: count }, (_, i) => bounty(i + 1));
@@ -45,11 +46,12 @@ async function openBoard(
   let socket: WebSocketRoute | undefined;
 
   await page.addInitScript((user) => {
+    if (!user) return;
     localStorage.setItem("authToken", "pagination-fixture-token");
     localStorage.setItem("currentUser", JSON.stringify(user));
     // Avoid prompting for notification permission during the test.
     localStorage.setItem("zecBountiesPushAttempted", String(Date.now()));
-  }, user);
+  }, options.guest ? null : user);
 
   await page.routeWebSocket("ws://localhost:9000/**", (ws) => { socket = ws; });
   await page.routeWebSocket("ws://localhost:9001/**", (ws) => { socket = ws; });
@@ -62,7 +64,7 @@ async function openBoard(
 
     let json: unknown = [];
     if (url.pathname === "/api/notifications") json = { notifications: [], unreadCount: 0 };
-    if (url.pathname === "/auth/me") json = { user };
+    if (url.pathname === "/auth/me") json = { user: options.guest ? null : user };
     if (url.pathname === "/api/bounties/categories") {
       json = [{ id: "Web Development", name: "Web Development" }];
     }
@@ -100,9 +102,9 @@ async function openBoard(
   });
 
   await page.goto(options.path ?? "/home");
-  // Default status view is Open, so the heading is "Open Bounties".
-  await expect(page.getByRole("heading", { name: "Open Bounties" })).toBeVisible();
-  await expect.poll(() => Boolean(socket)).toBe(true);
+  const heading = options.guest ? "Browse Bounties" : "Open Bounties";
+  await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+  if (!options.guest) await expect.poll(() => Boolean(socket)).toBe(true);
 
   // React Strict Mode may run the initial fetch twice in development.
   expect(requestedPages.every((pageNumber) => pageNumber === 1)).toBe(true);
@@ -140,6 +142,67 @@ async function selectFilter(page: Page, label: string, optionLabel: string) {
   await page.getByRole("option", { name: optionLabel }).click();
 }
 
+
+test("shares each status tab and returns to the default Open URL", async ({ page }) => {
+  const rows = ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELLED"].map(
+    (status, i) => ({ ...bounty(i + 1), status }),
+  );
+  await openBoard(page, rows.length, { rows });
+
+  for (const [label, status, index] of [
+    ["In progress", "assigned", 2],
+    ["In review", "in_review", 3],
+    ["Done", "done", 4],
+    ["Cancelled", "cancelled", 5],
+    ["All", "all", null],
+  ] as const) {
+    await selectStatus(page, label);
+    await expect(page).toHaveURL(`/home?status=${status}`);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: `${label} Bounties` })).toBeVisible();
+    await expect(cards(page)).toHaveCount(index === null ? rows.length : 1);
+    if (index !== null) await expect(cards(page)).toHaveText(bounty(index).title);
+  }
+
+  await selectStatus(page, "Open");
+  await expect(page).toHaveURL("/home");
+  await expect(cards(page)).toHaveText(bounty(1).title);
+});
+
+test("a public mobile link combines status and search and ignores unknown tabs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const rows = [
+    { ...bounty(1), description: "wallet" },
+    // Shared links must find a match beyond the first API page.
+    ...Array.from({ length: 22 }, (_, i) => bounty(i + 4)),
+    { ...bounty(2), status: "DONE", description: "wallet" },
+    { ...bounty(3), status: "DONE", description: "translation" },
+  ];
+  await openBoard(page, rows.length, { rows, guest: true, path: "/?q=wallet&status=done" });
+  await expect(cards(page)).toHaveText(bounty(2).title);
+  await expect(page.getByText(/Could not load all bounties/)).toHaveCount(0);
+  await selectStatus(page, "All");
+  await expect(page).toHaveURL("/?q=wallet&status=all");
+  await expect(cards(page)).toHaveCount(2);
+  await page.goto("/?q=wallet&status=unknown");
+  await expect(cards(page)).toHaveText(bounty(1).title);
+});
+
+test("a hunter opening a public link keeps the shared status and filters", async ({ page }) => {
+  const rows = [
+    bounty(1),
+    { ...bounty(2), status: "IN_REVIEW", description: "wallet" },
+    { ...bounty(3), status: "IN_REVIEW", description: "translation" },
+  ];
+  await openBoard(page, rows.length, { rows });
+  await page.goto("/?q=wallet&status=in_review");
+  await expect(page).toHaveURL("/home?q=wallet&status=in_review");
+  await expect(cards(page)).toHaveText(bounty(2).title);
+  await openFilters(page);
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await expect(page).toHaveURL("/home");
+  await expect(cards(page)).toHaveText(bounty(1).title);
+});
 
 test("combines shareable bounty filters and keeps them when reopened on mobile", async ({ page }) => {
   const rows = Array.from({ length: 10 }, (_, index) => {

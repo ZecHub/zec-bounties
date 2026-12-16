@@ -29,6 +29,8 @@ import {
 } from "@/components/filter-panel";
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
+  STATUS_VIEWS,
+  boardStatusView,
   filterAndSortBounties,
   readBountyBoardFilters,
   writeBountyBoardFilters,
@@ -37,27 +39,6 @@ import {
 import { HeroCarousel } from "@/components/hero-carousel";
 import { ZecIcon } from "@/components/zec-icon";
 import { LeaderboardSection } from "@/components/leaderboard-section";
-
-type StatusView =
-  | "open"
-  | "assigned"
-  | "in_review"
-  | "done"
-  | "cancelled"
-  | "all";
-
-const STATUS_VIEWS: {
-  value: StatusView;
-  label: string;
-  status: BountyStatus | null; // null = every status
-}[] = [
-  { value: "open", label: "Open", status: "TO_DO" },
-  { value: "assigned", label: "In progress", status: "IN_PROGRESS" },
-  { value: "in_review", label: "In review", status: "IN_REVIEW" },
-  { value: "done", label: "Done", status: "DONE" },
-  { value: "cancelled", label: "Cancelled", status: "CANCELLED" },
-  { value: "all", label: "All", status: null },
-];
 
 // Windows 98-style defrag map colors
 const DEFRAG_STATUS_COLORS: Record<BountyStatus, string> = {
@@ -127,14 +108,12 @@ export default function RootPage() {
   const filterLoadStarted = useRef(false);
   const [page, setPage] = useState(1);
   const listTopRef = useRef<HTMLDivElement | null>(null);
-  const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
   const [viewMode, setViewMode] = useState<"list" | "defrag">("list");
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-  const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
-  const statusLabel = statusView === "all" ? "All" : activeStatus.label;
+  const { value: statusView, label: statusLabel } = boardStatusView(filters.status);
 
   const {
     category: activeCategory,
@@ -174,7 +153,7 @@ export default function RootPage() {
         router.replace("/onboarding"); // legacy role — push through onboarding to become HUNTER
         break;
       case "HUNTER":
-        router.replace("/home");
+        router.replace(searchParamString ? `/home?${searchParamString}` : "/home");
         break;
       case "TEAM":
         router.replace("/teams");
@@ -187,7 +166,7 @@ export default function RootPage() {
         router.replace("/home");
         break;
     }
-  }, [currentUser, isLoading, router]);
+  }, [currentUser, isLoading, router, searchParamString]);
 
   // On load / when the URL param changes, open the matching bounty
   useEffect(() => {
@@ -221,7 +200,6 @@ export default function RootPage() {
     filters.minReward != null ||
     filters.maxReward != null ||
     filters.deadline !== "" ||
-    filters.status !== "" ||
     filters.sort !== "newest";
   const useOpenFeed = statusView === "open" && !hasActiveFilters;
   const requiresCompleteResults = hasActiveFilters || statusView !== "open";
@@ -257,11 +235,8 @@ export default function RootPage() {
   }, [categoryFilteredBounties]);
 
   const shownBounties = useMemo(
-    () =>
-      filterAndSortBounties(sourceBounties, { ...filters, status: "" }).filter(
-        (b) => activeStatus.status === null || b.status === activeStatus.status,
-      ),
-    [sourceBounties, filters, activeStatus],
+    () => filterAndSortBounties(sourceBounties, filters),
+    [sourceBounties, filters],
   );
 
   const totalPages = Math.max(1, Math.ceil(shownBounties.length / PAGE_SIZE));
@@ -334,7 +309,7 @@ export default function RootPage() {
     filters.minReward != null,
     filters.maxReward != null,
     filters.deadline !== "",
-    filters.status !== "",
+    statusView !== "open",
     filters.sort !== "newest",
   ].filter(Boolean).length;
 
@@ -355,6 +330,9 @@ export default function RootPage() {
   const canLoadMore = sourceHasMore && !requiresCompleteResults;
 
   useEffect(() => {
+    // The provider starts its first page during auth. A competing request
+    // here can be superseded and leave a shared link with only page one.
+    if (isLoading || currentUser) return;
     if (!requiresCompleteResults) {
       filterLoadStarted.current = false;
       setFilterLoadError(false);
@@ -368,6 +346,8 @@ export default function RootPage() {
       if (!loaded) setFilterLoadError(true);
     });
   }, [
+    isLoading,
+    currentUser,
     requiresCompleteResults,
     hasMoreBounties,
     bountiesLoading,
@@ -642,7 +622,7 @@ export default function RootPage() {
                 <FilterChip
                   key={v.value}
                   active={statusView === v.value}
-                  onClick={() => setStatusView(v.value)}
+                  onClick={() => updateFilter("status", v.value)}
                 >
                   {v.label}
                 </FilterChip>

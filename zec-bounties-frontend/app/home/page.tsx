@@ -35,6 +35,8 @@ import { useBounty } from "@/lib/bounty-context";
 import type { BountyStatus } from "@/lib/types";
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
+  STATUS_VIEWS,
+  boardStatusView,
   filterAndSortBounties,
   readBountyBoardFilters,
   writeBountyBoardFilters,
@@ -124,27 +126,6 @@ const DEADLINE_PRESETS = [
   { label: "This month", days: 30 },
 ];
 
-type StatusView =
-  | "open"
-  | "assigned"
-  | "in_review"
-  | "done"
-  | "cancelled"
-  | "all";
-
-const STATUS_VIEWS: {
-  value: StatusView;
-  label: string;
-  status: BountyStatus | null; // null = every status
-}[] = [
-  { value: "open", label: "Open", status: "TO_DO" },
-  { value: "assigned", label: "In progress", status: "IN_PROGRESS" },
-  { value: "in_review", label: "In review", status: "IN_REVIEW" },
-  { value: "done", label: "Done", status: "DONE" },
-  { value: "cancelled", label: "Cancelled", status: "CANCELLED" },
-  { value: "all", label: "All", status: null },
-];
-
 function HomeContent() {
   const taskCreationBlocked = useTaskCreationBlocked();
   const { bountyQuota } = useBounty();
@@ -187,13 +168,10 @@ function HomeContent() {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-  const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
-
   const [page, setPage] = useState(1);
   const listTopRef = useRef<HTMLDivElement | null>(null);
 
-  const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
-  const statusLabel = statusView === "all" ? "All" : activeStatus.label;
+  const { value: statusView, label: statusLabel } = boardStatusView(filters.status);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -284,7 +262,6 @@ function HomeContent() {
     filters.minReward != null ||
     filters.maxReward != null ||
     filters.deadline !== "" ||
-    filters.status !== "" ||
     filters.sort !== "newest";
   const useOpenFeed =
     !activeTeamId && statusView === "open" && !hasActiveFilters;
@@ -329,17 +306,9 @@ function HomeContent() {
     return counts;
   }, [categoryFilteredBounties]);
 
-  const filteredBounties = useMemo(
+  const shownBounties = useMemo(
     () => filterAndSortBounties(sourceBounties, filters),
     [sourceBounties, filters],
-  );
-
-  const shownBounties = useMemo(
-    () =>
-      filterAndSortBounties(sourceBounties, { ...filters, status: "" }).filter(
-        (b) => activeStatus.status === null || b.status === activeStatus.status,
-      ),
-    [sourceBounties, filters, activeStatus],
   );
 
   const totalPages = Math.max(1, Math.ceil(shownBounties.length / PAGE_SIZE));
@@ -367,9 +336,9 @@ function HomeContent() {
     () =>
       KANBAN_COLUMNS.map((col) => ({
         ...col,
-        bounties: filteredBounties.filter((b) => b.status === col.status),
+        bounties: shownBounties.filter((b) => b.status === col.status),
       })),
-    [filteredBounties],
+    [shownBounties],
   );
 
   const defragBounties = useMemo(() => {
@@ -453,7 +422,7 @@ function HomeContent() {
     filters.minReward != null,
     filters.maxReward != null,
     filters.deadline !== "",
-    filters.status !== "",
+    statusView !== "open",
     filters.teamId !== "",
     filters.sort !== "newest",
   ].filter(Boolean).length;
@@ -836,7 +805,7 @@ function HomeContent() {
                   <FilterChip
                     key={v.value}
                     active={statusView === v.value}
-                    onClick={() => setStatusView(v.value)}
+                    onClick={() => updateFilter("status", v.value)}
                   >
                     {v.label}
                   </FilterChip>
