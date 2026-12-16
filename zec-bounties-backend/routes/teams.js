@@ -84,6 +84,7 @@ const {
   OPEN_TTL_MS,
 } = require("../utils/recoveryApprovals");
 const { appendAudit } = require("../utils/payoutAudit");
+const { escapeHtml } = require("../helpers/email");
 
 const prisma = new PrismaClient();
 const router = express.Router();
@@ -253,6 +254,7 @@ async function teardownTeamWallet(teamId, wallet) {
   // Sweeps rows owned by non-members (e.g. a global admin who created it)
   await prisma.zcashParams.deleteMany({ where: { teamId } });
   await prisma.teamWallet.delete({ where: { teamId } });
+  await delCache(`team-donation-address:${teamId}`);
 }
 
 async function canDeleteTeamWallet(teamId, req) {
@@ -345,15 +347,6 @@ function requireGlobalAdmin(req, res) {
  * team, and the public teams listing.
  */
 async function invalidateTeamBounties(teamId) {
-  const bounties = await prisma.bounty.findMany({
-    where: {
-      teamId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
   await Promise.all([
     deleteCacheByPattern("bounties:*"),
     bumpVersion("bounties"),
@@ -545,15 +538,6 @@ const maskEmail = (email) => {
   const [user, domain] = email.split("@");
   return `${user.slice(0, 2)}***@${domain}`;
 };
-
-const escapeHtml = (s) =>
-  String(s).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
 
 async function sendTeamRecoveryOtpEmail(email, name, walletName, otp) {
   await sendMail({
@@ -1202,6 +1186,15 @@ router.post(
       const canAssignOthers = ["ADMIN", "TEAM"].includes(req.user.role);
       const resolvedAssignee =
         canAssignOthers && assignee !== "none" ? assignee : null;
+      if (resolvedAssignee) {
+        const leader = await getTeamMember(teamId, resolvedAssignee);
+        if (leader) {
+          return res.status(400).json({
+            error:
+              "Team leaders can't be assigned to their own team's bounties",
+          });
+        }
+      }
       const bounty = await createBountyWithQuota(req.user, {
         data: {
           title,
@@ -1307,8 +1300,8 @@ router.post(
                   subject: `New Bounty Created: ${bounty.title}`,
                   text: `A new bounty has been created for ${team.name}.\n\nTitle: ${bounty.title}\nAmount: ${bounty.bountyAmount}`,
                   html: `
-                  <h2>New Bounty Created — ${team.name}</h2>
-                  <p><strong>Title:</strong> ${bounty.title}</p>
+                  <h2>New Bounty Created — ${escapeHtml(team.name)}</h2>
+                  <p><strong>Title:</strong> ${escapeHtml(bounty.title)}</p>
                   <p><strong>Amount:</strong> ${bounty.bountyAmount} ZEC</p>
                 `,
                 }),
@@ -2170,6 +2163,7 @@ router.post("/:teamId/members", authenticate, async (req, res) => {
       req.user.id,
       { membersOnly: true },
     );
+    await bumpVersion("bounties");
 
     res.status(201).json({
       members,
@@ -2288,6 +2282,13 @@ router.delete("/:teamId/members/:userId", authenticate, async (req, res) => {
         .json({ error: "The team owner cannot be removed" });
     }
 
+    if (targetMember?.role === "OWNER" && req.user.role !== "ADMIN") {
+      return res.status(409).json({
+        error:
+          "The team owner can't leave. Delete the team, or ask a platform admin to reassign ownership.",
+      });
+    }
+
     await prisma.teamMember.delete({
       where: {
         teamId_userId: {
@@ -2317,6 +2318,7 @@ router.delete("/:teamId/members/:userId", authenticate, async (req, res) => {
       req.user.id,
       { membersOnly: true, extraUserIds: [userId] },
     );
+    await bumpVersion("bounties");
 
     res.json({
       message: "Member removed successfully",
@@ -3193,6 +3195,35 @@ router.post(
 
       const settledAt = new Date();
       const alreadySettled = new Error("already-settled");
+
+      if (outcome === "broadcast") {
+        const wallet = await prisma.teamWallet.findUnique({
+          where: { teamId },
+        });
+        if (!wallet) {
+          return res
+            .status(404)
+            .json({ error: "No wallet found for this team" });
+        }
+        let history;
+        try {
+          history = await executeZingoCliTransactions(
+            await buildTeamParams(teamId, wallet),
+          );
+        } catch (err) {
+          console.error("Resolve: wallet history unavailable:", err);
+          return res.status(502).json({
+            error:
+              "Couldn't read wallet history to verify the txid. Try again.",
+          });
+        }
+        const needle = txid.trim().toLowerCase();
+        if (!JSON.stringify(history).toLowerCase().includes(needle)) {
+          return res.status(400).json({
+            error: "That txid was not found in this team wallet's history",
+          });
+        }
+      }
 
       try {
         await prisma.$transaction(async (tx) => {
