@@ -147,27 +147,32 @@ router.get("/github/callback", async (req, res) => {
       });
 
       if (byEmail) {
-        // Existing account (e.g. a migrated legacy one) with no GitHub link yet.
-        // Don't auto-link or log in as it. Send the user to an authenticated link flow.
-        return res.redirect(`${FRONTEND_URL}/login?error=account_exists`);
+        // A verified provider email is the account key. Attach GitHub to the
+        // existing account so either provider can be used on future logins.
+        user = await prisma.user.update({
+          where: { id: byEmail.id },
+          data: { githubId, avatar: githubUser.avatar_url },
+        });
       }
 
-      let nickname = githubUser.login.toLowerCase();
-      const exists = await prisma.user.findUnique({ where: { nickname } });
-      if (exists) {
-        nickname = `${nickname}.${Math.floor(Math.random() * 10000)}`;
-      }
+      if (!user) {
+        let nickname = githubUser.login.toLowerCase();
+        const exists = await prisma.user.findUnique({ where: { nickname } });
+        if (exists) {
+          nickname = `${nickname}.${Math.floor(Math.random() * 10000)}`;
+        }
 
-      user = await prisma.user.create({
-        data: {
-          name: githubUser.name || githubUser.login,
-          nickname,
-          email: primaryEmail,
-          githubId,
-          avatar: githubUser.avatar_url,
-          role: "CLIENT",
-        },
-      });
+        user = await prisma.user.create({
+          data: {
+            name: githubUser.name || githubUser.login,
+            nickname,
+            email: primaryEmail,
+            githubId,
+            avatar: githubUser.avatar_url,
+            role: "CLIENT",
+          },
+        });
+      }
     }
     await invalidateUserDirectory();
 
@@ -177,46 +182,54 @@ router.get("/github/callback", async (req, res) => {
     // Deliver the session token in the URL fragment, not the query string, so
     // the 7-day bearer can't leak via server logs or the Referer header.
     const state = isLoginState(loginState) ? loginState : null;
-    res.redirect(buildCallbackRedirect(FRONTEND_URL, token, state));
+    res.redirect(buildCallbackRedirect(FRONTEND_URL, token, state, "github"));
   } catch (error) {
     console.error("GitHub OAuth error:", error.message);
     res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
   }
 });
 
-// Step 1: the authenticated user clicks "Connect Discord". The frontend FETCHES
-// this with its bearer token in the Authorization header — never in the URL —
-// and we return the Discord authorize URL for it to navigate to. Minting the
-// identity from the authenticated session (req.user.id) rather than a
-// query-string token keeps the 7-day session JWT out of URLs/logs/Referer. The
-// short-lived `state` carries the user id to the callback (a plain GET from
-// Discord that has no auth header of its own).
-router.get("/discord", authenticate, (req, res) => {
-  const state = jwt.sign({ userId: req.user.id }, SECRET, { expiresIn: "10m" });
+// Start Discord OAuth for either an anonymous login or an authenticated link.
+router.get("/discord", (req, res) => {
+  const start = (linkUserId = null) => {
+    const state = crypto.randomBytes(16).toString("hex");
+    res.cookie("dc_state", state, STATE_COOKIE);
+    if (linkUserId) res.cookie("dc_link_user", linkUserId, STATE_COOKIE);
+    else res.clearCookie("dc_link_user");
 
   const params = new URLSearchParams({
     client_id: DISCORD_CLIENT_ID,
     redirect_uri: DISCORD_REDIRECT_URI,
     response_type: "code",
-    scope: "identify",
+    scope: "identify email",
     state,
   });
 
-  res.json({ url: `https://discord.com/api/oauth2/authorize?${params}` });
+    const url = `https://discord.com/api/oauth2/authorize?${params}`;
+    if (linkUserId) return res.json({ url });
+    return res.redirect(url);
+  };
+
+  if (req.headers.authorization) {
+    return authenticate(req, res, () => start(req.user.id));
+  }
+  return start();
 });
 
 router.get("/discord/callback", async (req, res) => {
   const { code, state, error } = req.query;
 
-  if (error || !code || !state) {
-    return res.redirect(`${FRONTEND_URL}/profile?discord=error`);
+  if (!state || state !== req.cookies?.dc_state) {
+    return res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
   }
+  res.clearCookie("dc_state");
+  const linkUserId = req.cookies?.dc_link_user || null;
+  res.clearCookie("dc_link_user");
 
-  let userId;
-  try {
-    ({ userId } = jwt.verify(state, SECRET));
-  } catch {
-    return res.redirect(`${FRONTEND_URL}/profile?discord=expired`);
+  if (error || !code) {
+    return res.redirect(
+      `${FRONTEND_URL}/${linkUserId ? "profile" : "login"}?error=oauth_cancelled`,
+    );
   }
 
   try {
@@ -236,35 +249,72 @@ router.get("/discord/callback", async (req, res) => {
       headers: { Authorization: `Bearer ${tokenResponse.data.access_token}` },
     });
 
-    const { id: discordUserId, username, global_name } = discordUser.data;
+    const { id: discordUserId, username, global_name, email } = discordUser.data;
+    if (!email) {
+      return res.redirect(`${FRONTEND_URL}/login?error=no_email`);
+    }
 
-    const updated = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        discordUserId,
-        discordUsername: username,
-        discordGlobalName: global_name || username,
-        discordConnectedAt: new Date(),
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        discordUserId: true,
-        discordUsername: true,
-        discordGlobalName: true,
-        discordConnectedAt: true,
-      },
+    let user = linkUserId
+      ? await prisma.user.findUnique({ where: { id: linkUserId } })
+      : await prisma.user.findUnique({ where: { discordUserId } });
+    const emailUser = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
     });
 
-    await invalidateUserDirectory();
-    sendUserUpdated(userId, updated);
+    if (linkUserId) {
+      if (!user) return res.redirect(`${FRONTEND_URL}/profile?discord=error`);
+      const owner = await prisma.user.findUnique({ where: { discordUserId } });
+      if (owner && owner.id !== user.id) {
+        return res.redirect(`${FRONTEND_URL}/profile?discord=taken`);
+      }
+    } else if (user && emailUser && user.id !== emailUser.id) {
+      return res.redirect(`${FRONTEND_URL}/login?error=account_mismatch`);
+    } else if (!user) {
+      user = emailUser;
+    }
 
-    res.redirect(`${FRONTEND_URL}/profile?discord=success`);
+    if (!user) {
+      let nickname = username.toLowerCase();
+      if (await prisma.user.findUnique({ where: { nickname } })) {
+        nickname = `${nickname}.${Math.floor(Math.random() * 10000)}`;
+      }
+      user = await prisma.user.create({
+        data: {
+          name: global_name || username,
+          nickname,
+          email,
+          discordUserId,
+          discordUsername: username,
+          discordGlobalName: global_name || username,
+          discordConnectedAt: new Date(),
+          role: "CLIENT",
+        },
+      });
+    } else if (!user.discordUserId) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          discordUserId,
+          discordUsername: username,
+          discordGlobalName: global_name || username,
+          discordConnectedAt: new Date(),
+        },
+      });
+    }
+
+    await invalidateUserDirectory();
+    if (linkUserId) {
+      sendUserUpdated(linkUserId, user);
+      return res.redirect(`${FRONTEND_URL}/profile?discord=success`);
+    }
+
+    const token = signSessionToken(user);
+    res.redirect(`${FRONTEND_URL}/auth/callback?provider=discord#token=${token}`);
   } catch (err) {
     if (err.code === "P2002") {
-      return res.redirect(`${FRONTEND_URL}/profile?discord=taken`);
+      return res.redirect(
+        `${FRONTEND_URL}/${linkUserId ? "profile" : "login"}?discord=taken`,
+      );
     }
     console.error("Discord OAuth error:", err.message);
     res.redirect(`${FRONTEND_URL}/profile?discord=error`);

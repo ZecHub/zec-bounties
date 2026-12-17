@@ -29,6 +29,7 @@ export default function GithubCallback() {
     );
     const token = tokenFromHash || searchParams.get("token");
     const expectedState = readGithubLoginState();
+    const isDiscordLogin = searchParams.get("provider") === "discord";
 
     if (!token) {
       clearGithubLoginState();
@@ -36,7 +37,10 @@ export default function GithubCallback() {
       return;
     }
 
-    if (!expectedState || searchParams.get("state") !== expectedState) {
+    if (
+      !isDiscordLogin &&
+      (!expectedState || searchParams.get("state") !== expectedState)
+    ) {
       clearGithubLoginState();
       router.push("/login?error=invalid_state");
       return;
@@ -65,6 +69,10 @@ export default function GithubCallback() {
       })
       .then((user) => {
         clearGithubLoginState();
+        localStorage.setItem(
+          "lastAuthProvider",
+          searchParams.get("provider") === "discord" ? "discord" : "github",
+        );
         setCurrentUser(user);
         router.push(user.role === "ADMIN" ? "/admin" : "/home");
       })
