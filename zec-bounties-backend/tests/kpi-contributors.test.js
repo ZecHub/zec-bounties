@@ -6,14 +6,12 @@ const vm = require("node:vm");
 
 // Run the registered handler; only Express registration and the database are
 // replaced. Nullable assignees are valid in the Prisma Bounty model.
-async function contributors(rows, chain = "MAIN") {
+async function runKpi(route, db, query, role = "ADMIN") {
   const routes = new Map();
   const router = {
     get(route, ...handlers) { routes.set(route, handlers.at(-1)); },
     patch() {},
   };
-  let query;
-  const db = { bounty: { findMany: async (args) => { query = args; return rows; } } };
   const dependencies = {
     express: { Router: () => router },
     "@prisma/client": { PrismaClient: function () { return db; } },
@@ -29,10 +27,17 @@ async function contributors(rows, chain = "MAIN") {
     },
   }, { filename });
   let body;
-  await routes.get("/contributors-over-time")(
-    { query: { chain }, user: { role: "ADMIN" } },
+  await routes.get(route)(
+    { query, user: { role } },
     { json(value) { body = JSON.parse(JSON.stringify(value)); } },
   );
+  return body;
+}
+
+async function contributors(rows, chain = "MAIN") {
+  let query;
+  const db = { bounty: { findMany: async (args) => { query = args; return rows; } } };
+  const body = await runKpi("/contributors-over-time", db, { chain });
   return { body, query };
 }
 const bounty = (assignee, month) => ({ assignee, completedAt: `${month}-15T12:00:00Z` });
@@ -74,4 +79,45 @@ test("empty data stays empty and chain selection is retained", async () => {
     assert.equal(query.where.status, "DONE");
     assert.equal(query.where.completedAt.not, null);
   }
+});
+
+function rankingDb(amounts) {
+  const users = Object.keys(amounts).map(id => ({
+    id, profileVisibility: { showEarnings: true },
+  }));
+  const rows = users.flatMap(user => amounts[user.id].map(bountyAmount => ({
+    assignee: user.id, assigneeUser: user, status: "DONE",
+    completedAt: "2026-09-10T12:00:00Z", bountyAmount,
+  })));
+  return {
+    user: { findMany: async () => users },
+    bounty: { findMany: async () => rows },
+  };
+}
+
+test("equal ZEC totals reach the ID tiebreaker in both contributor lists", async () => {
+  const db = rankingDb({ bob: [0.1, 0.2], alice: [0.15, 0.15] });
+  for (const [role, all] of [["HUNTER", "false"], ["ADMIN", "true"]]) {
+    const rows = await runKpi("/top-contributors", db, { all }, role);
+    assert.deepEqual(rows.map(r => [r.id, r.completed, r.submitted, r.totalEarned]), [
+      ["alice", 2, 2, 0.3], ["bob", 2, 2, 0.3],
+    ]);
+  }
+});
+
+test("a one-zatoshi lead still outranks an earlier ID", async () => {
+  const db = rankingDb({ alice: [0.1, 0.2], bob: [0.15, 0.15000001] });
+  const rows = await runKpi("/top-contributors", db, {}, "HUNTER");
+  assert.deepEqual(rows.map(r => [r.id, r.totalEarned]), [
+    ["bob", 0.30000001], ["alice", 0.3],
+  ]);
+});
+
+test("hidden earnings stay hidden in both units", async () => {
+  const db = rankingDb({ alice: [0.1, 0.2] });
+  const [first] = await db.bounty.findMany();
+  first.assigneeUser.profileVisibility.showEarnings = false;
+  const [row] = await runKpi("/top-contributors", db, {}, "HUNTER");
+  assert.equal(row.totalEarned, null);
+  assert.equal(Object.hasOwn(row, "earnedZats"), false);
 });

@@ -36,6 +36,21 @@ function getChainFilter(chain) {
   return { chain: "MAIN" };
 }
 
+// Accumulate whole zatoshis so 0.1 + 0.2 and 0.15 + 0.15 tie, even
+// when the client re-sorts the returned ZEC amounts.
+const ZATS_PER_ZEC = 1e8;
+function recordCompletion(stats, amount) {
+  stats.completed += 1;
+  stats.earnedZats += Math.round((amount || 0) * ZATS_PER_ZEC);
+}
+
+function rankContributors(statsByUser) {
+  return Array.from(statsByUser.values(), ({ earnedZats, ...stats }) => ({
+    ...stats,
+    totalEarned: earnedZats / ZATS_PER_ZEC,
+  })).sort(byRank);
+}
+
 // Helper: deterministic total order for ranking contributors.
 function byRank(a, b) {
   return (
@@ -147,7 +162,7 @@ router.get("/top-contributors", authenticate, async (req, res) => {
           completed: 0,
           cancelled: 0,
           submitted: 0,
-          totalEarned: 0,
+          earnedZats: 0,
         });
       });
 
@@ -187,11 +202,10 @@ router.get("/top-contributors", authenticate, async (req, res) => {
           }
         }
 
-        stats.completed += 1;
-        stats.totalEarned += bounty.bountyAmount || 0;
+        recordCompletion(stats, bounty.bountyAmount);
       });
 
-      const sorted = Array.from(userMap.values()).sort(byRank);
+      const sorted = rankContributors(userMap);
       return res.json(redactContributorsForClient(sorted, isAdminUser));
     }
 
@@ -279,7 +293,7 @@ router.get("/top-contributors", authenticate, async (req, res) => {
           completed: 0,
           submitted: 0,
           cancelled: 0,
-          totalEarned: 0,
+          earnedZats: 0,
         });
       }
 
@@ -302,11 +316,10 @@ router.get("/top-contributors", authenticate, async (req, res) => {
         }
       }
 
-      stats.completed += 1;
-      stats.totalEarned += bounty.bountyAmount || 0;
+      recordCompletion(stats, bounty.bountyAmount);
     });
 
-    const sorted = Array.from(userStats.values()).sort(byRank).slice(0, 25);
+    const sorted = rankContributors(userStats).slice(0, 25);
 
     res.json(redactContributorsForClient(sorted, isAdminUser));
   } catch (error) {
