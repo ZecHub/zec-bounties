@@ -16,12 +16,15 @@ const stub = (relative, exports) => {
 let users;
 let members;
 let keys;
+let sentEmails;
 
 const matches = (row, where = {}) =>
   Object.entries(where).every(([key, cond]) => {
-    if (cond && typeof cond === "object") {
+    if (cond && typeof cond === "object" && !(cond instanceof Date)) {
       if ("in" in cond) return cond.in.includes(row[key]);
       if ("gt" in cond) return row[key] > cond.gt;
+      if ("not" in cond) return row[key] !== cond.not;
+      return row[key] != null && matches(row[key], cond);
     }
     return row[key] === cond;
   });
@@ -35,8 +38,10 @@ const prisma = {
   },
   teamMember: {
     findFirst: async ({ where }) =>
-      members.find((m) => matches(m, where)) || null,
-    findMany: async ({ where }) => members.filter((m) => matches(m, where)),
+      members.find((m) => matches({ ...m, user: userById(m.userId) }, where)) ||
+      null,
+    findMany: async ({ where }) =>
+      members.filter((m) => matches({ ...m, user: userById(m.userId) }, where)),
   },
   approverKey: {
     findMany: async ({ where, include }) =>
@@ -62,12 +67,18 @@ stub("middleware/auth.js", {
 });
 stub("utils/payoutAudit.js", { appendAudit: async () => {} });
 stub("utils/bountyHelpers.js", {
-  sendMailIfEnabled: async () => {},
+  sendMailIfEnabled: async (msg) => {
+    sentEmails.push(msg.to);
+  },
   sendPushToOptedIn: async () => {},
 });
 
 const express = require("express");
 const router = require("../routes/payoutKeys.routes");
+const {
+  getColleagueApprovers,
+  getEligibleApprovers,
+} = require("../utils/payoutProposals");
 
 // ─── Harness ───────────────────────────────────────────────────────────────
 
@@ -88,12 +99,13 @@ after(() => server.close());
 
 beforeEach(() => {
   const soon = new Date(Date.now() + 72 * 3600 * 1000);
+  sentEmails = [];
   users = [
-    { id: "admin1", role: "ADMIN", name: "Admin One" },
-    { id: "admin2", role: "ADMIN", name: "Admin Two" },
-    { id: "owner1", role: "USER", name: "Team owner" },
-    { id: "tadmin1", role: "USER", name: "Team admin" },
-    { id: "mallory", role: "USER", name: "Fresh account" },
+    { id: "admin1", role: "ADMIN", name: "Admin One", email: "admin1@example.com" },
+    { id: "admin2", role: "ADMIN", name: "Admin Two", email: "admin2@example.com" },
+    { id: "owner1", role: "USER", name: "Team owner", email: "owner1@example.com" },
+    { id: "tadmin1", role: "USER", name: "Team admin", email: "tadmin1@example.com" },
+    { id: "mallory", role: "USER", name: "Fresh account", email: "mallory@example.com" },
   ];
   members = [
     { teamId: "t1", userId: "owner1", role: "OWNER" },
@@ -141,5 +153,145 @@ describe("vetoing a pending payout passkey", () => {
     const res = await call("DELETE", "/k-tadmin1", "owner1");
     assert.equal(res.status, 200);
     assert.equal(revoked("k-tadmin1"), true);
+  });
+
+  it("a teammate can't see or revoke a global admin's pending key when that admin is also in the team", async () => {
+    members.push({ teamId: "t1", userId: "admin2", role: "ADMIN" });
+
+    const listed = await call("GET", "/", "owner1");
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.body.pending.map((k) => k.id), ["k-tadmin1"]);
+
+    const res = await call("DELETE", "/k-admin2", "owner1");
+    assert.equal(res.status, 403);
+    assert.equal(revoked("k-admin2"), false);
+  });
+
+  it("a global admin who is also in a team can't see or revoke that team's pending keys", async () => {
+    members.push({ teamId: "t1", userId: "admin2", role: "OWNER" });
+
+    const listed = await call("GET", "/", "admin2");
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.body.pending.map((k) => k.id), []);
+
+    const res = await call("DELETE", "/k-tadmin1", "admin2");
+    assert.equal(res.status, 403);
+    assert.equal(revoked("k-tadmin1"), false);
+  });
+
+  it("revoking a dual-membership global admin's pending key notifies only other global admins", async () => {
+    users.push({ id: "admin3", role: "ADMIN", name: "Admin Three", email: "admin3@example.com" });
+    members.push({ teamId: "t1", userId: "admin2", role: "ADMIN" });
+
+    const listed = await call("GET", "/", "admin1");
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.body.pending.map((k) => k.id), ["k-admin2"]);
+
+    const res = await call("DELETE", "/k-admin2", "admin1");
+    assert.equal(res.status, 200);
+    assert.equal(revoked("k-admin2"), true);
+    assert.deepEqual(sentEmails, ["admin3@example.com"]);
+  });
+
+  it("revoking a team leader's pending key notifies only non-admin teammates", async () => {
+    users.push({ id: "tmember2", role: "TEAM", name: "Team Two", email: "tmember2@example.com" });
+    members.push(
+      { teamId: "t1", userId: "admin2", role: "OWNER" },
+      { teamId: "t1", userId: "tmember2", role: "MEMBER" },
+    );
+
+    const res = await call("DELETE", "/k-tadmin1", "owner1");
+    assert.equal(res.status, 200);
+    assert.equal(revoked("k-tadmin1"), true);
+    assert.deepEqual(sentEmails, ["tmember2@example.com"]);
+  });
+});
+
+describe("getColleagueApprovers pool isolation", () => {
+  it("deduplicates across multiple teams while excluding global admins and unrelated teams", async () => {
+    users.push(
+      { id: "t2lead", role: "TEAM", name: "Team 2 Lead", email: "t2lead@example.com" },
+      { id: "t3lead", role: "TEAM", name: "Team 3 Lead", email: "t3lead@example.com" },
+    );
+    members.push(
+      { teamId: "t1", userId: "admin2", role: "OWNER" },
+      { teamId: "t2", userId: "owner1", role: "OWNER" },
+      { teamId: "t2", userId: "tadmin1", role: "MEMBER" },
+      { teamId: "t2", userId: "t2lead", role: "MEMBER" },
+      { teamId: "t2", userId: "admin1", role: "ADMIN" },
+      { teamId: "t3", userId: "t3lead", role: "OWNER" },
+    );
+
+    const colleagues = await getColleagueApprovers(prisma, userById("owner1"));
+    assert.deepEqual(colleagues.sort(), ["t2lead", "tadmin1"]);
+  });
+
+  it("returns only other global admins for an admin who belongs to multiple teams", async () => {
+    members.push(
+      { teamId: "t1", userId: "admin2", role: "OWNER" },
+      { teamId: "t-new", userId: "admin2", role: "ADMIN" },
+    );
+
+    const colleagues = await getColleagueApprovers(prisma, userById("admin2"));
+    assert.deepEqual(colleagues, ["admin1"]);
+  });
+
+  it("returns empty when a lone global admin is in a team, a user has no teams, or a team has only admins as peers", async () => {
+    users = [
+      { id: "sole-admin", role: "ADMIN", name: "Sole Admin" },
+      { id: "solo-leader", role: "TEAM", name: "Solo Leader" },
+      { id: "hunter", role: "HUNTER", name: "Hunter" },
+    ];
+    members = [
+      { teamId: "t1", userId: "sole-admin", role: "OWNER" },
+      { teamId: "t1", userId: "solo-leader", role: "MEMBER" },
+    ];
+
+    assert.deepEqual(await getColleagueApprovers(prisma, userById("sole-admin")), []);
+    assert.deepEqual(await getColleagueApprovers(prisma, userById("solo-leader")), []);
+    assert.deepEqual(await getColleagueApprovers(prisma, userById("hunter")), []);
+  });
+
+  it("is symmetric, irreflexive, and matches the union of getEligibleApprovers pools", async () => {
+    users.push({ id: "hunter", role: "HUNTER", name: "Hunter" });
+    members.push(
+      { teamId: "t1", userId: "admin2", role: "OWNER" },
+      { teamId: "t-new", userId: "admin1", role: "ADMIN" },
+    );
+
+    const pools = [null, "t1", "t-new"];
+    const eligibleByPool = await Promise.all(
+      pools.map(async (teamId) => new Set(await getEligibleApprovers(prisma, teamId))),
+    );
+
+    const byUser = new Map();
+    for (const u of users) {
+      const list = await getColleagueApprovers(prisma, u);
+      assert.equal(list.includes(u.id), false, `${u.id} must not be their own colleague`);
+      assert.equal(new Set(list).size, list.length, `${u.id} colleagues must be unique`);
+      byUser.set(u.id, new Set(list));
+
+      const expected = new Set();
+      for (const pool of eligibleByPool) {
+        if (pool.has(u.id)) {
+          for (const id of pool) if (id !== u.id) expected.add(id);
+        }
+      }
+      assert.deepEqual(
+        [...list].sort(),
+        [...expected].sort(),
+        `${u.id} colleagues must match eligible pools`,
+      );
+    }
+
+    for (const a of users) {
+      for (const b of users) {
+        assert.equal(
+          byUser.get(a.id).has(b.id),
+          byUser.get(b.id).has(a.id),
+          `symmetry violated between ${a.id} and ${b.id}`,
+        );
+      }
+    }
   });
 });

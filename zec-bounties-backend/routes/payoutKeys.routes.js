@@ -57,9 +57,9 @@ async function requireApprover(user) {
     throw httpError(403, "Only payout approvers can register passkeys");
 }
 
-// Whose pending keys this user may veto. Global admins vet everyone. A team owner/admin
-// vets their own teams' approvers but not global admins: anyone can create a team, and
-// a global admin's key also approves platform payouts. Admins vet each other.
+// Whose pending keys this user may veto. Platform admins and team leaders have
+// disjoint pools: global admins vet each other, and team leaders vet the other
+// non-admin leaders of their own teams.
 async function vetoableIds(user) {
   return getColleagueApprovers(prisma, user);
 }

@@ -53,28 +53,32 @@ async function isApprover(db, user) {
 }
 
 // Everyone whose payouts this user's approver status touches (for notices and key vetoes).
+// Platform pool (global admins) and team pools (non-admin team leaders) do not overlap.
 async function getColleagueApprovers(db, user) {
-  const set = new Set();
   // Global admins share the platform pool with each other only
   if (user.role === "ADMIN") {
     const admins = await db.user.findMany({
       where: { role: "ADMIN" },
       select: { id: true },
     });
-    admins.forEach((a) => set.add(a.id));
+    const set = new Set(admins.map((a) => a.id));
+    set.delete(user.id);
+    return [...set];
   }
-  // Team leaders share a pool with the other leaders of their own teams
+  // Team leaders share a pool with the other non-admin leaders of their own teams
   const mine = await db.teamMember.findMany({
     where: { userId: user.id },
     select: { teamId: true },
   });
-  if (mine.length) {
-    const mates = await db.teamMember.findMany({
-      where: { teamId: { in: mine.map((m) => m.teamId) } },
-      select: { userId: true },
-    });
-    mates.forEach((m) => set.add(m.userId));
-  }
+  if (!mine.length) return [];
+  const mates = await db.teamMember.findMany({
+    where: {
+      teamId: { in: mine.map((m) => m.teamId) },
+      user: { role: { not: "ADMIN" } },
+    },
+    select: { userId: true },
+  });
+  const set = new Set(mates.map((m) => m.userId));
   set.delete(user.id);
   return [...set];
 }
