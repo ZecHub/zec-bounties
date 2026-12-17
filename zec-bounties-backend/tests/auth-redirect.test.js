@@ -37,14 +37,14 @@ test("no state yields no query string", () => {
 
 test("classic interface redirects to the workspace callback", () => {
   assert.equal(
-    buildCallbackRedirect(FE, TOKEN, "abc123", "classic"),
-    `${FE}/workspace/auth/callback?state=abc123#token=${TOKEN}`,
+    buildCallbackRedirect(FE, TOKEN, "abc123", "github", "classic"),
+    `${FE}/workspace/auth/callback?state=abc123&provider=github#token=${TOKEN}`,
   );
 });
 
 test("reader interface redirects to the root callback", () => {
   assert.equal(
-    buildCallbackRedirect(FE, TOKEN, "abc123", "reader"),
-    `${FE}/auth/callback?state=abc123#token=${TOKEN}`,
+    buildCallbackRedirect(FE, TOKEN, "abc123", "github", "reader"),
+    `${FE}/auth/callback?state=abc123&provider=github#token=${TOKEN}`,
   );
 });
