@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useBounty } from "@/lib/bounty-context";
+import { TeamRecoveryGate } from "@/components/recovery/team-recovery-gate";
 import type {
   Team,
   TeamMember,
@@ -435,6 +436,7 @@ export default function TeamConsolePage() {
             team={team}
             teamBounties={teamBounties}
             canManage={canManage}
+            isOwner={role === "OWNER"}
           />
         )}
         {activeTab === "Settings" && (
@@ -2433,10 +2435,12 @@ function TreasuryTab({
   team,
   teamBounties,
   canManage,
+  isOwner,
 }: {
   team: Team;
   teamBounties: Bounty[];
   canManage: boolean;
+  isOwner: boolean;
 }) {
   const {
     deleteTeamWallet,
@@ -2454,6 +2458,14 @@ function TreasuryTab({
     teamSyncStatusLoading,
     teamSyncStatusError,
     fetchTeamSyncStatus,
+    currentUser,
+    recoveryApprovals,
+    fetchRecoveryApproval,
+    requestRecoveryApproval,
+    approveRecoveryApproval,
+    cancelRecoveryApproval,
+    requestTeamRecoveryOtp,
+    verifyTeamRecoveryOtp,
   } = useBounty();
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -2652,6 +2664,27 @@ function TreasuryTab({
             <h3 className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
               Wallet details
             </h3>
+            {canManage && (
+              <TeamRecoveryGate
+                team={team}
+                isOwner={isOwner}
+                currentUserId={currentUser?.id}
+                approval={recoveryApprovals[team.id] ?? null}
+                fetchApproval={() => fetchRecoveryApproval(team.id)}
+                requestApproval={() => requestRecoveryApproval(team.id)}
+                approveWithPasskey={() => approveRecoveryApproval(team.id)}
+                cancelApproval={(approvalId) =>
+                  cancelRecoveryApproval(team.id, approvalId)
+                }
+                requestOtp={(approvalId) =>
+                  requestTeamRecoveryOtp(team.id, approvalId)
+                }
+                verifyOtp={(otp, approvalId) =>
+                  verifyTeamRecoveryOtp(team.id, otp, approvalId)
+                }
+                approverName={(a) => displayName(a as any)}
+              />
+            )}
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-muted-foreground">Account name</dt>

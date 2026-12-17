@@ -8,7 +8,9 @@ export function startGithubLogin() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const state = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   sessionStorage.setItem(STATE_KEY, state);
-  window.location.assign(`${backendUrl}/auth/github?state=${state}`);
+  window.location.assign(
+    `${backendUrl}/auth/github?state=${encodeURIComponent(state)}&interfaceStyle=reader`,
+  );
 }
 
 export function readGithubLoginState(): string | null {

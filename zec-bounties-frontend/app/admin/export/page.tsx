@@ -35,6 +35,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { useBounty } from "@/lib/bounty-context";
+import { escapeCsvValue } from "@/lib/csv";
 import { AdminNavbar } from "@/components/layout/admin/navbar";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import type { Bounty } from "@/lib/types";
@@ -445,13 +446,6 @@ export default function ExportPage() {
     }
   };
 
-  const escapeCsv = (val: string) => {
-    if (!val) return "";
-    if (val.includes(",") || val.includes('"') || val.includes("\n"))
-      return `"${val.replace(/"/g, '""')}"`;
-    return val;
-  };
-
   const handleExport = () => {
     const headers = [
       "Approval Date",
@@ -477,7 +471,7 @@ export default function ExportPage() {
         getPayoutAddress(row.chain, recipient) ?? "",
         row.paymentTxId ?? "",
       ]
-        .map(escapeCsv)
+        .map(escapeCsvValue)
         .join(",");
     });
     const csv = [headers.join(","), ...csvRows].join("\n");

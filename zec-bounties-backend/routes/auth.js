@@ -60,6 +60,9 @@ router.get("/github", (req, res) => {
   }
   if (loginState) res.cookie("gh_login_state", loginState, STATE_COOKIE);
   else res.clearCookie("gh_login_state");
+  const interfaceStyle =
+    req.query.interfaceStyle === "classic" ? "classic" : "reader";
+  res.cookie("gh_interface_style", interfaceStyle, STATE_COOKIE);
 
   const state = crypto.randomBytes(16).toString("hex");
   res.cookie("gh_state", state, STATE_COOKIE);
@@ -78,6 +81,9 @@ router.get("/github/callback", async (req, res) => {
   res.clearCookie("gh_state");
   const loginState = req.cookies?.gh_login_state;
   res.clearCookie("gh_login_state");
+  const interfaceStyle =
+    req.cookies?.gh_interface_style === "classic" ? "classic" : "reader";
+  res.clearCookie("gh_interface_style");
 
   if (error) {
     console.log(`GitHub OAuth error: ${error} - ${error_description}`);
@@ -177,7 +183,9 @@ router.get("/github/callback", async (req, res) => {
     // Deliver the session token in the URL fragment, not the query string, so
     // the 7-day bearer can't leak via server logs or the Referer header.
     const state = isLoginState(loginState) ? loginState : null;
-    res.redirect(buildCallbackRedirect(FRONTEND_URL, token, state));
+    res.redirect(
+      buildCallbackRedirect(FRONTEND_URL, token, state, interfaceStyle),
+    );
   } catch (error) {
     console.error("GitHub OAuth error:", error.message);
     res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);

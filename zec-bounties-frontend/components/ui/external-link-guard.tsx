@@ -1,0 +1,61 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { ExternalLink } from "lucide-react";
+import { backendUrl } from "@/lib/configENV";
+import { classifyExternalLinkClick, resolveTrustedOrigins } from "@/lib/external-link-policy";
+
+const trustedOrigins = resolveTrustedOrigins(backendUrl);
+
+export function ExternalLinkGuard() {
+  const [pending, setPending] = useState<{ url: string; hostname: string; target: string } | null>(null);
+  useEffect(() => {
+    const handleClick = (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const decision = classifyExternalLinkClick({
+        href: anchor.getAttribute("href"),
+        currentHref: window.location.href,
+        skipGuard: anchor.dataset.skipExternalGuard !== undefined,
+        download: anchor.hasAttribute("download"),
+        target: anchor.target,
+        button: event.button,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        defaultPrevented: event.defaultPrevented,
+        trustedOrigins,
+      });
+      if (!decision.intercept) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPending({ url: decision.url, hostname: decision.hostname, target: decision.target });
+    };
+    document.addEventListener("click", handleClick, true);
+    return () => document.removeEventListener("click", handleClick, true);
+  }, []);
+
+  const handleContinue = () => {
+    const destination = pending;
+    setPending(null);
+    if (!destination) return;
+    if (destination.target === "_self") window.location.href = destination.url;
+    else window.open(destination.url, destination.target || "_blank", "noopener,noreferrer");
+  };
+
+  return (
+    <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2"><ExternalLink className="h-4 w-4" />Leaving ZEC Bounties</AlertDialogTitle>
+          <AlertDialogDescription>This link leads to <strong>{pending?.hostname}</strong>, outside ZEC Bounties. Continue only if you trust this destination.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Stay here</AlertDialogCancel>
+          <AlertDialogAction onClick={handleContinue}>Continue</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

@@ -38,6 +38,7 @@ import { useBounty } from "@/workspace/lib/bounty-context";
 import { AdminNavbar } from "@/workspace/components/layout/admin/navbar";
 import { ProtectedRoute } from "@/workspace/components/auth/protected-route";
 import type { Bounty } from "@/workspace/lib/types";
+import { escapeCsvValue } from "@/lib/csv";
 
 const BOUNTY_BASE_URL =
   typeof window !== "undefined"
@@ -521,19 +522,8 @@ export default function ExportPage() {
     }
   };
 
-  const escapeCsv = (val: string) => {
-    if (!val) return "";
-    if (val.includes(",") || val.includes('"') || val.includes("\n"))
-      return `"${val.replace(/"/g, '""')}"`;
-    return val;
-  };
-
   const handleExport = () => {
-    const safe = (v: unknown) => {
-      const s = v == null ? "" : String(v);
-      // guard against CSV formula injection (titles/descriptions are user input)
-      return escapeCsv(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
-    };
+    const safe = (v: unknown) => escapeCsvValue(v);
     const columns: [string, (b: any) => unknown][] = [
       ...FULL_EXPORT_COLUMNS,
       ["bountyUrl", (b) => `${baseUrl}/${b.id}`],
@@ -556,10 +546,7 @@ export default function ExportPage() {
     setFullExporting(true);
     try {
       const data = await fetchExportAllBounties(fullFilters);
-      const safe = (v: unknown) => {
-        const s = v == null ? "" : String(v);
-        return escapeCsv(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
-      };
+      const safe = (v: unknown) => escapeCsvValue(v);
       const csv = [
         FULL_EXPORT_COLUMNS.map(([h]) => h).join(","),
         ...data.map((b) =>

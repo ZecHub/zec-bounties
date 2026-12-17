@@ -17,6 +17,7 @@ import { Button } from "@/workspace/components/ui/button";
 import { ProtectedRoute } from "@/workspace/components/auth/protected-route";
 import { NewBountyModal } from "@/workspace/components/new-bounty-modal";
 import { useBounty } from "@/workspace/lib/bounty-context";
+import { escapeCsvValue } from "@/lib/csv";
 import { BountyDetailModal } from "@/workspace/components/bounty-detail-modal";
 import { useState, useMemo } from "react";
 import { Bounty } from "@/workspace/lib/types";
@@ -271,10 +272,10 @@ export default function MyBountiesPage() {
     const rows = [
       ["Title", "Amount (ZEC)", "Date", "Payout"],
       ...earned.map((b) => [
-        `"${b.title.replace(/"/g, '""')}"`,
-        String(b.bountyAmount),
-        earnedDate(b)?.toISOString().slice(0, 10) ?? "",
-        payoutState(b),
+        escapeCsvValue(b.title),
+        escapeCsvValue(b.bountyAmount),
+        escapeCsvValue(earnedDate(b)?.toISOString().slice(0, 10) ?? ""),
+        escapeCsvValue(payoutState(b)),
       ]),
     ];
     const blob = new Blob([rows.map((r) => r.join(",")).join("\n")], {

@@ -11,6 +11,7 @@ import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
+import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
 
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -120,6 +121,7 @@ export default async function RootLayout({
               ) : (
                 <BountyProvider>
                   <PushNotificationInit />
+                  <ExternalLinkGuard />
                   {children}
                 </BountyProvider>
               )}

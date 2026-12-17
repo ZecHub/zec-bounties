@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { Checkbox } from "@/workspace/components/ui/checkbox";
 import { useBounty } from "@/workspace/lib/bounty-context";
+import { escapeCsvValue } from "@/lib/csv";
 
 interface ExportRow {
   id: string;
@@ -284,13 +285,6 @@ export function ExportCompletedModal({
     }
   };
 
-  const escapeCsv = (val: string) => {
-    if (!val) return "";
-    if (val.includes(",") || val.includes('"') || val.includes("\n"))
-      return `"${val.replace(/"/g, '""')}"`;
-    return val;
-  };
-
   const handleExport = async () => {
     const exportRows =
       selectedIds.size > 0
@@ -359,7 +353,7 @@ export function ExportCompletedModal({
           getPayoutAddress(row) ?? "",
           row.paymentTxId ?? "",
         ]
-          .map(escapeCsv)
+          .map(escapeCsvValue)
           .join(",");
       });
       const csv = [headers.join(","), ...csvRows].join("\n");

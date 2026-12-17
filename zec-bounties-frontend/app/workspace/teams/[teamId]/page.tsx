@@ -113,6 +113,7 @@ import { toast } from "sonner";
 import { SelectWinnerModal } from "@/workspace/components/admin/select-winner-modal";
 import { ProfileLink } from "@/workspace/components/profile-link";
 import { RecoveryPanel } from "@/workspace/components/recovery/recovery-panel";
+import { TeamRecoveryGate as SharedTeamRecoveryGate } from "@/components/recovery/team-recovery-gate";
 import { api } from "@/workspace/lib/payout-passkeys";
 import { Pagination, usePagination } from "@/workspace/components/pagination";
 import { ZecIcon } from "@/workspace/components/zec-icon";
@@ -3023,6 +3024,12 @@ function TreasuryTab({
     fetchTeamSyncStatus,
     requestTeamRecoveryOtp,
     verifyTeamRecoveryOtp,
+    currentUser,
+    recoveryApprovals,
+    fetchRecoveryApproval,
+    requestRecoveryApproval,
+    approveRecoveryApproval,
+    cancelRecoveryApproval,
   } = useBounty();
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
@@ -3221,7 +3228,27 @@ function TreasuryTab({
             <h3 className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
               Wallet details
             </h3>
-            {isTeamLeader && <TeamRecoveryGate team={team} isOwner={isOwner} />}
+            {isTeamLeader && (
+              <SharedTeamRecoveryGate
+                team={team}
+                isOwner={isOwner}
+                currentUserId={currentUser?.id}
+                approval={recoveryApprovals[team.id] ?? null}
+                fetchApproval={() => fetchRecoveryApproval(team.id)}
+                requestApproval={() => requestRecoveryApproval(team.id)}
+                approveWithPasskey={() => approveRecoveryApproval(team.id)}
+                cancelApproval={(approvalId) =>
+                  cancelRecoveryApproval(team.id, approvalId)
+                }
+                requestOtp={(approvalId) =>
+                  requestTeamRecoveryOtp(team.id, approvalId)
+                }
+                verifyOtp={(otp, approvalId) =>
+                  verifyTeamRecoveryOtp(team.id, otp, approvalId)
+                }
+                approverName={(a) => displayName(a as any)}
+              />
+            )}
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-muted-foreground">Account name</dt>

@@ -33,10 +33,27 @@ import { backendUrl, backendWebSpocketUrl } from "./configENV";
 import { displayName } from "./displayName";
 import { bountyUpdatedAt, mergeBounty } from "./bounty-merge";
 import { signPayoutVote } from "./payout-passkeys";
+import { signRecoveryApproval } from "./recovery-passkeys";
 
 interface BountyCategory {
   id: number;
   name: string;
+}
+
+export interface RecoveryApproval {
+  id: string;
+  teamId: string;
+  requesterId: string;
+  status: "OPEN" | "APPROVED" | "CONSUMED" | "CANCELLED" | "EXPIRED";
+  threshold: number;
+  expiresAt: string;
+  approvers: {
+    id: string;
+    name?: string;
+    nickname?: string;
+    avatar?: string;
+  }[];
+  signedIds: string[];
 }
 
 // interface ZcashParams {
@@ -144,6 +161,20 @@ interface BountyContextType {
     otp: string,
     accountName: string,
   ) => Promise<RecoveryData>;
+  requestTeamRecoveryOtp: (
+    teamId: string,
+    approvalId: string,
+  ) => Promise<{ message: string; email: string }>;
+  verifyTeamRecoveryOtp: (
+    teamId: string,
+    otp: string,
+    approvalId: string,
+  ) => Promise<RecoveryData>;
+  recoveryApprovals: Record<string, RecoveryApproval | null>;
+  fetchRecoveryApproval: (teamId: string) => Promise<void>;
+  requestRecoveryApproval: (teamId: string) => Promise<void>;
+  approveRecoveryApproval: (teamId: string) => Promise<void>;
+  cancelRecoveryApproval: (teamId: string, approvalId: string) => Promise<void>;
   nicknameUpdate: (nickname: string) => Promise<boolean | undefined>;
   selectRole: (role: "HUNTER" | "TEAM") => Promise<boolean>;
   disconnectDiscord: () => Promise<boolean>;
@@ -716,6 +747,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [recoveryApprovals, setRecoveryApprovals] = useState<
+    Record<string, RecoveryApproval | null>
+  >({});
 
   // Helper function to get auth headers
   const getAuthHeaders = () => {
@@ -4262,6 +4296,115 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     return data;
   };
 
+  const requestTeamRecoveryOtp = async (
+    teamId: string,
+    approvalId: string,
+  ): Promise<{ message: string; email: string }> => {
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/request-otp`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ approvalId }),
+      },
+    );
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Failed to send OTP");
+    return json;
+  };
+
+  const verifyTeamRecoveryOtp = async (
+    teamId: string,
+    otp: string,
+    approvalId: string,
+  ): Promise<RecoveryData> => {
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/verify-otp`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ otp, approvalId }),
+      },
+    );
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Verification failed");
+    return json.data;
+  };
+
+  const fetchRecoveryApproval = async (teamId: string) => {
+    if (!currentUser) return;
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/current`,
+      { headers: getAuthHeaders() },
+    );
+    if (!res.ok) throw new Error("Failed to fetch recovery approval");
+    const data = await res.json();
+    setRecoveryApprovals((p) => ({ ...p, [teamId]: data.approval ?? null }));
+  };
+
+  const requestRecoveryApproval = async (teamId: string) => {
+    if (!currentUser) throw new Error("Unauthorized");
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests`,
+      { method: "POST", headers: getAuthHeaders() },
+    );
+    const json = await res.json().catch(() => ({}));
+    if (json.approval)
+      setRecoveryApprovals((p) => ({ ...p, [teamId]: json.approval }));
+    if (!res.ok && !json.approval)
+      throw new Error(json.error || "Failed to request approval");
+  };
+
+  const approveRecoveryApproval = async (teamId: string) => {
+    const prev = recoveryApprovals[teamId];
+    if (!currentUser || !prev) throw new Error("No open approval round");
+    if (prev.signedIds.includes(currentUser.id)) return;
+    const { challengeId, assertion } = await signRecoveryApproval(
+      teamId,
+      prev.id,
+      (m) =>
+        window.confirm(
+          `Approve ${displayName({
+            id: m.requester,
+            name: m.requester,
+          } as User)} to view this team wallet's seed phrase?\n\nThis needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}. Only approve if you expected this request.`,
+        ),
+    );
+    setRecoveryApprovals((p) => ({
+      ...p,
+      [teamId]: { ...prev, signedIds: [...prev.signedIds, currentUser.id] },
+    }));
+    try {
+      const res = await fetch(
+        `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/${prev.id}/approve`,
+        {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ challengeId, assertion }),
+        },
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to approve");
+      setRecoveryApprovals((p) => ({ ...p, [teamId]: json.approval }));
+    } catch (error) {
+      setRecoveryApprovals((p) => ({ ...p, [teamId]: prev }));
+      throw error;
+    }
+  };
+
+  const cancelRecoveryApproval = async (
+    teamId: string,
+    approvalId: string,
+  ) => {
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/${approvalId}/cancel`,
+      { method: "POST", headers: getAuthHeaders() },
+    );
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Failed to cancel");
+    setRecoveryApprovals((p) => ({ ...p, [teamId]: null }));
+  };
+
   const uploadTeamBanner = async (
     teamId: string,
     file: File,
@@ -4517,6 +4660,13 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         isSwitchingRole,
         requestRecoveryOtp,
         verifyRecoveryOtp,
+        requestTeamRecoveryOtp,
+        verifyTeamRecoveryOtp,
+        recoveryApprovals,
+        fetchRecoveryApproval,
+        requestRecoveryApproval,
+        approveRecoveryApproval,
+        cancelRecoveryApproval,
         nicknameUpdate,
         selectRole,
         disconnectDiscord,
