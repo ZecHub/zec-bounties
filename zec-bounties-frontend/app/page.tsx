@@ -354,6 +354,12 @@ export default function RootPage() {
 
   const canLoadMore = sourceHasMore && !requiresCompleteResults;
 
+  const isFetchingResults =
+    sourceLoading ||
+    isLoadingMore ||
+    (requiresCompleteResults && hasMoreBounties && !filterLoadError) ||
+    (canLoadMore && shownBounties.length === 0);
+
   useEffect(() => {
     if (!requiresCompleteResults) {
       filterLoadStarted.current = false;
@@ -675,7 +681,7 @@ export default function RootPage() {
               </div>
             )}
 
-            {sourceLoading && sourceBounties.length === 0 ? (
+            {isFetchingResults && sourceBounties.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 sm:py-20">
                 <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
                 <p className="text-muted-foreground">Loading bounties...</p>
