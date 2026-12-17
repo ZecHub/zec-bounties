@@ -49,7 +49,18 @@ export function ExternalLinkGuard() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2"><ExternalLink className="h-4 w-4" />Leaving ZEC Bounties</AlertDialogTitle>
-          <AlertDialogDescription>This link leads to <strong>{pending?.hostname}</strong>, outside ZEC Bounties. Continue only if you trust this destination.</AlertDialogDescription>
+          <AlertDialogDescription asChild>
+            <div className="space-y-2">
+              <p>You&apos;re about to open an external website:</p>
+              <p className="break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs text-foreground">
+                {pending?.url}
+              </p>
+              <p className="text-xs">
+                Only continue if you trust <strong>{pending?.hostname}</strong>.
+                Never enter your seed phrase or spending key on another site.
+              </p>
+            </div>
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Stay here</AlertDialogCancel>

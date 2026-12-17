@@ -26,7 +26,16 @@ function loadCsv() {
 
 test("CSV values beginning with spreadsheet formula triggers are neutralized", () => {
   const { escapeCsvValue } = loadCsv();
-  for (const value of ["=1+1", "+cmd", "-1+1", "@SUM(A1:A2)", "\t=1+1", "\r=1+1"]) {
+  for (const value of [
+    "=1+1",
+    "+cmd",
+    "-1+1",
+    "@SUM(A1:A2)",
+    "  =1+1",
+    "\t=1+1",
+    "\r=1+1",
+    "\n=1+1",
+  ]) {
     assert.ok(
       escapeCsvValue(value).startsWith("'") || escapeCsvValue(value).startsWith("\"'"),
       `${JSON.stringify(value)} was not neutralized`,
