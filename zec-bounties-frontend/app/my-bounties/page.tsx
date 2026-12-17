@@ -8,6 +8,7 @@ import {
   AlertCircle,
   BarChart2,
   Loader2,
+  Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -24,6 +25,7 @@ import { useState, useMemo } from "react";
 import { Bounty } from "@/lib/types";
 import type { BountyStatus } from "@/lib/types";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
+import { escapeCsvValue } from "@/lib/csv";
 
 const STATUS_COLUMNS: {
   status: BountyStatus;
@@ -171,6 +173,41 @@ export default function MyBountiesPage() {
     () => mainnetEarned.reduce((s, b) => s + b.bountyAmount, 0),
     [mainnetEarned],
   );
+
+  const exportEarningsCsv = () => {
+    const rows = [
+      ["Title", "Amount (ZEC)", "Date", "Payout"],
+      ...mainnetEarned.map((b) => {
+        const raw =
+          (b as any).paidAt ??
+          (b as any).completedAt ??
+          (b as any).updatedAt ??
+          (b as any).dateCreated ??
+          (b as any).createdAt;
+        const date = raw ? new Date(raw) : null;
+        const dateString =
+          date && !isNaN(date.getTime())
+            ? date.toISOString().slice(0, 10)
+            : "";
+        const payout = b.isPaid ? "paid" : b.exportedAt ? "exported" : "pending";
+        return [
+          escapeCsvValue(b.title),
+          escapeCsvValue(b.bountyAmount),
+          escapeCsvValue(dateString),
+          escapeCsvValue(payout),
+        ];
+      }),
+    ];
+    const csv = rows.map((row) => row.join(",")).join("\n");
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "zec-earnings.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const missingUA = !currentUser?.UA_address;
 
@@ -433,11 +470,21 @@ export default function MyBountiesPage() {
                   </p>
                 </div>
                 {!myBountiesLoading && yearTotal > 0 && (
-                  <div className="text-right shrink-0">
-                    <p className="text-xs text-muted-foreground">Year total</p>
-                    <p className="text-lg sam:text-xl imd:text-2xl font-bold">
-                      {yearTotal.toLocaleString()} ZEC
-                    </p>
+                  <div className="flex items-start gap-2 shrink-0">
+                    <div className="text-right">
+                      <p className="text-xs text-muted-foreground">Year total</p>
+                      <p className="text-lg sam:text-xl imd:text-2xl font-bold">
+                        {yearTotal.toLocaleString()} ZEC
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      title="Export earnings as CSV"
+                      onClick={exportEarningsCsv}
+                    >
+                      <Download className="h-4 w-4" />
+                    </Button>
                   </div>
                 )}
               </div>

@@ -61,6 +61,43 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+const iso = (v?: string | null) => (v ? new Date(v).toISOString() : "");
+const names = (b: any, key: "name" | "email") =>
+  (b.assignees ?? []).map((a: any) => a.user?.[key] ?? "").join("; ");
+const payoutAddress = (chain: "MAIN" | "TEST", recipient?: { UA_address?: string | null; z_address?: string | null } | null) =>
+  chain === "MAIN" ? recipient?.UA_address : recipient?.z_address;
+
+const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
+  ["id", (b) => b.id],
+  ["title", (b) => b.title],
+  ["description", (b) => b.description],
+  ["bountyAmount", (b) => b.bountyAmount],
+  ["dateCreated", (b) => iso(b.dateCreated)],
+  ["timeToComplete", (b) => iso(b.timeToComplete)],
+  ["status", (b) => b.status],
+  ["isApproved", (b) => b.isApproved],
+  ["isPaid", (b) => b.isPaid],
+  ["paymentAuthorized", (b) => b.paymentAuthorized],
+  ["paidAt", (b) => iso(b.paidAt)],
+  ["completedAt", (b) => iso(b.completedAt)],
+  ["updatedAt", (b) => iso(b.updatedAt)],
+  ["exportedAt", (b) => iso(b.exportedAt)],
+  ["exportedBy", (b) => b.exportedBy],
+  ["chain", (b) => b.chain],
+  ["difficulty", (b) => b.difficulty],
+  ["isPrivate", (b) => b.isPrivate],
+  ["teamId", (b) => b.teamId],
+  ["teamName", (b) => b.team?.name],
+  ["createdBy", (b) => b.createdBy],
+  ["createdByName", (b) => b.createdByUser?.name],
+  ["createdByEmail", (b) => b.createdByUser?.email],
+  ["assigneeName", (b) => b.assigneeUser?.name],
+  ["assigneeEmail", (b) => b.assigneeUser?.email],
+  ["payoutAddress", (b) => payoutAddress(b.chain, b.assigneeUser)],
+  ["assigneesNames", (b) => names(b, "name")],
+  ["assigneesEmails", (b) => names(b, "email")],
+];
+
 interface ExportRow {
   id: string;
   title: string;
@@ -326,7 +363,12 @@ function BountyDetailPanel({ bounty }: { bounty: Bounty }) {
 export default function ExportPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { fetchExportPayments, updateUserOfac, fetchBountyById } = useBounty();
+  const {
+    fetchExportPayments,
+    fetchExportAllBounties,
+    updateUserOfac,
+    fetchBountyById,
+  } = useBounty();
 
   // ── Table state ──────────────────────────────────────────────────────────────
   const [rows, setRows] = useState<ExportRow[]>([]);
@@ -336,6 +378,21 @@ export default function ExportPage() {
   const [baseUrl, setBaseUrl] = useState(BOUNTY_BASE_URL);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [filters, setFilters] = useState<Record<string, string>>({
+    status: "",
+    chain: "",
+    difficulty: "",
+    isPaid: "",
+    isApproved: "",
+    exported: "",
+    dateField: "dateCreated",
+    from: "",
+    to: "",
+  });
+  const [fullExporting, setFullExporting] = useState(false);
+
+  const setFilter = (key: string, value: string) =>
+    setFilters((current) => ({ ...current, [key]: value }));
 
   // ── Modal state — driven entirely by ?bounty= in the URL ────────────────────
   const activeBountyId = searchParams.get("bounty");
@@ -484,6 +541,37 @@ export default function ExportPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleFullExport = async () => {
+    setFullExporting(true);
+    try {
+      const data = await fetchExportAllBounties({
+        ...filters,
+        from: fromDate,
+        to: toDate,
+      });
+      const csv = [
+        FULL_EXPORT_COLUMNS.map(([header]) => header).join(","),
+        ...data.map((row) =>
+          FULL_EXPORT_COLUMNS.map(([, get]) =>
+            escapeCsvValue(get(row)),
+          ).join(","),
+        ),
+      ].join("\n");
+      const url = URL.createObjectURL(
+        new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `bounties-export-${new Date().toISOString().split("T")[0]}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Failed to export all bounties:", error);
+    } finally {
+      setFullExporting(false);
+    }
+  };
+
   const ofacCount = rows.filter(
     (r) => getPrimaryRecipient(r)?.ofacVerified,
   ).length;
@@ -508,16 +596,74 @@ export default function ExportPage() {
               before exporting.
             </p>
           </div>
-          {loaded && (
-            <Button onClick={handleExport} className="gap-2">
-              <Download className="w-4 h-4" />
-              Export CSV ({rows.length})
-            </Button>
+          {(loaded || true) && (
+            <div className="flex gap-2">
+              {loaded && (
+                <Button onClick={handleExport} className="gap-2">
+                  <Download className="w-4 h-4" />
+                  Export CSV ({rows.length})
+                </Button>
+              )}
+              <Button
+                onClick={handleFullExport}
+                disabled={fullExporting}
+                variant="secondary"
+                className="gap-2"
+              >
+                {fullExporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                Export all fields
+              </Button>
+            </div>
           )}
         </div>
 
         {/* Filters */}
         <div className="flex flex-wrap items-end gap-4 p-4 border rounded-lg bg-muted/30">
+          {([
+            ["status", "Status", ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELLED"]],
+            ["chain", "Chain", ["MAIN", "TEST"]],
+            ["difficulty", "Difficulty", ["EASY", "MEDIUM", "HARD"]],
+            ["isPaid", "Paid", ["true", "false"]],
+            ["isApproved", "Approved", ["true", "false"]],
+            ["exported", "Exported", ["true", "false"]],
+          ] as const).map(([key, label, options]) => (
+            <div key={key} className="space-y-1">
+              <Label className="text-xs">{label}</Label>
+              <select
+                value={filters[key]}
+                onChange={(event) => setFilter(key, event.target.value)}
+                className="h-9 w-36 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">Any</option>
+                {options.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+          <div className="space-y-1">
+            <Label className="text-xs">Date field</Label>
+            <select
+              value={filters.dateField}
+              onChange={(event) => setFilter("dateField", event.target.value)}
+              className="h-9 w-36 rounded-md border bg-background px-2 text-sm"
+            >
+              {[
+                "dateCreated",
+                "paidAt",
+                "completedAt",
+                "timeToComplete",
+                "updatedAt",
+                "exportedAt",
+              ].map((option) => (
+                <option key={option} value={option}>{option}</option>
+              ))}
+            </select>
+          </div>
           <div className="space-y-1">
             <Label htmlFor="from-date" className="text-xs">
               From date
