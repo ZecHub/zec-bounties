@@ -499,6 +499,12 @@ function HomeContent() {
 
   const canLoadMore = sourceHasMore && !requiresCompleteResults;
 
+  const isFetchingResults =
+    sourceLoading ||
+    isLoadingMore ||
+    (requiresCompleteResults && hasMoreBounties && !filterLoadError) ||
+    (canLoadMore && shownBounties.length === 0);
+
   // Pagination needs the full list to know "of N", so keep pulling pages
   // in the background until the current source is exhausted.
   useEffect(() => {
@@ -869,7 +875,7 @@ function HomeContent() {
                 </div>
               )}
 
-              {sourceLoading && sourceBounties.length === 0 ? (
+              {isFetchingResults && shownBounties.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 sm:py-20">
                   <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
                   <p className="text-muted-foreground">Loading bounties...</p>
