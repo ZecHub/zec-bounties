@@ -227,10 +227,16 @@ test("a global admin still cannot be added", async () => {
   assert.deepEqual(roster(db), ["member"]);
 });
 
-test("team members and community members can be added to an empty roster", async () => {
+test("community members can be added to an empty roster while team leaders cannot", async () => {
   const db = createDb([]);
-  const res = await loadBountyRoutes(db)(["member", "staff"]);
+  const resMember = await loadBountyRoutes(db)(["member"]);
 
-  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.deepEqual(roster(db), ["member", "staff"]);
+  assert.equal(resMember.statusCode, 200, JSON.stringify(resMember.body));
+  assert.deepEqual(roster(db), ["member"]);
+
+  const dbStaff = createDb([]);
+  const resStaff = await loadBountyRoutes(dbStaff)(["staff"]);
+
+  assert.equal(resStaff.statusCode, 400);
+  assert.deepEqual(roster(dbStaff), []);
 });

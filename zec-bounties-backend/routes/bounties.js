@@ -801,21 +801,6 @@ const listBounties =
       const cached = await getCache(cacheKey);
       if (cached) return res.json(cached);
 
-      const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
-        bountyUserSelects({ isAuthed, isAdmin });
-
-      // Include profileVisibility so private profile fields can be
-      // redacted before returning or caching the response.
-      const publicUserSelect = {
-        ...assigneeUserSelect,
-        profileVisibility: true,
-      };
-
-      const publicCreatedBySelect = {
-        ...createdByUserSelect,
-        profileVisibility: true,
-      };
-
       // ------------------------------------------------------------
       // Fetch the requested page and matching total in parallel
       // ------------------------------------------------------------
@@ -825,26 +810,7 @@ const listBounties =
           skip: (page - 1) * limit,
           take: limit,
           orderBy: { dateCreated: "desc" },
-          include: {
-            assignees: {
-              include: {
-                user: { select: publicUserSelect },
-              },
-            },
-            assigneeUser: {
-              select: publicUserSelect,
-            },
-            createdByUser: {
-              select: publicCreatedBySelect,
-            },
-            team: {
-              select: {
-                id: true,
-                name: true,
-                logo: true,
-              },
-            },
-          },
+          include: buildBountyListInclude({ isAuthed, isAdmin }),
         }),
 
         prisma.bounty.count({ where }),
@@ -853,19 +819,7 @@ const listBounties =
       // ------------------------------------------------------------
       // Redact user profiles
       // ------------------------------------------------------------
-      const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
-
-      const data = bounties.map((b) => ({
-        ...b,
-        assigneeUser: redactUser(b.assigneeUser),
-        createdByUser: redactUser(b.createdByUser),
-        assignees: Array.isArray(b.assignees)
-          ? b.assignees.map((a) => ({
-              ...a,
-              user: redactUser(a.user),
-            }))
-          : b.assignees,
-      }));
+      const data = redactBountyListRows(bounties, { isAdmin });
 
       const result = { data, total, page, limit };
 
