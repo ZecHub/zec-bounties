@@ -54,7 +54,20 @@ function createPaymentCacheHarness({ sendError = null } = {}) {
   let listReadGate = null;
   const db = {
     bounty: {
-      findUnique: async () => clone(bounty),
+      findUnique: async ({ include = {} } = {}) => {
+        const found = clone(bounty);
+        // Only the payout-record relation is emulated: rows for this bounty
+        // matching the include's status, newest settlement first.
+        const tx = include.transactions;
+        if (tx) {
+          found.transactions = records
+            .filter(r => r.bountyId === bounty.id && (!tx.where?.status || r.status === tx.where.status))
+            .sort((a, b) => b.settledAt - a.settledAt)
+            .slice(0, tx.take ?? Infinity)
+            .map(r => ({ txid: r.txid }));
+        }
+        return found;
+      },
       findMany: async () => {
         const snapshot = [clone(bounty)];
         if (listReadGate) {
