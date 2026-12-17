@@ -27,6 +27,7 @@ import {
   ExternalLink,
   Search,
   UserRound,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -532,6 +533,14 @@ function HomeContent() {
     if (await handleLoadMore()) setCurrentPage(page);
   };
 
+  const isFetchingResults =
+    sourceLoading ||
+    isLoadingMore ||
+    (requiresCompleteResults && hasMoreBounties && !filterLoadError) ||
+    (canLoadNextPage && filteredBounties.length === 0);
+
+  // Pagination needs the full list to know "of N", so keep pulling pages
+  // in the background until the current source is exhausted.
   useEffect(() => {
     const loadedPageCount = Math.max(
       1,
@@ -915,11 +924,10 @@ function HomeContent() {
                 </div>
               )}
 
-              {sourceLoading && sourceBounties.length === 0 ? (
-                <div className="grid grid-cols-1 gap-3 imd:grid-cols-2" aria-label="Loading bounties">
-                  {[0, 1, 2, 3].map((item) => (
-                    <div key={item} className="h-44 animate-pulse rounded-xl border bg-card" />
-                  ))}
+              {isFetchingResults && filteredBounties.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 sm:py-20">
+                  <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
+                  <p className="text-muted-foreground">Loading bounties...</p>
                 </div>
               ) : filteredBounties.length === 0 ? (
                 <div className="text-center py-12 sm:py-20 px-4 border rounded-xl bg-muted/20">

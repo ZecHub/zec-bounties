@@ -1,9 +1,10 @@
 const backendOrigin =
   process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/+$/, "") ||
-  "https://zechub.zone";
+  (process.env.NODE_ENV === "production"
+    ? "https://zechub.zone"
+    : "http://localhost:9000");
 
-export const backendUrl =
-  typeof window !== "undefined" ? "/_backend" : backendOrigin;
+export const backendUrl = backendOrigin;
 
 export const backendWebSpocketUrl =
   process.env.NEXT_PUBLIC_BACKEND_WS_URL?.replace(/\/+$/, "") ||

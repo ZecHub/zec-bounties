@@ -616,14 +616,18 @@ function redactBountyListRows(bounties, { isAdmin }) {
   }));
 }
 
+const OPEN_ALL_CAP = 1000;
+
 // Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
 // through the same chain, visibility and audience filters.
 const listBounties =
-  (forcedStatus = null) =>
+  (forcedStatus = null, { all = false } = {}) =>
   async (req, res) => {
     try {
-      const page = Math.max(1, parseInt(req.query.page) || 1);
-      const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 10), 50);
+      const page = all ? 1 : Math.max(1, parseInt(req.query.page) || 1);
+      const limit = all
+        ? OPEN_ALL_CAP
+        : Math.min(Math.max(1, parseInt(req.query.limit) || 10), 50);
 
       const isAuthed = Boolean(req.user);
       const isDev = process.env.NODE_ENV !== "production";
@@ -748,12 +752,15 @@ const listBounties =
       // SQL so `take` returns a full page and `total` matches what
       // is displayed.
       // ------------------------------------------------------------
-      const audienceFilter = isAdmin
+      // The admin-console scope only applies to the unfiltered list.
+      const adminScope = isAdmin && !forcedStatus;
+      const audienceFilter = adminScope
         ? { OR: [{ teamId: null }, { suggestionReviewStatus: "PENDING" }] }
         : {
             OR: [
               { suggestionReviewStatus: null },
               { suggestionReviewStatus: { not: "PENDING" } },
+              ...(userId ? [{ createdBy: userId }] : []),
             ],
           };
 
@@ -774,8 +781,10 @@ const listBounties =
       // `scope` also retires old admin entries that still contain
       // team bounties.
       // ------------------------------------------------------------
-      const version = await getVersion("bounties");
-      const privacyVersion = await getVersion("privacy");
+      const [version, privacyVersion] = await Promise.all([
+        getVersion("bounties"),
+        getVersion("privacy"),
+      ]);
 
       const cacheKey = `bounties:v${version}:p${privacyVersion}:${JSON.stringify(
         {
@@ -785,7 +794,7 @@ const listBounties =
           status: forcedStatus ?? "",
           viewer: isAdmin ? "admin" : (userId ?? "anon"),
           user: userTerm || "",
-          scope: isAdmin ? "platform" : "feed",
+          scope: adminScope ? "platform" : "feed",
         },
       )}`;
 
@@ -860,8 +869,11 @@ const listBounties =
 
       const result = { data, total, page, limit };
 
-      await setCache(cacheKey, result, TTL.BOUNTY_LIST);
-      return res.json(result);
+      res.json(result);
+      setCache(cacheKey, result, TTL.BOUNTY_LIST).catch((err) =>
+        console.error("List cache write failed:", err),
+      );
+      return;
     } catch (error) {
       console.error("Failed to fetch bounties:", error);
       return res.status(500).json({ error: "Failed to fetch bounties" });
@@ -870,7 +882,7 @@ const listBounties =
 
 router.get("/", optionalAuthenticate, listBounties());
 
-router.get("/open", optionalAuthenticate, listBounties("TO_DO"));
+router.get("/open", optionalAuthenticate, listBounties("TO_DO", { all: true }));
 
 router.get("/applicable", authenticate, async (req, res) => {
   try {
@@ -1014,9 +1026,7 @@ router.patch(
         data: { teamId: team.id, isPrivate: team.isPrivate },
       });
 
-      // Invalidate whatever Redis keys your bounty list route reads from —
-      // same as your other routes that touch cached bounty payload fields.
-      // e.g.: await invalidateBountyListCache();
+      if (result.count > 0) await bumpVersion("bounties");
 
       res.json({ movedCount: result.count });
     } catch (err) {
@@ -1063,6 +1073,19 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
     const currentIds = new Set(bounty.assignees.map((a) => a.userId));
     const addedIds = [...new Set(userIds)].filter((id) => !currentIds.has(id));
     if (addedIds.length > 0) {
+      if (bounty.teamId) {
+        const leaders = await prisma.teamMember.findMany({
+          where: { teamId: bounty.teamId, userId: { in: addedIds } },
+          select: { userId: true },
+        });
+        if (leaders.length > 0) {
+          return res.status(400).json({
+            error:
+              "Team leaders can't be assigned to their own team's bounties",
+          });
+        }
+      }
+
       const where = {
         id: { in: addedIds },
         role: { not: "ADMIN" },
@@ -1237,9 +1260,9 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
               text: `Hi ${a.user.nickname || a.user.name},\n\nCongratulations! You've been assigned to "${bounty.title}". You can start working on it now.`,
               html: `
                 <h2>🎉 Congratulations, you were assigned!</h2>
-                <p>Hi ${a.user.nickname || a.user.name},</p>
+                <p>Hi ${escapeHtml(a.user.nickname || a.user.name)},</p>
                 <p>You've been assigned to:</p>
-                <p><strong>${bounty.title}</strong></p>
+                <p><strong>${escapeHtml(bounty.title)}</strong></p>
                 <p>You can start working on it now.</p>
               `,
             }),
@@ -1254,9 +1277,9 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
               text: `Hi ${a.user.nickname || a.user.name},\n\nYou've been removed from "${bounty.title}". Reach out to the bounty creator if you have questions.`,
               html: `
                 <h2>You've been removed from a bounty</h2>
-                <p>Hi ${a.user.nickname || a.user.name},</p>
+                <p>Hi ${escapeHtml(a.user.nickname || a.user.name)},</p>
                 <p>You've been removed from:</p>
-                <p><strong>${bounty.title}</strong></p>
+                <p><strong>${escapeHtml(bounty.title)}</strong></p>
                 <p>Reach out to the bounty creator if you have questions.</p>
               `,
             }),
@@ -1590,16 +1613,6 @@ router.patch("/:id/status", authenticate, async (req, res) => {
     const isApproved = !["CANCELLED", "TO_DO"].includes(status);
     let paymentAssigneeId = bounty.assignee;
 
-    if (
-      status === "DONE" &&
-      paymentAssigneeId === req.user.id &&
-      req.user.role !== "ADMIN"
-    ) {
-      return res
-        .status(403)
-        .json({ error: "You can't mark your own work as done" });
-    }
-
     if (status === "DONE") {
       const count = bounty.assignees.length;
       if (count === 1) {
@@ -1618,6 +1631,12 @@ router.patch("/:id/status", authenticate, async (req, res) => {
             .json({ error: "Selected winner is not an assignee" });
         }
         paymentAssigneeId = winnerId;
+      }
+
+      if (paymentAssigneeId === req.user.id && req.user.role !== "ADMIN") {
+        return res
+          .status(403)
+          .json({ error: "You can't mark your own work as done" });
       }
     }
 
@@ -2378,7 +2397,6 @@ router.patch(
     try {
       const { submissionId } = req.params;
       const userId = req.user.id;
-      const userRole = req.user.role;
 
       const keptSubmission = await prisma.workSubmission.findUnique({
         where: { id: submissionId },
@@ -2387,13 +2405,20 @@ router.patch(
           bountyId: true,
           submittedBy: true,
           status: true,
-          bounty: { select: { id: true, createdBy: true, assignee: true } },
+          bounty: {
+            select: {
+              id: true,
+              createdBy: true,
+              assignee: true,
+              teamId: true,
+            },
+          },
         },
       });
       if (!keptSubmission)
         return res.status(404).json({ error: "Submission not found" });
 
-      if (keptSubmission.bounty.createdBy !== userId && userRole !== "ADMIN") {
+      if (!(await canAdministerBounty(keptSubmission.bounty, req.user))) {
         return res.status(403).json({
           error:
             "You do not have permission to manage this bounty's submissions",
@@ -2982,9 +3007,9 @@ Your application was accepted and you've been assigned to "${bountyTitle}". You 
 
         html: `
           <h2>You've been assigned a bounty</h2>
-          <p>Hi ${recipient.nickname || recipient.name},</p>
+          <p>Hi ${escapeHtml(recipient.nickname || recipient.name)},</p>
           <p>Your application was accepted and you've been assigned to:</p>
-          <p><strong>${bountyTitle}</strong></p>
+          <p><strong>${escapeHtml(bountyTitle)}</strong></p>
           <p>You can start working on it now.</p>
         `,
       }).catch((mailErr) => {
@@ -3666,6 +3691,22 @@ router.put("/:id", authenticate, async (req, res) => {
       }
     }
 
+    if (req.body.assignee && existing.teamId) {
+      const leader = await prisma.teamMember.findUnique({
+        where: {
+          teamId_userId: {
+            teamId: existing.teamId,
+            userId: req.body.assignee,
+          },
+        },
+      });
+      if (leader) {
+        return res.status(400).json({
+          error: "Team leaders can't be assigned to their own team's bounties",
+        });
+      }
+    }
+
     // Only global admins may reassign a bounty's approval/status via this route
     // HUNTERs: creator only, within 15 min of creation, no team-admin bypass.
     // Global admins and team OWNER/ADMIN are exempt.
@@ -3781,6 +3822,14 @@ router.put("/:id", authenticate, async (req, res) => {
           difficulty: req.body.difficulty,
         }),
         ...(req.body.assignee !== undefined && { assignee: req.body.assignee }),
+        ...(req.body.assignee !== undefined && {
+          assignees: {
+            deleteMany: {},
+            ...(req.body.assignee && {
+              create: { userId: req.body.assignee },
+            }),
+          },
+        }),
         ...(chainChanged && { chain: req.body.chain }),
         ...(req.body.isApproved !== undefined && {
           isApproved: req.body.isApproved,
@@ -3897,10 +3946,10 @@ router.put("/:id", authenticate, async (req, res) => {
                 text: `Hi ${u.nickname || u.name},\n\n"${updated.title}" was updated:\n\n${changes.map((c) => `- ${c}`).join("\n")}`,
                 html: `
                   <h2>Bounty update</h2>
-                  <p>Hi ${u.nickname || u.name},</p>
-                  <p><strong>${updated.title}</strong> was updated:</p>
+                <p>Hi ${escapeHtml(u.nickname || u.name)},</p>
+                <p><strong>${escapeHtml(updated.title)}</strong> was updated:</p>
                   <ul>
-                    ${changes.map((c) => `<li>${c}</li>`).join("")}
+                    ${changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
                   </ul>
                 `,
               }),
