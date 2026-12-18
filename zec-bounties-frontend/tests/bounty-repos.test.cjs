@@ -73,6 +73,17 @@ test("explicit repository tags keep priority over description links", () => {
   assert.equal(repos.bountyRepo({ targetRepo: "zec-bounties", description: "https://namada.zechub.wiki/" }), "zec-bounties");
 });
 
+test("upstream protocol links do not infer the ZecHub Namada dashboard", () => {
+  for (const url of [
+    "https://github.com/namada-net/namada",
+    "github.com/namada-net/namada/issues/123",
+    "https://github.com/namada-net/namada-docs",
+  ]) {
+    assert.equal(repos.bountyRepo({ title: url }), null, url);
+    assert.equal(repos.bountyRepo({ targetRepo: "namada", description: url }), "namada");
+  }
+});
+
 test("existing GitHub repository links keep their classifications", () => {
   for (const [name, expected] of [
     ["zechub", "zechub"], ["zechub-wiki", "zechub-wiki"],
@@ -84,10 +95,15 @@ test("board filters put dashboard and wiki tasks in separate repositories", () =
   const bounties = [
     { id: "dashboard", description: "https://namada.zechub.wiki/" },
     { id: "wiki", description: "https://zechub.wiki/" },
+    { id: "upstream", description: "See https://github.com/namada-net/namada/releases" },
     { id: "other", description: "No repository link" },
   ].map((bounty) => ({ ...bounty, dateCreated: "2026-10-01", status: "TO_DO" }));
-  for (const [repo, expected] of [["namada", "dashboard"], ["zechub-wiki", "wiki"], ["untagged", "other"]]) {
+  for (const [repo, expected] of [
+    ["namada", ["dashboard"]],
+    ["zechub-wiki", ["wiki"]],
+    ["untagged", ["upstream", "other"]],
+  ]) {
     const result = filterAndSortBounties(bounties, { ...DEFAULT_BOUNTY_BOARD_FILTERS, repo });
-    assert.deepEqual(Array.from(result, (bounty) => bounty.id), [expected]);
+    assert.deepEqual(Array.from(result, (bounty) => bounty.id), expected);
   }
 });
