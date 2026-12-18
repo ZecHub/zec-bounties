@@ -3293,7 +3293,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (opts?.teamId) params.set("teamId", opts.teamId);
       if (listUserRef.current) params.set("user", listUserRef.current);
 
-      const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+      const res = await fetch(`/api/bounties?${params}`, {
         headers: getAuthHeaders(),
       });
 
@@ -3360,7 +3360,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           chain: resolvedChain,
         });
         if (listUserRef.current) params.set("user", listUserRef.current);
-        const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+        const res = await fetch(`/api/bounties?${params}`, {
           headers: getAuthHeaders(),
         });
         if (!res.ok) throw new Error("Failed to fetch bounties");

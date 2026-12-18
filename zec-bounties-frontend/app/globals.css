@@ -815,3 +815,16 @@ html[data-interface="classic"]
 html[data-interface="classic"] .top-earners-flow {
   animation: none;
 }
+
+.auth-dialog-classic {
+  font-family: var(--font-classic-sans), sans-serif;
+}
+
+html body .auth-dialog-classic [data-slot="card"] {
+  background: transparent !important;
+  border: 0;
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}

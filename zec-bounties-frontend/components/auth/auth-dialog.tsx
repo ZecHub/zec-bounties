@@ -6,8 +6,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
-  DialogTitle,
 } from "@/components/ui/dialog";
 import { socialLinks } from "@/lib/social-links";
 
@@ -22,41 +20,15 @@ export function AuthDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        overlayClassName="bg-black/55 backdrop-blur-md"
-        className="w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border-border/70 bg-card p-6 shadow-2xl shadow-black/30 sm:max-w-md"
+        overlayClassName="bg-black/50"
+        className="auth-dialog-classic w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-lg border-border bg-background p-6 shadow-lg sm:max-w-md"
       >
         <DialogClose className="absolute right-3 top-3 z-10 rounded-full p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <X className="h-4 w-4" />
           <span className="sr-only">Close sign-in dialog</span>
         </DialogClose>
 
-        <div className="mx-auto w-full max-w-sm font-sans">
-          <header className="mb-6">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/ZecHubBlue.png"
-                alt=""
-                className="h-8 w-8 object-contain"
-              />
-              <span className="text-sm font-semibold tracking-tight">
-                ZEC Bounties
-              </span>
-            </div>
-            <p className="mt-7 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-              Welcome to ZEC Bounties
-            </p>
-            <DialogTitle className="mt-2 text-2xl font-semibold tracking-tight">
-              Sign in to continue
-            </DialogTitle>
-            <div
-              aria-hidden="true"
-              className="mt-3 h-1 w-12 rounded-full bg-primary"
-            />
-            <DialogDescription className="mt-3 text-sm leading-6 text-muted-foreground">
-              Connect your GitHub account to get started.
-            </DialogDescription>
-          </header>
-
+        <div className="mx-auto w-full max-w-sm">
           <LoginForm mode="modal" />
 
           <p className="mt-5 text-xs leading-5 text-muted-foreground">

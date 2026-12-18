@@ -3318,7 +3318,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   // stay on the same list, or later pages come from the unfiltered endpoint.
   const listApplicableRef = useRef(false);
   const bountiesListUrl = () =>
-    `${backendUrl}/api/bounties${listApplicableRef.current ? "/applicable" : ""}`;
+    `/api/bounties${listApplicableRef.current ? "/applicable" : ""}`;
 
   const fetchBounties = async (
     reset = true,
@@ -3419,7 +3419,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           chain: resolvedChain,
         });
         if (listUserRef.current) params.set("user", listUserRef.current);
-        const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+        const res = await fetch(`/api/bounties?${params}`, {
           headers: getAuthHeaders(),
         });
         if (!res.ok) throw new Error("Failed to fetch bounties");
@@ -3469,7 +3469,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         limit: String(BOUNTIES_PER_PAGE),
         chain: currentUser?.role === "ADMIN" ? "ALL" : "MAIN",
       });
-      const res = await fetch(`${backendUrl}/api/bounties/open?${params}`, {
+      const res = await fetch(`/api/bounties/open?${params}`, {
         headers: getAuthHeaders(),
       });
       if (!res.ok) throw new Error("Failed to fetch open bounties");
