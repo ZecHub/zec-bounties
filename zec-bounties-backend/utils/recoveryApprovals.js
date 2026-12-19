@@ -7,6 +7,7 @@ const {
 const { appendAudit } = require("./payoutAudit");
 
 const RECOVERY_THRESHOLD = 3;
+const TEAM_APPROVER_ROLES = ["OWNER", "ADMIN"];
 // Seed recovery hands back the raw 24-word wallet seed, so the control must
 // never be satisfiable by a single actor. The threshold is measured over
 // approvers OTHER THAN the requester (countValidSignatures drops the
@@ -31,7 +32,11 @@ function httpError(status, message) {
 
 async function getEligibleApproverIds(db, teamId) {
   const members = await db.teamMember.findMany({
-    where: { teamId, user: { role: { not: "ADMIN" } } },
+    where: {
+      teamId,
+      role: { in: TEAM_APPROVER_ROLES },
+      user: { role: { not: "ADMIN" } },
+    },
     select: { userId: true },
   });
   return members.map((m) => m.userId);

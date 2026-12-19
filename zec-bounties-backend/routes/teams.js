@@ -101,6 +101,8 @@ async function getTeamMember(teamId, userId) {
   });
 }
 
+const TEAM_LEADER_ROLES = ["OWNER", "ADMIN"];
+
 /**
  * Check that the calling user is a team OWNER or ADMIN, or a global ADMIN.
  */
@@ -109,7 +111,7 @@ async function requireTeamAdmin(teamId, req, res) {
 
   const member = await getTeamMember(teamId, req.user.id);
 
-  if (!member) {
+  if (!member || !TEAM_LEADER_ROLES.includes(member.role)) {
     res.status(403).json({ error: "Team admin access required" });
     return false;
   }
@@ -484,7 +486,7 @@ async function requireTeamManager(req, res, next) {
       },
       select: { role: true },
     });
-    if (!member) {
+    if (!member || !TEAM_LEADER_ROLES.includes(member.role)) {
       return res.status(403).json({ error: "Team admin access required" });
     }
     next();
@@ -498,7 +500,7 @@ async function requireTeamManager(req, res, next) {
 async function requireTeamLeader(req, res, next) {
   try {
     const member = await getTeamMember(req.params.teamId, req.user.id);
-    if (!member)
+    if (!member || !TEAM_LEADER_ROLES.includes(member.role))
       return res.status(403).json({ error: "Team leader access required" });
     next();
   } catch (err) {
