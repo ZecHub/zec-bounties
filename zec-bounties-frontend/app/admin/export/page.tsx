@@ -64,8 +64,6 @@ const STATUS_LABELS: Record<string, string> = {
 const iso = (v?: string | null) => (v ? new Date(v).toISOString() : "");
 const names = (b: any, key: "name" | "email") =>
   (b.assignees ?? []).map((a: any) => a.user?.[key] ?? "").join("; ");
-const payoutAddress = (chain: "MAIN" | "TEST", recipient?: { UA_address?: string | null; z_address?: string | null } | null) =>
-  chain === "MAIN" ? recipient?.UA_address : recipient?.z_address;
 
 const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
   ["id", (b) => b.id],
@@ -78,6 +76,9 @@ const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
   ["isApproved", (b) => b.isApproved],
   ["isPaid", (b) => b.isPaid],
   ["paymentAuthorized", (b) => b.paymentAuthorized],
+  ["paymentScheduled", (b) => b.paymentScheduled],
+  ["paymentBatchId", (b) => b.paymentBatchId],
+  ["paymentInFlight", (b) => b.paymentInFlight],
   ["paidAt", (b) => iso(b.paidAt)],
   ["completedAt", (b) => iso(b.completedAt)],
   ["updatedAt", (b) => iso(b.updatedAt)],
@@ -86,16 +87,28 @@ const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
   ["chain", (b) => b.chain],
   ["difficulty", (b) => b.difficulty],
   ["isPrivate", (b) => b.isPrivate],
+  ["categoryId", (b) => b.categoryId],
   ["teamId", (b) => b.teamId],
   ["teamName", (b) => b.team?.name],
   ["createdBy", (b) => b.createdBy],
   ["createdByName", (b) => b.createdByUser?.name],
   ["createdByEmail", (b) => b.createdByUser?.email],
+  ["assignee", (b) => b.assignee],
   ["assigneeName", (b) => b.assigneeUser?.name],
   ["assigneeEmail", (b) => b.assigneeUser?.email],
-  ["payoutAddress", (b) => payoutAddress(b.chain, b.assigneeUser)],
+  ["assigneeOfacVerified", (b) => b.assigneeUser?.ofacVerified],
+  ["payoutAddress", (b) => getPayoutAddress(b.chain, b.assigneeUser)],
   ["assigneesNames", (b) => names(b, "name")],
   ["assigneesEmails", (b) => names(b, "email")],
+  ["discordThreadId", (b) => b.discordThreadId],
+  ["suggestionReviewStatus", (b) => b.suggestionReviewStatus],
+  ["suggestionReviewReason", (b) => b.suggestionReviewReason],
+  ["targetRepo", (b) => b.targetRepo],
+  ["dueSoonReminderSentAt", (b) => iso(b.dueSoonReminderSentAt)],
+  ["overdueReminderSentAt", (b) => iso(b.overdueReminderSentAt)],
+  ["applicationsCount", (b) => b._count?.applications],
+  ["submissionsCount", (b) => b._count?.workSubmissions],
+  ["transactionsCount", (b) => b._count?.transactions],
 ];
 
 interface ExportRow {
@@ -504,34 +517,16 @@ export default function ExportPage() {
   };
 
   const handleExport = () => {
-    const headers = [
-      "Approval Date",
-      "OFAC Check Status",
-      "Recipient",
-      "Recipient Contact Info",
-      "Reason for Payment",
-      "Bounty URL",
-      "ZEC Amount",
-      "Shielded Address",
-      "Transaction ID",
+    const columns: [string, (b: any) => unknown][] = [
+      ...FULL_EXPORT_COLUMNS,
+      ["bountyUrl", (b) => `${baseUrl}/${b.id}`],
     ];
-    const csvRows = rows.map((row) => {
-      const recipient = getPrimaryRecipient(row);
-      return [
-        row.paidAt ? new Date(row.paidAt).toLocaleDateString("en-US") : "",
-        recipient?.ofacVerified ? "Completed" : "Pending",
-        recipient?.name ?? "",
-        recipient?.email ?? "",
-        row.title,
-        `${baseUrl}/${row.id}`,
-        row.bountyAmount.toString(),
-        getPayoutAddress(row.chain, recipient) ?? "",
-        row.paymentTxId ?? "",
-      ]
-        .map(escapeCsvValue)
-        .join(",");
-    });
-    const csv = [headers.join(","), ...csvRows].join("\n");
+    const csv = [
+      columns.map(([header]) => header).join(","),
+      ...rows.map((row) =>
+        columns.map(([, get]) => escapeCsvValue(get(row))).join(","),
+      ),
+    ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
