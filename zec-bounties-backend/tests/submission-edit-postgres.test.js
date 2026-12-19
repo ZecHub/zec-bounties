@@ -43,6 +43,7 @@ test("submission edits preserve committed reviews in PostgreSQL", {
       title: "Local edit fixture", description: "No outbound services", bountyAmount: 1,
       timeToComplete: new Date("2099-01-01"), createdBy: user.id,
       status: bountyStatus, isApproved: true,
+      assignees: { create: { userId: user.id } },
     } });
     const submission = await db.workSubmission.create({ data: {
       bountyId: bounty.id, submittedBy: user.id, status, description: original,

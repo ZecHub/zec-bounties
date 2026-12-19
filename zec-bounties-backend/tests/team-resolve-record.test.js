@@ -13,6 +13,8 @@ const stub = (relative, exports) => {
 // Shared in-memory data the fake Prisma reads and writes.
 let bounties;
 let records;
+// The team wallet's history, which a "broadcast" txid must appear in.
+let walletHistory;
 
 const matches = (row, where = {}) =>
   Object.entries(where).every(([k, v]) => row[k] === v);
@@ -79,6 +81,12 @@ const fakePrisma = {
     update: async ({ where, data }) =>
       Object.assign(bounties.find((b) => b.id === where.id), data),
   },
+  teamWallet: {
+    findUnique: async ({ where }) => ({ teamId: where.teamId, accountName: "team" }),
+  },
+  zcashParams: {
+    findFirst: async () => ({ walletId: "w1" }),
+  },
   $transaction: async (arg) =>
     typeof arg === "function" ? arg(fakePrisma) : Promise.all(arg),
 };
@@ -123,6 +131,8 @@ stub("utils/cache.js", {
   };
 }
 
+stub("utils/zingo/zingoLibTransactions", async () => walletHistory);
+
 stub("utils/payoutProposals", {
   loadDecidedProposals: async () => ({
     usable: new Map(),
@@ -155,6 +165,7 @@ const TXID = "B".repeat(64);
 beforeEach(() => {
   bounties = [{ id: "b1", teamId: TEAM, isPaid: false, paymentInFlight: true }];
   records = [{ id: "r1", bountyId: "b1", status: "UNKNOWN" }];
+  walletHistory = [{ txid: TXID.toLowerCase() }];
   readBarrier = null;
 });
 
@@ -184,6 +195,14 @@ describe("POST /:teamId/wallet/payment-records/:id/resolve", () => {
     assert.equal(records[0].txid, TXID.toLowerCase());
     assert.equal(bounties[0].isPaid, true);
     assert.equal(bounties[0].paymentInFlight, false);
+  });
+
+  it("rejects a txid that is not in the team wallet's history", async () => {
+    walletHistory = [];
+    const { status, body } = await resolve({ outcome: "broadcast", txid: TXID });
+    assert.equal(status, 400);
+    assert.match(body.error, /not found in this team wallet's history/);
+    assertLocked();
   });
 
   it("re-opens the bounty only on a confirmed failure", async () => {
