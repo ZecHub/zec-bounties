@@ -31,15 +31,21 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { WalletTopupModal } from "@/components/wallet-topup-modal";
+import { AuthDialog } from "@/components/auth/auth-dialog";
 import { useBounty } from "@/lib/bounty-context";
 import { useRouter, useParams } from "next/navigation";
 import { ThemePicker } from "@/components/theme/theme-picker";
+import {
+  ReaderNavbarChristmasDecor,
+  ZecHubLogo,
+} from "@/components/christmas/reader-christmas";
 import {
   NavDivider,
   WalletBalanceGroup,
@@ -50,11 +56,6 @@ import {
   confirmedTotal,
   fmt,
 } from "@/components/layout/nav-parts";
-import {
-  NavbarChristmasDecor,
-  SantaHat,
-  useChristmasSeason,
-} from "@/components/layout/navbar-christmas";
 
 export function TeamNavbar({
   isTeam = false,
@@ -72,6 +73,8 @@ export function TeamNavbar({
   const routeTeamId = routeParams?.teamId ?? routeParams?.id;
   const [topupOpen, setTopupOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [openAuthAfterMenu, setOpenAuthAfterMenu] = useState(false);
   const {
     currentUser,
     logout,
@@ -88,7 +91,6 @@ export function TeamNavbar({
     rescanTeamWallet,
     teamRescanLoading,
   } = useBounty();
-  const christmas = useChristmasSeason();
 
   // Resolve the team whose wallet to show: route team first, then the
   // context's current team, then the default/any team wallet param.
@@ -160,25 +162,24 @@ export function TeamNavbar({
 
   return (
     <>
-      <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        {christmas && <NavbarChristmasDecor />}
+      <nav className="sticky top-0 z-50 w-full border-b border-white/10 bg-background/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(255,255,255,0.08)] supports-[backdrop-filter]:bg-background/55">
+        <ReaderNavbarChristmasDecor />
         <div className="flex h-14 items-center px-4 md:px-6">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
             <Link
               href="https://zechub.wiki"
               target="_blank"
-              className="transition-colors hover:text-primary relative"
+              className="transition-colors hover:text-primary"
             >
-              {christmas && <SantaHat className="-top-2.5 left-3 rotate-18" />}
-              <img
+              <ZecHubLogo
                 src="/ZecHubBlue.png"
                 alt="ZecHubBlue.png"
                 style={{ height: "3rem" }}
               />
             </Link>
             <Link
-              href={currentUser ? "/teams" : "/"}
+              href={currentUser ? "/home" : "/"}
               className="transition-colors hover:text-primary"
             >
               <span className="hidden sm:inline">ZEC Bounties</span>
@@ -197,7 +198,7 @@ export function TeamNavbar({
               </Link>
 
               <Link
-                href="/teams/bounties"
+                href="/my-bounties"
                 className="transition-colors hover:text-primary"
               >
                 Bounties
@@ -259,10 +260,10 @@ export function TeamNavbar({
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-9 w-9"
+              className="relative h-9 w-9 flex-none"
             >
-              <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              <Sun className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-transform duration-200 dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-transform duration-200 dark:rotate-0 dark:scale-100" />
               <span className="sr-only">Toggle theme</span>
             </Button>
 
@@ -276,8 +277,9 @@ export function TeamNavbar({
 
             {!currentUser ? (
               <Button
-                onClick={() => router.push("/login")}
-                className="gap-2 h-9 px-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                onClick={() => setAuthOpen(true)}
+                variant="outline"
+                className="gap-2 h-9 px-4 border-primary/60 text-primary hover:bg-primary/10"
               >
                 <LogIn className="h-4 w-4" />
                 Sign In
@@ -322,10 +324,10 @@ export function TeamNavbar({
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-9 w-9"
+              className="relative h-9 w-9 flex-none"
             >
-              <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              <Sun className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-transform duration-200 dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-transform duration-200 dark:rotate-0 dark:scale-100" />
               <span className="sr-only">Toggle theme</span>
             </Button>
 
@@ -338,9 +340,22 @@ export function TeamNavbar({
                   <span className="sr-only">Toggle menu</span>
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-[300px] p-4">
+              <SheetContent
+                side="right"
+                className="w-[300px] p-4"
+                onCloseAutoFocus={(event) => {
+                  if (openAuthAfterMenu) {
+                    event.preventDefault();
+                    setOpenAuthAfterMenu(false);
+                    setAuthOpen(true);
+                  }
+                }}
+              >
                 <SheetHeader>
                   <SheetTitle>Menu</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Navigate the ZEC Bounties site.
+                  </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
                   <div className="relative">
@@ -358,10 +373,11 @@ export function TeamNavbar({
                     <>
                       <Button
                         onClick={() => {
-                          router.push("/login");
+                          setOpenAuthAfterMenu(true);
                           setMobileMenuOpen(false);
                         }}
-                        className="gap-2 w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 shadow-lg shadow-primary/20"
+                        variant="outline"
+                        className="gap-2 w-full border-primary/60 text-primary hover:bg-primary/10"
                       >
                         <LogIn className="h-4 w-4" />
                         Sign In
@@ -490,6 +506,7 @@ export function TeamNavbar({
           addresses={teamAddresses}
         />
       )}
+      <AuthDialog open={authOpen} onOpenChange={setAuthOpen} />
     </>
   );
 }

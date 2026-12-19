@@ -1,12 +1,14 @@
-export const backendUrl =
-  process.env.NODE_ENV === "production"
+const backendOrigin =
+  process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/+$/, "") ||
+  (process.env.NODE_ENV === "production"
     ? "https://zechub.zone"
-    : "http://localhost:9000";
+    : "http://localhost:9000");
+
+export const backendUrl = backendOrigin;
 
 export const backendWebSpocketUrl =
-  process.env.NODE_ENV === "production"
-    ? "wss://zechub.zone/"
-    : "ws://localhost:9000";
+  process.env.NEXT_PUBLIC_BACKEND_WS_URL?.replace(/\/+$/, "") ||
+  backendOrigin.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
 
 export const IS_DEV = process.env.NODE_ENV !== "production";
 

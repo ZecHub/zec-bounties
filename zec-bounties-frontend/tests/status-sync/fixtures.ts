@@ -88,8 +88,8 @@ export class Backend {
     await page.route("**/*", async route => {
       const req = route.request();
       const url = new URL(req.url());
-      if (url.origin === APP_URL) return route.continue();
-      if (!["http://localhost:9000", "http://localhost:9001"].includes(url.origin)) return route.abort();
+      if (url.origin === APP_URL && !url.pathname.startsWith("/api/")) return route.continue();
+      if (![APP_URL, "http://localhost:9000", "http://localhost:9001"].includes(url.origin)) return route.abort();
       if (req.method() === "OPTIONS") return route.fulfill({ status: 204 });
       const method = req.method();
       const pathname = url.pathname;

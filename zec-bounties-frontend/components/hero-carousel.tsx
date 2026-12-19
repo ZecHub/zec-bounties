@@ -3,553 +3,359 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RxDiscordLogo } from "react-icons/rx";
-import { discordInviteUrl } from "@/lib/configENV";
-import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Compass,
+  Gift,
+  Pause,
+  Play,
+  Plus,
+  Trophy,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Ban, Compass, Gift, Plus, Trophy } from "lucide-react";
+import { COLOR_THEMES } from "@/lib/color-themes";
+import { discordInviteUrl } from "@/lib/configENV";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
+import { useReaderChristmasSeason } from "@/components/christmas/reader-christmas";
 
-interface Slide {
-  id: string;
-  eyebrow: string;
-  title: string;
-  description: string;
-  gradient: string;
-  theme?: "christmas";
-  cta: {
-    label: string;
-    href?: string;
-    onClick?: () => void;
-    external?: boolean;
-    icon: React.ReactNode;
-  };
+interface HeroCarouselProps {
+  onNewBounty: () => void;
 }
 
 const AUTOPLAY_INTERVAL = 6000;
-const DRAG_START_THRESHOLD = 6;
-const SWIPE_THRESHOLD = 120;
-const SWIPE_MAX_FRACTION = 0.35;
+const SWIPE_THRESHOLD = 48;
 
-/** Flip to false after the holidays to drop the Christmas slide. */
-const SHOW_CHRISTMAS = true;
+function getChristmasCountdown() {
+  const now = new Date();
+  if (now.getMonth() !== 11) return "Merry Christmas!";
 
-const GOLD = "#f4b728";
-const ZEC_GLYPH_PATH =
-  "M636.3,455.9v-41.1h-73.7v-45.3h-45.3v45.3h-73.7v54.5h114.2l-114.2,155v41.1h73.7v45.2h45.3v-45.2h73.7v-54.5H522L636.3,455.9L636.3,455.9z";
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const christmas = new Date(now.getFullYear(), 11, 25);
+  const days = Math.round((christmas.getTime() - today.getTime()) / 86_400_000);
 
-const BULB_COLORS = ["#ef4444", GOLD, "#22c55e", "#60a5fa"];
-
-/* ------------------------------------------------------------------ */
-/* Christmas decorations                                               */
-/* ------------------------------------------------------------------ */
-
-function ChristmasStyles() {
-  return (
-    <style>{`
-      @keyframes xmas-twinkle {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: .35; transform: scale(.85); }
-      }
-      @keyframes xmas-sway {
-        0%, 100% { transform: rotate(-4deg); }
-        50% { transform: rotate(4deg); }
-      }
-      @keyframes xmas-shine {
-        0% { transform: translateX(-120%) skewX(-20deg); }
-        60%, 100% { transform: translateX(260%) skewX(-20deg); }
-      }
-      .xmas-bulb { animation: xmas-twinkle 1.8s ease-in-out infinite; }
-      .xmas-ornament { transform-origin: 50% 0; animation: xmas-sway 4.5s ease-in-out infinite; }
-      .xmas-shine { animation: xmas-shine 4s ease-in-out infinite; }
-      @media (prefers-reduced-motion: reduce) {
-        .xmas-bulb, .xmas-ornament, .xmas-shine { animation: none; }
-      }
-    `}</style>
-  );
+  if (days === 0) return "It's Christmas Day!";
+  return `${days} ${days === 1 ? "day" : "days"} until Christmas`;
 }
 
-function LightString() {
-  const bulbs = Array.from({ length: 30 });
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 z-10 h-7"
-    >
-      <div className="absolute inset-x-0 top-1 h-px bg-black/60" />
-      <div className="flex justify-between px-3">
-        {bulbs.map((_, i) => {
-          const color = BULB_COLORS[i % BULB_COLORS.length];
-          return (
-            <span key={i} className="flex flex-col items-center">
-              <span className="h-1.5 w-1 rounded-sm bg-black/70" />
-              <span
-                className="xmas-bulb block h-3 w-2 rounded-full"
-                style={{
-                  backgroundColor: color,
-                  boxShadow: `0 0 10px 2px ${color}`,
-                  animationDelay: `${(i % 5) * 0.35}s`,
-                }}
-              />
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/** Hanging gold ZEC bauble wearing a Santa hat. */
-function ZecBauble({ className = "" }: { className?: string }) {
-  return (
-    <div className={`xmas-ornament ${className}`} aria-hidden="true">
-      <svg
-        viewBox="0 0 200 250"
-        className="h-full w-full drop-shadow-[0_12px_24px_rgba(0,0,0,0.45)]"
-      >
-        <defs>
-          <radialGradient id="zec-gold" cx="35%" cy="30%" r="80%">
-            <stop offset="0%" stopColor="#ffe28a" />
-            <stop offset="55%" stopColor={GOLD} />
-            <stop offset="100%" stopColor="#b8820c" />
-          </radialGradient>
-        </defs>
-
-        {/* string */}
-        <line
-          x1="152"
-          y1="0"
-          x2="152"
-          y2="30"
-          stroke="#e5e7eb"
-          strokeWidth="2"
-        />
-
-        {/* coin */}
-        <circle cx="100" cy="150" r="68" fill="url(#zec-gold)" />
-        <circle
-          cx="100"
-          cy="150"
-          r="70"
-          fill="none"
-          stroke="#b8820c"
-          strokeOpacity=".45"
-          strokeWidth="2"
-        />
-        <g transform="translate(100 156) scale(0.25) translate(-540 -540)">
-          <path d={ZEC_GLYPH_PATH} fill="#111" />
-        </g>
-
-        {/* santa hat */}
-        <g transform="translate(15 -10) rotate(12 100 90) translate(100 80) scale(1) translate(-100 -80)">
-          {/* red hat */}
-          <path
-            d="M40 112 Q54 28 132 22 Q152 24 152 40 Q134 50 160 112 Q100 92 40 112 Z"
-            fill="#d7263d"
-          />
-
-          {/* white trim */}
-          <path
-            d="M30 114 Q100 88 170 114 Q176 134 164 138 Q100 116 36 138 Q24 134 30 114 Z"
-            fill="#fff"
-          />
-
-          {/* pom-pom */}
-          <circle cx="152" cy="38" r="13" fill="#fff" />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-function useDaysToChristmas() {
-  const [days, setDays] = useState<number | null>(null);
-  useEffect(() => {
-    const now = new Date();
-    let target = new Date(now.getFullYear(), 11, 25);
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (today.getTime() > target.getTime()) {
-      target = new Date(now.getFullYear() + 1, 11, 25);
-    }
-    setDays(Math.round((target.getTime() - today.getTime()) / 86_400_000));
-  }, []);
-  return days;
-}
-
-/* ------------------------------------------------------------------ */
-
-export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
+export function HeroCarousel({
+  onNewBounty,
+}: HeroCarouselProps) {
   const taskCreationBlocked = useTaskCreationBlocked();
-  const router = useRouter();
-  const daysToChristmas = useDaysToChristmas();
-  const [isPaused, setIsPaused] = useState(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const christmasActive = useReaderChristmasSeason();
+  const [active, setActive] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const pointerStart = useRef<number | null>(null);
 
-  // pos is the track position: 0..N-1 are real slides, -1 and N are clones
-  const [pos, setPos] = useState(0);
-  const [animate, setAnimate] = useState(true);
-
-  // --- swipe / drag state ---
-  const containerRef = useRef<HTMLDivElement>(null);
-  const startX = useRef(0);
-  const pointerDown = useRef(false);
-  const didDrag = useRef(false);
-  const [dragX, setDragX] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const baseSlides: Slide[] = [
+  const baseSlides = [
     {
-      id: "earn",
+      id: "bounties",
+      themeId: "ocean",
       eyebrow: "Get paid in ZEC",
-      title: "Complete bounties, earn Zcash",
-      description:
-        "Browse open tasks across the ecosystem and get paid directly to your shielded wallet on completion.",
-      gradient: "from-primary/15 via-primary/5 to-transparent",
-      cta: {
-        label: "Browse bounties",
-        href: "#bounties",
-        icon: <Trophy className="h-4 w-4" />,
-      },
-    },
-    {
-      id: "explore",
-      eyebrow: "Find your people",
-      title: "Explore teams building on Zcash",
-      description:
-        "Discover active teams, star your favorites, and filter bounties down to just the ones that matter to you.",
-      gradient: "from-chart-4/20 via-chart-4/5 to-transparent",
-      cta: {
-        label: "Explore teams",
-        href: "/explore",
-        icon: <Compass className="h-4 w-4" />,
-      },
+      title: "Complete bounties, earn ZEC",
+      subtitle:
+        "Find meaningful work across the Zcash ecosystem and earn ZEC for approved contributions.",
+      cta: { label: "Browse bounties", href: "#opportunities", icon: Trophy },
     },
     {
       id: "create",
-      eyebrow: "Have work to hand off?",
-      title: taskCreationBlocked
-        ? "Task creation is disabled"
-        : "Post a bounty in minutes",
-      description:
-        "Set a reward, describe the task, and let hunters apply. Payment settles automatically once work is approved.",
-      gradient: "from-chart-2/20 via-chart-2/5 to-transparent",
-      cta: {
-        label: "New bounty",
-        onClick: onNewBounty,
-        icon: taskCreationBlocked ? (
-          <Ban className="h-4 w-4" />
-        ) : (
-          <Plus className="h-4 w-4" />
-        ),
-      },
+      themeId: "sunset",
+      eyebrow: "Create opportunities",
+      title: "Create a bounty, get work done",
+      subtitle:
+        "Set a clear reward, describe the task, and find contributors ready to deliver.",
+      cta: { label: "New Bounty", action: "new", icon: taskCreationBlocked ? Ban : Plus },
     },
     {
-      id: "discord",
-      eyebrow: "New on Discord",
-      title: "A new server for bounties",
-      description: "Join the server and get support from the team.",
-      gradient: "from-chart-1/20 via-chart-1/5 to-transparent",
-      cta: {
-        label: "Join the server",
-        href: discordInviteUrl,
-        external: true,
-        icon: <RxDiscordLogo className="h-4 w-4" />,
-      },
+      id: "grants",
+      themeId: "forest",
+      eyebrow: "ZecHub community funding",
+      title: "Fund the ecosystem",
+      subtitle:
+        "Review DAO Grants and explore proposals supporting Zcash ecosystem growth.",
+      cta: { label: "View proposals", href: "https://daodao.zone/dao/juno1nktrulhakwm0n3wlyajpwxyg54n39xx4y8hdaqlty7mymf85vweq7m6t0y/proposals", external: true, icon: Compass },
     },
-  ];
-
-  const christmasSlide: Slide = {
+    {
+      id: "community",
+      themeId: "ledger",
+      eyebrow: "Join the community",
+      title: "Build alongside Zcash contributors",
+      subtitle:
+        "Get help, find collaborators, and hear about new bounties as soon as they launch.",
+      cta: { label: "Join Discord", href: discordInviteUrl, external: true, icon: RxDiscordLogo },
+    },
+  ] as const;
+  const christmasSlide = {
     id: "christmas",
+    themeId: "forest",
     eyebrow: "Happy Holidays, Zcashers",
     title: "Unwrap ZEC this Christmas",
-    description:
+    subtitle:
       "Pick up a bounty, ship something great, and get paid in shielded ZEC. The best gift is a fuller wallet and a stronger ecosystem.",
-    gradient: "from-[#8f1226] via-[#4a1a22] to-[#0f3d22]",
-    theme: "christmas",
-    cta: {
-      label: "Browse bounties",
-      href: "#bounties",
-      icon: <Gift className="h-4 w-4" />,
-    },
-  };
-
-  const slides: Slide[] = SHOW_CHRISTMAS
+    cta: { label: "Browse bounties", href: "#opportunities", icon: Gift },
+  } as const;
+  const slides = christmasActive
     ? [christmasSlide, ...baseSlides]
     : baseSlides;
 
-  const count = slides.length;
-  // [last clone, ...real slides, first clone]
-  const extended = [slides[count - 1], ...slides, slides[0]];
-  const active = ((pos % count) + count) % count; // for the dots
-  const onClone = pos < 0 || pos >= count; // waiting for the snap
-  const activeIsChristmas = slides[active]?.theme === "christmas";
+  useEffect(() => {
+    setActive((current) => (current < slides.length ? current : 0));
+  }, [slides.length]);
 
   const next = useCallback(() => {
-    if (onClone) return;
-    setPos(pos + 1);
-  }, [pos, onClone]);
-
-  const prev = useCallback(() => {
-    if (onClone) return;
-    setPos(pos - 1);
-  }, [pos, onClone]);
-
-  const goTo = useCallback(
-    (index: number) => {
-      if (onClone) return;
-      setPos(index);
-    },
-    [onClone],
-  );
-
-  // After sliding onto a clone, jump (no transition) to the matching real slide
-  const handleTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || e.propertyName !== "transform") return;
-    if (pos < 0 || pos >= count) {
-      setAnimate(false);
-      setPos(pos < 0 ? count - 1 : 0);
-    }
-  };
-
-  // Re-enable the transition shortly after a snap
-  useEffect(() => {
-    if (animate) return;
-    const id = setTimeout(() => setAnimate(true), 50);
-    return () => clearTimeout(id);
-  }, [animate]);
+    setActive((current) => (current + 1) % slides.length);
+  }, [slides.length]);
+  const previous = useCallback(() => {
+    setActive((current) => (current - 1 + slides.length) % slides.length);
+  }, [slides.length]);
 
   useEffect(() => {
-    if (isPaused || isDragging) return;
-    timeoutRef.current = setTimeout(next, AUTOPLAY_INTERVAL);
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, [pos, isPaused, isDragging, next]);
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
-  const handleCtaClick = (slide: Slide) => {
-    if (slide.cta.onClick) {
-      slide.cta.onClick();
-    } else if (slide.cta.href) {
-      router.push(slide.cta.href);
+  useEffect(() => {
+    const update = () => setHidden(document.hidden);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+
+  useEffect(() => {
+    if (
+      reducedMotion ||
+      paused ||
+      hovered ||
+      focused ||
+      hidden
+    )
+      return;
+    const timer = window.setTimeout(next, AUTOPLAY_INTERVAL);
+    return () => window.clearTimeout(timer);
+  }, [active, focused, hidden, hovered, next, paused, reducedMotion]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      previous();
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      next();
     }
   };
 
-  // --- pointer handlers (work for touch, mouse and pen) ---
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (onClone) return;
-    pointerDown.current = true;
-    didDrag.current = false;
-    startX.current = e.clientX;
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    pointerStart.current = event.clientX;
   };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerDown.current) return;
-    const dx = e.clientX - startX.current;
-
-    if (!didDrag.current) {
-      if (Math.abs(dx) < DRAG_START_THRESHOLD) return;
-      didDrag.current = true;
-      setIsDragging(true);
-      // capture only once it's a real drag so plain taps still hit the CTA
-      e.currentTarget.setPointerCapture(e.pointerId);
-    }
-    setDragX(dx);
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerStart.current == null) return;
+    const distance = event.clientX - pointerStart.current;
+    pointerStart.current = null;
+    if (distance <= -SWIPE_THRESHOLD) next();
+    if (distance >= SWIPE_THRESHOLD) previous();
   };
-
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerDown.current) return;
-    pointerDown.current = false;
-
-    if (didDrag.current) {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-      const width = containerRef.current?.offsetWidth ?? 0;
-      const threshold = Math.min(SWIPE_THRESHOLD, width * SWIPE_MAX_FRACTION);
-      if (dragX <= -threshold) next();
-      else if (dragX >= threshold) prev();
-    }
-
-    setDragX(0);
-    setIsDragging(false);
-  };
-
-  // swallow the click that fires right after a drag so CTAs don't trigger
-  const handleClickCapture = (e: React.MouseEvent) => {
-    if (didDrag.current) {
-      e.preventDefault();
-      e.stopPropagation();
-      didDrag.current = false;
-    }
-  };
-
-  const trackCount = count + 2;
 
   return (
     <div
-      ref={containerRef}
-      className={`relative mb-12 overflow-hidden rounded-2xl border touch-pan-y ${
-        isDragging ? "cursor-grabbing select-none" : "cursor-grab"
-      }`}
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="Featured"
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+          setFocused(false);
+        }
+      }}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onClickCapture={handleClickCapture}
-      onDragStart={(e) => e.preventDefault()}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => {
+        pointerStart.current = null;
+      }}
+      className="group relative mb-5 h-[190px] touch-pan-y overflow-hidden rounded-xl border border-ledger-border bg-ledger-bg imd:h-[180px]"
     >
-      {SHOW_CHRISTMAS && <ChristmasStyles />}
+      {christmasActive && (
+        <style>{`
+          @keyframes reader-christmas-snowfall {
+            to { transform: translate3d(14px, 210px, 0); }
+          }
+          .reader-christmas-snowflake {
+            animation: reader-christmas-snowfall 9s linear infinite;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .reader-christmas-snowflake {
+              display: none !important;
+              animation: none !important;
+            }
+          }
+        `}</style>
+      )}
+      {slides.map((slide, index) => {
+        const theme = COLOR_THEMES.find((item) => item.id === slide.themeId);
+        const accent = theme?.swatch.accentDark ?? theme?.swatch.accent;
+        const activeSlide = index === active;
+        const Icon = slide.cta.icon;
 
-      {/* Sliding track — includes one clone slide at each end */}
-      <div
-        onTransitionEnd={handleTransitionEnd}
-        className={`flex ${
-          isDragging || !animate
-            ? ""
-            : "transition-transform duration-700 ease-out"
-        }`}
-        style={{
-          width: `${trackCount * 100}%`,
-          transform: `translateX(calc(-${((pos + 1) * 100) / trackCount}% + ${dragX}px))`,
-        }}
-      >
-        {extended.map((slide, i) => {
-          const xmas = slide.theme === "christmas";
-          const ctaClass = xmas
-            ? "rounded-full bg-[#f4b728] font-semibold text-black shadow-lg shadow-[#f4b728]/30 hover:bg-[#f7c54f]"
-            : "rounded-full shadow-lg shadow-primary/20";
-
-          return (
-            <div
-              key={`${slide.id}-${i}`}
-              className={`relative overflow-hidden bg-gradient-to-br ${slide.gradient}`}
-              style={{ width: `${100 / trackCount}%` }}
-            >
-              {xmas && (
-                <>
-                  <LightString />
-                  {/* warm glow + sheen */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#f4b728]/20 blur-3xl"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-1/4 bg-gradient-to-r from-transparent via-white/10 to-transparent xmas-shine"
-                  />
-                  <ZecBauble className="pointer-events-none absolute right-[17rem] top-0 hidden h-[240px] w-[190px] lg:block" />
-                </>
-              )}
-
+        return (
+          <div
+            key={slide.id}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`${index + 1} of ${slides.length}`}
+            aria-hidden={!activeSlide}
+            style={{
+              "--slide-accent": accent ?? "var(--ledger-gold)",
+              borderColor:
+                slide.id === "christmas"
+                  ? "rgba(255,255,255,0.22)"
+                  : `color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 25%, transparent)`,
+              backgroundImage:
+                slide.id === "christmas"
+                  ? "linear-gradient(115deg, rgba(127,29,29,0.96), rgba(74,26,34,0.94) 50%, rgba(20,83,45,0.96))"
+                  : `radial-gradient(680px circle at 82% 0%, color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 16%, transparent), transparent 68%)`,
+              opacity: activeSlide ? 1 : 0,
+              pointerEvents: activeSlide ? "auto" : "none",
+              transition: reducedMotion ? "none" : "opacity 700ms ease",
+            } as React.CSSProperties}
+            className="absolute inset-0 flex h-full flex-col justify-between border px-4 pt-4 pb-8 imd:flex-row imd:items-center imd:px-7 imd:py-5"
+          >
+            {christmasActive && activeSlide && !reducedMotion && (
               <div
-                className={`relative flex flex-col gap-4 px-6 py-6 imd:flex-row imd:items-center imd:justify-between imd:px-10 imd:py-14 ${
-                  xmas ? "pt-10 imd:pt-16" : ""
-                }`}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
               >
-                <div className="max-w-xl space-y-3">
+                {Array.from({ length: 16 }, (_, index) => (
                   <span
-                    className={`inline-block rounded-full border px-3 py-1 text-xs font-semibold ${
-                      xmas
-                        ? "border-[#f4b728]/40 bg-[#f4b728]/15 text-[#f4b728]"
-                        : "border-primary/20 bg-primary/10 text-primary"
-                    }`}
-                  >
-                    {slide.eyebrow}
-                  </span>
-                  <h2
-                    className={`text-2xl font-extrabold tracking-tight imd:text-4xl ${
-                      xmas ? "text-white" : "imd:text-3xl"
-                    }`}
-                  >
-                    {slide.title}
-                  </h2>
-                  <p
-                    className={`text-sm imd:text-lg ${
-                      xmas ? "text-white/80" : "text-muted-foreground"
-                    }`}
-                  >
-                    {slide.description}
-                  </p>
-                  {xmas && daysToChristmas !== null && (
-                    <span className="inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15">
-                      <span className="text-sm">🎄</span>
-                      {daysToChristmas === 0
-                        ? "It's Christmas Day!"
-                        : `${daysToChristmas} ${
-                            daysToChristmas === 1 ? "day" : "days"
-                          } until Christmas`}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-3 pb-2 imd:pb-0">
-                  {slide.cta.href && !slide.cta.onClick ? (
-                    slide.cta.external ? (
-                      <a
-                        href={slide.cta.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        draggable={false}
-                      >
-                        <Button className={ctaClass}>
-                          {slide.cta.icon}
-                          <span className="ml-2">{slide.cta.label}</span>
-                        </Button>
-                      </a>
-                    ) : (
-                      <Link href={slide.cta.href} draggable={false}>
-                        <Button className={ctaClass}>
-                          {slide.cta.icon}
-                          <span className="ml-2">{slide.cta.label}</span>
-                        </Button>
-                      </Link>
-                    )
-                  ) : (
-                    <Button
-                      onClick={() => handleCtaClick(slide)}
-                      title={
-                        slide.cta.onClick && taskCreationBlocked
-                          ? "An admin has disabled task creation for your account"
-                          : undefined
-                      }
-                      className={`${ctaClass} ${
-                        slide.cta.onClick && taskCreationBlocked
-                          ? "opacity-50"
-                          : ""
-                      }`}
-                    >
-                      {slide.cta.icon}
-                      <span className="ml-2">{slide.cta.label}</span>
-                    </Button>
-                  )}
-                </div>
+                    key={index}
+                    className="reader-christmas-snowflake absolute -top-1 rounded-full bg-white/75"
+                    style={{
+                      left: `${(index * 37) % 100}%`,
+                      width: `${2 + (index % 2)}px`,
+                      height: `${2 + (index % 2)}px`,
+                      animationDuration: `${8 + (index % 6)}s`,
+                      animationDelay: `-${index % 9}s`,
+                    }}
+                  />
+                ))}
               </div>
+            )}
+            <div className="relative z-10 max-w-2xl">
+              <p
+                className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white"
+              >
+                {slide.eyebrow}
+              </p>
+              <h1 className="mt-2 font-mono text-xl font-bold tracking-tight text-white imd:text-2xl">
+                {slide.title}
+              </h1>
+              {slide.id === "christmas" && (
+                <p className="mt-2 inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/20 px-3 py-1 text-xs font-medium text-white">
+                  <span aria-hidden="true">🎄</span>
+                  {getChristmasCountdown()}
+                </p>
+              )}
+              <p className="mt-2 hidden max-w-xl text-sm leading-6 text-white/75 imd:block">
+                {slide.subtitle}
+              </p>
             </div>
+            <div className="relative z-10 flex shrink-0 gap-2 imd:ml-6">
+              {"action" in slide.cta ? (
+                <Button
+                  tabIndex={activeSlide ? 0 : -1}
+                  onClick={onNewBounty}
+                  disabled={taskCreationBlocked}
+                  className="h-11 border border-ledger-gold/60 bg-ledger-gold text-ledger-bg hover:bg-ledger-gold/90 focus-visible:ring-ledger-gold"
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  {slide.cta.label}
+                </Button>
+              ) : "external" in slide.cta && slide.cta.external ? (
+                <a
+                  href={slide.cta.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  tabIndex={activeSlide ? 0 : -1}
+                  className="inline-flex h-11 items-center rounded-md border border-ledger-gold/60 px-4 text-sm font-medium text-ledger-text hover:bg-ledger-gold/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold"
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  {slide.cta.label}
+                </a>
+              ) : (
+                <Link
+                  href={slide.cta.href}
+                  tabIndex={activeSlide ? 0 : -1}
+                  className="inline-flex h-11 items-center rounded-md border border-ledger-gold/60 px-4 text-sm font-medium text-ledger-text hover:bg-ledger-gold/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold"
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  {slide.cta.label}
+                </Link>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      <button
+        type="button"
+        onClick={() => setPaused((value) => !value)}
+        aria-label={paused ? "Play carousel" : "Pause carousel"}
+        aria-pressed={paused}
+        className="absolute bottom-3 right-3 z-20 flex h-11 w-11 items-center justify-center rounded-md border border-ledger-border bg-ledger-panel/80 text-ledger-text-muted opacity-100 transition-opacity duration-200 hover:text-ledger-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold imd:bottom-auto imd:top-3 imd:opacity-0 group-hover:opacity-100 focus:opacity-100"
+      >
+        {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+      </button>
+      <button
+        type="button"
+        onClick={previous}
+        aria-label="Previous slide"
+        className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md border border-ledger-border bg-ledger-panel/80 text-ledger-text-muted opacity-0 transition-opacity duration-200 hover:text-ledger-gold focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold group-hover:opacity-100"
+      >
+        <ArrowLeft className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={next}
+        aria-label="Next slide"
+        className="absolute right-14 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md border border-ledger-border bg-ledger-panel/80 text-ledger-text-muted opacity-0 transition-opacity duration-200 hover:text-ledger-gold focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ledger-gold group-hover:opacity-100"
+      >
+        <ArrowRight className="h-4 w-4" />
+      </button>
+
+      <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5">
+        {slides.map((slide, index) => {
+          const theme = COLOR_THEMES.find((item) => item.id === slide.themeId);
+          const accent = theme?.swatch.accentDark ?? theme?.swatch.accent;
+          return (
+          <button
+            key={slide.id}
+            type="button"
+            onClick={() => setActive(index)}
+            aria-label={`Go to slide ${index + 1}`}
+            aria-current={index === active ? "true" : undefined}
+            className={`h-2 rounded-full transition-all duration-200 ${
+              index === active
+                ? "w-6"
+                : "w-2 bg-ledger-text-muted/45 hover:bg-ledger-text-muted"
+            }`}
+            style={
+              index === active
+                ? { backgroundColor: accent ?? "var(--ledger-gold)" }
+                : undefined
+            }
+          />
           );
         })}
-      </div>
-
-      {/* Dots */}
-      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5">
-        {slides.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => goTo(i)}
-            aria-label={`Go to slide ${i + 1}`}
-            className={`h-1.5 rounded-full transition-all ${
-              i === active
-                ? activeIsChristmas
-                  ? "w-6 bg-[#f4b728]"
-                  : "w-6 bg-primary"
-                : activeIsChristmas
-                  ? "w-1.5 bg-white/40 hover:bg-white/70"
-                  : "w-1.5 bg-primary/25 hover:bg-primary/40"
-            }`}
-          />
-        ))}
       </div>
     </div>
   );

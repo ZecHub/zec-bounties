@@ -41,7 +41,6 @@ import {
   Wallet,
   Info,
   ExternalLink,
-  QrCode,
 } from "lucide-react";
 import { RxDiscordLogo } from "react-icons/rx";
 import { ProtectedRoute } from "@/components/auth/protected-route";
@@ -49,7 +48,6 @@ import { useBounty } from "@/lib/bounty-context";
 import { cn } from "@/lib/utils";
 import { backendUrl } from "@/lib/configENV";
 import { ProfileVisibility } from "@/lib/types";
-import { QrAddressScanner } from "@/components/address/qr-address-scanner";
 import {
   PrivacySettingsCard,
   DEFAULT_VISIBILITY,
@@ -166,7 +164,6 @@ export default function ProfilePage() {
   const [uaVerified, setUaVerified] = useState<boolean | null>(null);
   const [uaVerifying, setUaVerifying] = useState(false);
   const [uaError, setUaError] = useState<string | null>(null);
-  const [showUaScanner, setShowUaScanner] = useState(false);
 
   // Debounce ref for UA inline verification
   const uaDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -724,18 +721,13 @@ export default function ProfilePage() {
                           <Info className="h-3.5 w-3.5" />
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent
-                        side="top"
-                        className="max-w-xs space-y-1.5 p-3"
-                      >
+                      <TooltipContent side="top" className="max-w-xs space-y-1.5 p-3">
                         <p className="font-medium text-xs">
                           Copy a Unified Address (UA)
                         </p>
                         <p className="text-xs opacity-90">
-                          To receive shielded bounty rewards, copy a Unified
-                          Address (starting with{" "}
-                          <code className="font-mono">u1</code>) from a
-                          supported wallet like Zashi, YWallet, or Zingo.
+                          To receive shielded bounty rewards, copy a Unified Address (starting with{" "}
+                          <code className="font-mono">u1</code>) from a supported wallet like Zashi, YWallet, or Zingo.
                         </p>
                         <a
                           href={WALLET_GUIDE_URL}
@@ -749,16 +741,6 @@ export default function ProfilePage() {
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="ml-auto h-6 px-2 text-xs"
-                    onClick={() => setShowUaScanner(true)}
-                  >
-                    <QrCode className="mr-1 h-3.5 w-3.5" />
-                    Scan QR
-                  </Button>
                 </div>
                 <div className="relative">
                   <Input
@@ -812,14 +794,12 @@ export default function ProfilePage() {
                   </p>
                 )}
 
-                {uaVerified === true &&
-                  !isTransparent &&
-                  uaSaveState === "idle" && (
-                    <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Address is valid
-                    </p>
-                  )}
+                {uaVerified === true && !isTransparent && uaSaveState === "idle" && (
+                  <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Address is valid
+                  </p>
+                )}
 
                 {uaVerified === false && !isTransparent && !uaError && (
                   <p className="text-xs text-destructive flex items-center gap-1">
@@ -889,12 +869,6 @@ export default function ProfilePage() {
               </div>
             </CardContent>
           </Card>
-
-          <QrAddressScanner
-            open={showUaScanner}
-            onOpenChange={setShowUaScanner}
-            onScan={(address) => handleUaAddressChange(address)}
-          />
 
           {/* ── Additional settings (collapsed by default) ────────────────────── */}
           <div className="pt-2">

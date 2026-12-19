@@ -55,9 +55,12 @@ async function openBoard(
   await page.routeWebSocket("ws://localhost:9001/**", (ws) => { socket = ws; });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin === "http://127.0.0.1:3127") return route.continue();
+    if (
+      url.origin === "http://127.0.0.1:3127" &&
+      !url.pathname.startsWith("/api/")
+    ) return route.continue();
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204 });
-    if (!["http://localhost:9000", "http://localhost:9001"].includes(url.origin)) return route.abort();
+    if (!["http://127.0.0.1:3127", "http://localhost:9000", "http://localhost:9001"].includes(url.origin)) return route.abort();
     if (route.request().method() !== "GET") return route.abort();
 
     let json: unknown = [];
