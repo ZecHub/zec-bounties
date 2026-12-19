@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/select";
 import { SlidersHorizontal, Check } from "lucide-react";
 import { Label } from "@/components/ui/label";
+import { monthlyEarningsSeries } from "@/lib/monthly-earnings";
 import { getAddressReceivers, initAddressDecoder } from "@/lib/decodeAddress";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import {
@@ -624,18 +625,10 @@ const [zecPrices, setZecPrices] = useState<
   }, [topContributors, totalZecPaid]);
 
   // Real calendar series from API (respects chain + timeRange via average-earnings fetch)
-  const zecEarnedOverTime = useMemo(() => {
-    let cumulative = 0;
-    return (averageEarningsOverTime || []).map((row: any) => {
-      const paid = Number(row.totalPaid) || 0;
-      cumulative += paid;
-      return {
-        month: row.month,
-        totalPaid: paid,
-        cumulative: Number(cumulative.toFixed(4)),
-      };
-    });
-  }, [averageEarningsOverTime]);
+  const zecEarnedOverTime = useMemo(
+    () => monthlyEarningsSeries(averageEarningsOverTime),
+    [averageEarningsOverTime],
+  );
 
   // Per-member totals — matches table column (same topContributors / chain)
   const topEarnersChart = useMemo(() => {
