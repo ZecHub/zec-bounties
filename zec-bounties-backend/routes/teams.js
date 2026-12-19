@@ -2468,10 +2468,15 @@ router.post("/:teamId/wallet", authenticate, async (req, res) => {
   }
 });
 
-router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
-  try {
-    const { teamId } = req.params;
+const MAX_CONCURRENT_TEAM_IMPORTS = 3;
+let activeTeamImports = 0;
+const importingTeams = new Set();
 
+router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
+  const { teamId } = req.params;
+  let acquired = false;
+
+  try {
     if (!(await requireTeamAdmin(teamId, req, res))) return;
 
     const {
@@ -2481,9 +2486,14 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
       serverUrl = "https://zec.rocks:443",
       birthdayHeight,
       replace = false,
-    } = req.body;
+    } = req.body ?? {};
 
-    if (!accountName?.trim() || !seedPhrase) {
+    if (
+      typeof accountName !== "string" ||
+      !accountName.trim() ||
+      typeof seedPhrase !== "string" ||
+      !seedPhrase.trim()
+    ) {
       return res
         .status(400)
         .json({ error: "accountName and seedPhrase are required" });
@@ -2498,6 +2508,23 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
     if (connectionError) {
       return res.status(400).json({ error: connectionError });
     }
+
+    // Reserve concurrency slots before checking or tearing down an existing
+    // wallet so concurrent requests cannot race or spawn unbounded restores.
+    if (importingTeams.has(teamId)) {
+      return res.status(429).json({
+        error:
+          "A wallet import is already in progress for this team. Please wait for it to finish.",
+      });
+    }
+    if (activeTeamImports >= MAX_CONCURRENT_TEAM_IMPORTS) {
+      return res.status(503).json({
+        error: "The server is busy importing wallets. Please try again shortly.",
+      });
+    }
+    importingTeams.add(teamId);
+    activeTeamImports++;
+    acquired = true;
 
     // All validation is done before anything destructive happens.
     const existing = await prisma.teamWallet.findUnique({ where: { teamId } });
@@ -2535,7 +2562,9 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
       const params = await buildTeamParams(teamId, wallet);
       await executeZingoCliSeed(params, seedPhrase, birthdayHeight);
     } catch (err) {
-      // Same cleanup order as the admin import: invalidate, rm, delete rows.
+      // Only remove rows and directories created by this attempt; avoid
+      // deleteMany({ where: { teamId } }), which can wipe another concurrent
+      // creation's active TeamWallet / ZcashParams rows on P2002 races.
       if (zcashParams?.walletId) {
         const dir = getWalletDataDir(zcashParams.walletId);
         invalidateZingo({
@@ -2545,10 +2574,16 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
         });
         await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
       }
-      await prisma.zcashParams
-        .deleteMany({ where: { teamId } })
-        .catch(() => {});
-      await prisma.teamWallet.deleteMany({ where: { teamId } }).catch(() => {});
+      if (zcashParams?.id) {
+        await prisma.zcashParams
+          .delete({ where: { id: zcashParams.id } })
+          .catch(() => {});
+      }
+      if (wallet?.id) {
+        await prisma.teamWallet
+          .delete({ where: { id: wallet.id } })
+          .catch(() => {});
+      }
       throw err;
     }
 
@@ -2569,10 +2604,18 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
 
     res.status(201).json({ success: true, wallet });
   } catch (err) {
+    if (err?.code === "P2002") {
+      return res.status(409).json({ error: "Team already has a wallet" });
+    }
     console.error(err);
     res.status(500).json({
       error: `Failed to import team wallet: ${err.message || "unknown error"}`,
     });
+  } finally {
+    if (acquired) {
+      importingTeams.delete(teamId);
+      activeTeamImports--;
+    }
   }
 });
 
