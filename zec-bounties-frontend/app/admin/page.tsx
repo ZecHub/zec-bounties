@@ -76,7 +76,6 @@ import { NymSendingBanner } from "@/components/nym-sending-indicator";
 import { useRoleGuard } from "@/hooks/use-role-guard";
 import { EditBountyModal } from "@/components/admin/edit-bounty-modal";
 import { SelectWinnerModal } from "@/components/admin/select-winner-modal";
-import { SubmitOnBehalfModal } from "@/components/admin/submit-on-behalf-modal";
 import { toast } from "sonner";
 import {
   Tooltip,
@@ -100,7 +99,6 @@ import {
   FilterSelect,
   FilterSwitch,
 } from "@/components/filter-panel";
-import { ZecAmount } from "@/components/zec-amount";
 
 /* ------------------------------------------------------------------ */
 /* Status metadata — single source of truth (kills the repeated ternaries) */
@@ -250,7 +248,6 @@ function BountyActionsMenu({
   onApprovalChange,
   onViewApplications,
   onViewSubmissions,
-  onSubmitOnBehalf,
   onCancel,
   triggerClassName = "h-8 w-8",
 }: {
@@ -263,7 +260,6 @@ function BountyActionsMenu({
   onApprovalChange: (approved: boolean) => void;
   onViewApplications: () => void;
   onViewSubmissions: () => void;
-  onSubmitOnBehalf: () => void;
   onCancel: () => void;
   triggerClassName?: string;
 }) {
@@ -323,17 +319,6 @@ function BountyActionsMenu({
               {pendingSubs}
             </span>
           )}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={onSubmitOnBehalf}
-          disabled={
-            !bounty.isApproved ||
-            !(bounty.assignees?.length || bounty.assignee) ||
-            !["TO_DO", "IN_PROGRESS", "IN_REVIEW"].includes(bounty.status)
-          }
-        >
-          <FileText className="mr-2 h-4 w-4" />
-          Submit on Behalf
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
@@ -457,7 +442,6 @@ export default function AdminDashboard() {
   useRoleGuard("ADMIN");
   const {
     bounties,
-    currentUser,
     nonAdminUsers,
     totalBountyAmount,
     bountiesLoading,
@@ -517,10 +501,6 @@ export default function AdminDashboard() {
   const [assigneeSectionBounty, setAssigneeSectionBounty] =
     useState<Bounty | null>(null);
   const [winnerBounty, setWinnerBounty] = useState<Bounty | null>(null);
-  const [proxyBounty, setProxyBounty] = useState<Bounty | null>(null);
-  const [editingProxySub, setEditingProxySub] = useState<WorkSubmission | null>(
-    null,
-  );
   const [chainFilter, setChainFilter] = useState<"MAIN" | "TEST">("MAIN");
   const [showCancelledBounties, setShowCancelledBounties] = useState(false);
   const [suggestionOnly, setSuggestionOnly] = useState(false);
@@ -596,16 +576,6 @@ export default function AdminDashboard() {
     }, 250);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  const PROXY_EDIT_WINDOW_MS = 15 * 60 * 1000;
-
-  const canEditProxySubmission = (s: WorkSubmission) =>
-    !!currentUser &&
-    s.filedBy === currentUser.id &&
-    (s.status === "needs_revision" ||
-      (s.status === "pending" &&
-        Date.now() - new Date(s.submittedAt).getTime() <=
-          PROXY_EDIT_WINDOW_MS));
 
   // Filtered bounties for the table
   const chainFilteredBounties = useMemo(
@@ -980,14 +950,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const proxyCandidates = proxyBounty
-    ? proxyBounty.assignees?.length
-      ? proxyBounty.assignees.map((a) => ({ id: a.userId, user: a.user }))
-      : proxyBounty.assignee && proxyBounty.assigneeUser
-        ? [{ id: proxyBounty.assignee, user: proxyBounty.assigneeUser }]
-        : []
-    : [];
-
   const handleSubmissionReview = async (
     submissionId: string,
     action: "approved" | "rejected" | "needs_revision",
@@ -1047,9 +1009,7 @@ export default function AdminDashboard() {
 
   const totalRewards = totalBountyAmount;
   const activeBountiesAmount = totalActiveCount;
-  const totalHunters = nonAdminUsers.filter(
-    (u) => u.role === "HUNTER" && !!u.UA_address?.trim(),
-  ).length;
+  const totalHunters = nonAdminUsers.filter((u) => u.role === "HUNTER").length;
   const completedBounties = bounties.filter(
     (b) => b.status === "DONE" && !b.isPaid,
   );
@@ -1257,9 +1217,7 @@ export default function AdminDashboard() {
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                   label="Total Rewards"
-                  value={
-                    <ZecAmount amount={totalRewards} className="h-5 w-5" />
-                  }
+                  value={`${totalRewards.toLocaleString()} ZEC`}
                   icon={BarChart3}
                   hintTone="positive"
                   hint={
@@ -1396,7 +1354,7 @@ export default function AdminDashboard() {
                   {/* ============================================== */}
                   {/* Mobile: stacked cards (below sm)                */}
                   {/* ============================================== */}
-                  <div className="imd:hidden divide-y divide-border">
+                  <div className="sm:hidden divide-y divide-border">
                     {bountyRows.length === 0 ? (
                       <div className="flex flex-col items-center px-4 py-16 text-center">
                         <FileText className="mb-3 h-9 w-9 text-muted-foreground/40" />
@@ -1470,10 +1428,7 @@ export default function AdminDashboard() {
                                       {bounty.categoryId}
                                     </Badge>
                                     <span className="font-mono text-[11px] text-muted-foreground">
-                                      <ZecAmount
-                                        amount={bounty.bountyAmount}
-                                        className="h-3 w-3"
-                                      />
+                                      {bounty.bountyAmount} ZEC
                                     </span>
                                   </div>
                                   {(pendingApps > 0 || pendingSubs > 0) && (
@@ -1508,7 +1463,6 @@ export default function AdminDashboard() {
                                   setSelectedBounty(bounty.id);
                                   setIsManagingSubmissions(true);
                                 }}
-                                onSubmitOnBehalf={() => setProxyBounty(bounty)}
                                 onCancel={() =>
                                   handleStatusChange(bounty.id, "CANCELLED")
                                 }
@@ -1600,7 +1554,7 @@ export default function AdminDashboard() {
                   {/* ============================================== */}
                   {/* Desktop: table (sm and up)                      */}
                   {/* ============================================== */}
-                  <div className="hidden imd:block">
+                  <div className="hidden sm:block">
                     <Table>
                       <TableHeader className="sticky top-[0px] z-10 bg-muted/50 backdrop-blur">
                         <TableRow>
@@ -1933,10 +1887,7 @@ export default function AdminDashboard() {
                                 </TableCell>
 
                                 <TableCell className="hidden text-right font-mono text-sm tabular-nums sm:table-cell">
-                                  <ZecAmount
-                                    amount={bounty.bountyAmount}
-                                    className="h-4 w-4"
-                                  />
+                                  {bounty.bountyAmount} ZEC
                                 </TableCell>
 
                                 <TableCell className="pr-4 text-right sm:pr-6">
@@ -1961,9 +1912,6 @@ export default function AdminDashboard() {
                                       setSelectedBounty(bounty.id);
                                       setIsManagingSubmissions(true);
                                     }}
-                                    onSubmitOnBehalf={() =>
-                                      setProxyBounty(bounty)
-                                    }
                                     onCancel={() =>
                                       handleStatusChange(bounty.id, "CANCELLED")
                                     }
@@ -1998,13 +1946,11 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "payments" && (
-            <div className="space-y-5">
-              <div className="flex flex-col gap-3 imd:flex-row imd:items-end imd:justify-between">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-semibold tracking-tight">
-                    Payments due
-                  </h2>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
+                  <h2 className="text-base font-semibold">Payments Due</h2>
+                  <p className="text-xs text-muted-foreground">
                     {unpaidDoneCount} completed{" "}
                     {unpaidDoneCount === 1 ? "bounty" : "bounties"} awaiting
                     payout
@@ -2013,7 +1959,7 @@ export default function AdminDashboard() {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="w-fit gap-2"
+                  className="gap-2"
                   onClick={() => setShowExportModal(true)}
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -2175,29 +2121,6 @@ export default function AdminDashboard() {
             if (!open) setWinnerBounty(null);
           }}
           onConfirm={handleWinnerConfirm}
-        />
-
-        <SubmitOnBehalfModal
-          bounty={proxyBounty}
-          open={!!proxyBounty}
-          onOpenChange={(open) => {
-            if (!open) setProxyBounty(null);
-          }}
-        />
-
-        <SubmitOnBehalfModal
-          bounty={
-            bounties.find((b) => b.id === editingProxySub?.bountyId) ?? null
-          }
-          submission={editingProxySub}
-          open={!!editingProxySub}
-          onOpenChange={(open) => {
-            if (!open) setEditingProxySub(null);
-          }}
-          onSaved={() => {
-            loadWorkSubmissions();
-            fetchAllSubmissions();
-          }}
         />
 
         <AdminBountyModal
@@ -2396,31 +2319,20 @@ export default function AdminDashboard() {
                           </p>
                         </div>
                       </div>
-                      <div className="flex flex-shrink-0 items-center gap-1.5">
-                        {submission.editedAt && (
-                          <Badge
-                            variant="outline"
-                            className="rounded-full px-2 py-0.5 text-[10px] text-muted-foreground"
-                            title={`Edited ${format(new Date(submission.editedAt), "MMM d, yyyy HH:mm")}`}
-                          >
-                            Edited
-                          </Badge>
-                        )}
-                        <Badge
-                          variant="outline"
-                          className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
-                            submission.status === "approved"
-                              ? "border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400"
-                              : submission.status === "rejected"
-                                ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400"
-                                : submission.status === "needs_revision"
-                                  ? "border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400"
-                                  : "border-yellow-300 bg-yellow-50 text-yellow-700 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-400"
-                          }`}
-                        >
-                          {submission.status}
-                        </Badge>
-                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
+                          submission.status === "approved"
+                            ? "border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400"
+                            : submission.status === "rejected"
+                              ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400"
+                              : submission.status === "needs_revision"
+                                ? "border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400"
+                                : "border-yellow-300 bg-yellow-50 text-yellow-700 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-400"
+                        }`}
+                      >
+                        {submission.status}
+                      </Badge>
                     </div>
 
                     <p className="ml-[14px] overflow-wrap-anywhere whitespace-pre-wrap break-words border-l-2 border-border pl-[42px] text-xs leading-relaxed text-muted-foreground">
@@ -2445,18 +2357,6 @@ export default function AdminDashboard() {
                         <span className="font-medium">Note: </span>
                         {submission.reviewNotes}
                       </div>
-                    )}
-
-                    {canEditProxySubmission(submission) && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full gap-1.5 text-xs"
-                        onClick={() => setEditingProxySub(submission)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Edit submission
-                      </Button>
                     )}
 
                     {submission.status === "pending" && (

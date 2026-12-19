@@ -172,7 +172,7 @@ export interface Bounty {
   applications?: BountyApplication[];
   categoryId?: string;
   category?: BountyCategory;
-  difficulty: "EASY" | "MEDIUM" | "HARD";
+  difficulty: "Easy" | "Medium" | "Hard";
   chain: "MAIN" | "TEST";
   assignees?: BountyAssignee[];
   teamId?: string | null;
@@ -212,7 +212,6 @@ export interface BountyFormData {
   bountyAmount: number;
   timeToComplete: Date;
   category: string;
-  difficulty?: "EASY" | "MEDIUM" | "HARD";
   chain?: "MAIN" | "TEST";
   teamId?: string;
   targetRepo?: string | null;
@@ -260,8 +259,6 @@ export interface WorkSubmission {
   submitterUser?: User; // Populated user data
   reviewerUser?: User; // Populated user data
   bounty?: { id: string; title: string };
-  filedBy?: string | null;
-  editedAt?: string | null;
 }
 
 export interface BountyAssignee {
@@ -476,12 +473,12 @@ export interface LeaderboardEntry {
   name: string;
   nickname: string | null;
   avatar: string | null;
-  badges: string[];
-  completed: number;
-  submitted: number;
-  cancelled: number;
-  totalEarned: number | null;
-  showEarnings: boolean;
+  earned: number | null;
+  completed: number | null;
+  points: number | null;
+  rank: number;
+  badges?: string[];
+  role?: UserRole;
 }
 
 export interface BountyActivity {

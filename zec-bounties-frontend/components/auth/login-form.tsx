@@ -22,7 +22,7 @@ import {
   getGithubOAuthErrorMessage,
 } from "@/lib/githubLogin";
 
-export function LoginForm() {
+export function LoginForm({ mode = "page" }: { mode?: "page" | "modal" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -71,25 +71,26 @@ export function LoginForm() {
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-primary/10 px-4 py-10 text-foreground">
-      <Card className="w-full max-w-lg overflow-hidden border-primary/10 bg-card/95 shadow-2xl shadow-primary/10 backdrop-blur">
-        <CardHeader className="space-y-3 border-b bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 pb-6 pt-8 text-center sm:px-10">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-background shadow-sm ring-1 ring-border">
+  const isModal = mode === "modal";
+
+  const content = (
+    <Card className={isModal ? "w-full border-0 shadow-none" : "w-full max-w-md"}>
+      <CardHeader className={isModal ? "space-y-1 px-0 pt-0 text-center" : "space-y-1 text-center"}>
+          <div className="flex items-center justify-center mb-4">
             <img
-              src="ZecHubBlue.png"
+              src="/ZecHubBlue.png"
               alt="ZecHub"
-              className="h-12 w-12 object-contain"
+              style={{ height: "5rem" }}
             />
           </div>
-          <div>
-            <CardTitle className="text-3xl font-bold tracking-tight">Welcome back</CardTitle>
-            <CardDescription className="mt-2 text-sm">
-              Sign in to continue to ZecHub Bounties
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5 px-6 py-6 sm:px-10">
+          <CardTitle className="text-2xl font-bold">ZEC Bounties</CardTitle>
+          <CardDescription>
+            {isModal
+              ? "Sign in to continue."
+              : "Log in to start earning bounties."}
+          </CardDescription>
+      </CardHeader>
+      <CardContent className={isModal ? "px-0 pb-0" : "space-y-5"}>
           {(error || oauthError) && (
             <Alert className="border-destructive/30 bg-destructive/10">
               <AlertDescription className="text-destructive">
@@ -99,9 +100,11 @@ export function LoginForm() {
           )}
 
           <div className="space-y-3">
-            <p className="text-center text-sm font-medium text-muted-foreground">
-              Continue with an account
-            </p>
+            {!isModal && (
+              <p className="text-center text-sm font-medium text-muted-foreground">
+                Continue with an account
+              </p>
+            )}
 
             <a
               href={`${backendUrl}/auth/github`}
@@ -150,11 +153,13 @@ export function LoginForm() {
             </a>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <div className="h-px flex-1 bg-border" />
-            <span>or</span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
+          {(!isModal || process.env.NODE_ENV === "development") && (
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              <span>or</span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {process.env.NODE_ENV === "development" && (
@@ -196,13 +201,20 @@ export function LoginForm() {
             )}
 
           </form>
-          {process.env.NODE_ENV !== "development" && (
+          {!isModal && process.env.NODE_ENV !== "development" && (
             <p className="text-center text-xs text-muted-foreground">
               Use GitHub or Discord to securely sign in.
             </p>
           )}
-        </CardContent>
-      </Card>
+      </CardContent>
+    </Card>
+  );
+
+  if (isModal) return content;
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background text-foreground px-4">
+      {content}
     </div>
   );
 }

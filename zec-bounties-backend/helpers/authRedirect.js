@@ -11,12 +11,20 @@
 // @param {string|null|undefined} state
 // @param {string|null|undefined} provider
 // @returns {string}
-function buildCallbackRedirect(frontendUrl, token, state, provider) {
+function buildCallbackRedirect(
+  frontendUrl,
+  token,
+  state,
+  provider,
+  interfaceStyle,
+) {
   const params = new URLSearchParams();
   if (state) params.set("state", state);
   if (provider) params.set("provider", provider);
   const query = params.toString();
-  return `${frontendUrl}/auth/callback${query ? `?${query}` : ""}#token=${token}`;
+  const callbackPath =
+    interfaceStyle === "classic" ? "/workspace/auth/callback" : "/auth/callback";
+  return `${frontendUrl}${callbackPath}${query ? `?${query}` : ""}#token=${token}`;
 }
 
 module.exports = { buildCallbackRedirect };

@@ -1,5 +1,21 @@
 /** @type {import('next').NextConfig} */
+const backendOrigin =
+  process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/+$/, "") ||
+  "https://zechub.zone";
+
 const nextConfig = {
+  async rewrites() {
+    return [
+      {
+        source: "/api/bounties/:path*",
+        destination: `${backendOrigin}/api/bounties/:path*`,
+      },
+      {
+        source: "/_backend/:path*",
+        destination: `${backendOrigin}/:path*`,
+      },
+    ];
+  },
   typescript: {
     ignoreBuildErrors: true,
   },

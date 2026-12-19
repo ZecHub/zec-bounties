@@ -35,6 +35,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { useBounty } from "@/lib/bounty-context";
+import { escapeCsvValue } from "@/lib/csv";
 import { AdminNavbar } from "@/components/layout/admin/navbar";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import type { Bounty } from "@/lib/types";
@@ -60,14 +61,63 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+const iso = (v?: string | null) => (v ? new Date(v).toISOString() : "");
+const names = (b: any, key: "name" | "email") =>
+  (b.assignees ?? []).map((a: any) => a.user?.[key] ?? "").join("; ");
+
+const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
+  ["id", (b) => b.id],
+  ["title", (b) => b.title],
+  ["description", (b) => b.description],
+  ["bountyAmount", (b) => b.bountyAmount],
+  ["dateCreated", (b) => iso(b.dateCreated)],
+  ["timeToComplete", (b) => iso(b.timeToComplete)],
+  ["status", (b) => b.status],
+  ["isApproved", (b) => b.isApproved],
+  ["isPaid", (b) => b.isPaid],
+  ["paymentAuthorized", (b) => b.paymentAuthorized],
+  ["paymentScheduled", (b) => b.paymentScheduled],
+  ["paymentBatchId", (b) => b.paymentBatchId],
+  ["paymentInFlight", (b) => b.paymentInFlight],
+  ["paidAt", (b) => iso(b.paidAt)],
+  ["completedAt", (b) => iso(b.completedAt)],
+  ["updatedAt", (b) => iso(b.updatedAt)],
+  ["exportedAt", (b) => iso(b.exportedAt)],
+  ["exportedBy", (b) => b.exportedBy],
+  ["chain", (b) => b.chain],
+  ["difficulty", (b) => b.difficulty],
+  ["isPrivate", (b) => b.isPrivate],
+  ["categoryId", (b) => b.categoryId],
+  ["teamId", (b) => b.teamId],
+  ["teamName", (b) => b.team?.name],
+  ["createdBy", (b) => b.createdBy],
+  ["createdByName", (b) => b.createdByUser?.name],
+  ["createdByEmail", (b) => b.createdByUser?.email],
+  ["assignee", (b) => b.assignee],
+  ["assigneeName", (b) => b.assigneeUser?.name],
+  ["assigneeEmail", (b) => b.assigneeUser?.email],
+  ["assigneeOfacVerified", (b) => b.assigneeUser?.ofacVerified],
+  ["payoutAddress", (b) => getPayoutAddress(b.chain, b.assigneeUser)],
+  ["assigneesNames", (b) => names(b, "name")],
+  ["assigneesEmails", (b) => names(b, "email")],
+  ["discordThreadId", (b) => b.discordThreadId],
+  ["suggestionReviewStatus", (b) => b.suggestionReviewStatus],
+  ["suggestionReviewReason", (b) => b.suggestionReviewReason],
+  ["targetRepo", (b) => b.targetRepo],
+  ["dueSoonReminderSentAt", (b) => iso(b.dueSoonReminderSentAt)],
+  ["overdueReminderSentAt", (b) => iso(b.overdueReminderSentAt)],
+  ["applicationsCount", (b) => b._count?.applications],
+  ["submissionsCount", (b) => b._count?.workSubmissions],
+  ["transactionsCount", (b) => b._count?.transactions],
+];
+
 interface ExportRow {
   id: string;
   title: string;
   bountyAmount: number;
-  paidAt?: string | null;
+  paidAt: string;
   chain: "MAIN" | "TEST";
   paymentTxId?: string | null;
-  [key: string]: any;
   assigneeUser?: {
     id: string;
     name?: string;
@@ -229,7 +279,9 @@ function BountyDetailPanel({ bounty }: { bounty: Bounty }) {
                       <div className="text-sm">
                         <p
                           className={`font-medium leading-none ${
-                            isWinner ? "text-amber-700 dark:text-amber-300" : ""
+                            isWinner
+                              ? "text-amber-700 dark:text-amber-300"
+                              : ""
                           }`}
                         >
                           {user?.name ?? "—"}
@@ -320,56 +372,6 @@ function BountyDetailPanel({ bounty }: { bounty: Bounty }) {
   );
 }
 
-const iso = (v?: string | null) => (v ? new Date(v).toISOString() : "");
-const names = (b: any, key: "name" | "email") =>
-  (b.assignees ?? []).map((a: any) => a.user?.[key] ?? "").join("; ");
-
-const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
-  ["id", (b) => b.id],
-  ["title", (b) => b.title],
-  ["description", (b) => b.description],
-  ["bountyAmount", (b) => b.bountyAmount],
-  ["dateCreated", (b) => iso(b.dateCreated)],
-  ["timeToComplete", (b) => iso(b.timeToComplete)],
-  ["status", (b) => b.status],
-  ["isApproved", (b) => b.isApproved],
-  ["isPaid", (b) => b.isPaid],
-  ["paymentAuthorized", (b) => b.paymentAuthorized],
-  ["paymentScheduled", (b) => b.paymentScheduled],
-  ["paymentBatchId", (b) => b.paymentBatchId],
-  ["paymentInFlight", (b) => b.paymentInFlight],
-  ["paidAt", (b) => iso(b.paidAt)],
-  ["completedAt", (b) => iso(b.completedAt)],
-  ["updatedAt", (b) => iso(b.updatedAt)],
-  ["exportedAt", (b) => iso(b.exportedAt)],
-  ["exportedBy", (b) => b.exportedBy],
-  ["chain", (b) => b.chain],
-  ["difficulty", (b) => b.difficulty],
-  ["isPrivate", (b) => b.isPrivate],
-  ["categoryId", (b) => b.categoryId],
-  ["teamId", (b) => b.teamId],
-  ["teamName", (b) => b.team?.name],
-  ["createdBy", (b) => b.createdBy],
-  ["createdByName", (b) => b.createdByUser?.name],
-  ["createdByEmail", (b) => b.createdByUser?.email],
-  ["assignee", (b) => b.assignee],
-  ["assigneeName", (b) => b.assigneeUser?.name],
-  ["assigneeEmail", (b) => b.assigneeUser?.email],
-  ["assigneeOfacVerified", (b) => b.assigneeUser?.ofacVerified],
-  ["payoutAddress", (b) => getPayoutAddress(b.chain, b.assigneeUser)],
-  ["assigneesNames", (b) => names(b, "name")],
-  ["assigneesEmails", (b) => names(b, "email")],
-  ["discordThreadId", (b) => b.discordThreadId],
-  ["suggestionReviewStatus", (b) => b.suggestionReviewStatus],
-  ["suggestionReviewReason", (b) => b.suggestionReviewReason],
-  ["targetRepo", (b) => b.targetRepo],
-  ["dueSoonReminderSentAt", (b) => iso(b.dueSoonReminderSentAt)],
-  ["overdueReminderSentAt", (b) => iso(b.overdueReminderSentAt)],
-  ["applicationsCount", (b) => b._count?.applications],
-  ["submissionsCount", (b) => b._count?.workSubmissions],
-  ["transactionsCount", (b) => b._count?.transactions],
-];
-
 // ─── Main export page ──────────────────────────────────────────────────────────
 export default function ExportPage() {
   const router = useRouter();
@@ -387,6 +389,8 @@ export default function ExportPage() {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [baseUrl, setBaseUrl] = useState(BOUNTY_BASE_URL);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({
     status: "",
     chain: "",
@@ -398,27 +402,15 @@ export default function ExportPage() {
     from: "",
     to: "",
   });
-  const setFilter = (k: string, v: string) =>
-    setFilters((f) => ({ ...f, [k]: v }));
+  const [fullExporting, setFullExporting] = useState(false);
+
+  const setFilter = (key: string, value: string) =>
+    setFilters((current) => ({ ...current, [key]: value }));
 
   // ── Modal state — driven entirely by ?bounty= in the URL ────────────────────
   const activeBountyId = searchParams.get("bounty");
   const [modalBounty, setModalBounty] = useState<Bounty | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
-
-  // ── Full export state ──
-  const [fullFilters, setFullFilters] = useState<Record<string, string>>({
-    status: "",
-    chain: "",
-    isPaid: "",
-    isApproved: "",
-    exported: "",
-    difficulty: "",
-    dateField: "dateCreated",
-    from: "",
-    to: "",
-  });
-  const [fullExporting, setFullExporting] = useState(false);
 
   // When the URL gains a ?bounty= param, fetch and show the modal
   useEffect(() => {
@@ -481,7 +473,10 @@ export default function ExportPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await fetchExportAllBounties(filters);
+      const data = await fetchExportPayments(
+        fromDate || undefined,
+        toDate || undefined,
+      );
       setRows(data);
       setLoaded(true);
     } finally {
@@ -521,33 +516,22 @@ export default function ExportPage() {
     }
   };
 
-  const escapeCsv = (val: string) => {
-    if (!val) return "";
-    if (val.includes(",") || val.includes('"') || val.includes("\n"))
-      return `"${val.replace(/"/g, '""')}"`;
-    return val;
-  };
-
   const handleExport = () => {
-    const safe = (v: unknown) => {
-      const s = v == null ? "" : String(v);
-      // guard against CSV formula injection (titles/descriptions are user input)
-      return escapeCsv(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
-    };
     const columns: [string, (b: any) => unknown][] = [
       ...FULL_EXPORT_COLUMNS,
       ["bountyUrl", (b) => `${baseUrl}/${b.id}`],
     ];
     const csv = [
-      columns.map(([h]) => h).join(","),
-      ...rows.map((row) => columns.map(([, get]) => safe(get(row))).join(",")),
+      columns.map(([header]) => header).join(","),
+      ...rows.map((row) =>
+        columns.map(([, get]) => escapeCsvValue(get(row))).join(","),
+      ),
     ].join("\n");
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8;" }),
-    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bounties-export-${new Date().toISOString().split("T")[0]}.csv`;
+    a.download = `payments-export-${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -555,27 +539,29 @@ export default function ExportPage() {
   const handleFullExport = async () => {
     setFullExporting(true);
     try {
-      const data = await fetchExportAllBounties(fullFilters);
-      const safe = (v: unknown) => {
-        const s = v == null ? "" : String(v);
-        return escapeCsv(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
-      };
+      const data = await fetchExportAllBounties({
+        ...filters,
+        from: fromDate,
+        to: toDate,
+      });
       const csv = [
-        FULL_EXPORT_COLUMNS.map(([h]) => h).join(","),
-        ...data.map((b) =>
-          FULL_EXPORT_COLUMNS.map(([, get]) => safe(get(b))).join(","),
+        FULL_EXPORT_COLUMNS.map(([header]) => header).join(","),
+        ...data.map((row) =>
+          FULL_EXPORT_COLUMNS.map(([, get]) =>
+            escapeCsvValue(get(row)),
+          ).join(","),
         ),
       ].join("\n");
       const url = URL.createObjectURL(
         new Blob([csv], { type: "text/csv;charset=utf-8;" }),
       );
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `bounties-export-${new Date().toISOString().split("T")[0]}.csv`;
-      a.click();
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `bounties-export-${new Date().toISOString().split("T")[0]}.csv`;
+      link.click();
       URL.revokeObjectURL(url);
-    } catch (e) {
-      console.error(e);
+    } catch (error) {
+      console.error("Failed to export all bounties:", error);
     } finally {
       setFullExporting(false);
     }
@@ -601,62 +587,78 @@ export default function ExportPage() {
               Payment Export
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Filter and load bounties, toggle OFAC status per recipient, then
-              export all fields as CSV.
+              Export paid bounties as CSV. Toggle OFAC status per recipient
+              before exporting.
             </p>
           </div>
-          {loaded && (
-            <Button onClick={handleExport} className="gap-2">
-              <Download className="w-4 h-4" />
-              Export CSV ({rows.length})
-            </Button>
+          {(loaded || true) && (
+            <div className="flex gap-2">
+              {loaded && (
+                <Button onClick={handleExport} className="gap-2">
+                  <Download className="w-4 h-4" />
+                  Export CSV ({rows.length})
+                </Button>
+              )}
+              <Button
+                onClick={handleFullExport}
+                disabled={fullExporting}
+                variant="secondary"
+                className="gap-2"
+              >
+                {fullExporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                Export all fields
+              </Button>
+            </div>
           )}
         </div>
 
         {/* Filters */}
         <div className="flex flex-wrap items-end gap-4 p-4 border rounded-lg bg-muted/30">
-          {(
-            [
-              [
-                "status",
-                "Status",
-                ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELLED"],
-              ],
-              ["chain", "Chain", ["MAIN", "TEST"]],
-              ["difficulty", "Difficulty", ["EASY", "MEDIUM", "HARD"]], // match your enum
-              ["isPaid", "Paid", ["true", "false"]],
-              ["isApproved", "Approved", ["true", "false"]],
-              ["exported", "Exported", ["true", "false"]],
-              [
-                "dateField",
-                "Date field",
-                [
-                  "dateCreated",
-                  "paidAt",
-                  "completedAt",
-                  "timeToComplete",
-                  "updatedAt",
-                  "exportedAt",
-                ],
-              ],
-            ] as const
-          ).map(([key, label, opts]) => (
+          {([
+            ["status", "Status", ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELLED"]],
+            ["chain", "Chain", ["MAIN", "TEST"]],
+            ["difficulty", "Difficulty", ["EASY", "MEDIUM", "HARD"]],
+            ["isPaid", "Paid", ["true", "false"]],
+            ["isApproved", "Approved", ["true", "false"]],
+            ["exported", "Exported", ["true", "false"]],
+          ] as const).map(([key, label, options]) => (
             <div key={key} className="space-y-1">
               <Label className="text-xs">{label}</Label>
               <select
                 value={filters[key]}
-                onChange={(e) => setFilter(key, e.target.value)}
+                onChange={(event) => setFilter(key, event.target.value)}
                 className="h-9 w-36 rounded-md border bg-background px-2 text-sm"
               >
-                {key !== "dateField" && <option value="">Any</option>}
-                {opts.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
+                <option value="">Any</option>
+                {options.map((option) => (
+                  <option key={option} value={option}>{option}</option>
                 ))}
               </select>
             </div>
           ))}
+          <div className="space-y-1">
+            <Label className="text-xs">Date field</Label>
+            <select
+              value={filters.dateField}
+              onChange={(event) => setFilter("dateField", event.target.value)}
+              className="h-9 w-36 rounded-md border bg-background px-2 text-sm"
+            >
+              {[
+                "dateCreated",
+                "paidAt",
+                "completedAt",
+                "timeToComplete",
+                "updatedAt",
+                "exportedAt",
+              ].map((option) => (
+                <option key={option} value={option}>{option}</option>
+              ))}
+            </select>
+          </div>
           <div className="space-y-1">
             <Label htmlFor="from-date" className="text-xs">
               From date
@@ -664,9 +666,9 @@ export default function ExportPage() {
             <Input
               id="from-date"
               type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
               className="w-40"
-              value={filters.from}
-              onChange={(e) => setFilter("from", e.target.value)}
             />
           </div>
           <div className="space-y-1">
@@ -676,9 +678,9 @@ export default function ExportPage() {
             <Input
               id="to-date"
               type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
               className="w-40"
-              value={filters.to}
-              onChange={(e) => setFilter("to", e.target.value)}
             />
           </div>
           <div className="space-y-1 flex-1 min-w-[220px]">
@@ -703,14 +705,14 @@ export default function ExportPage() {
             ) : (
               <RefreshCw className="w-4 h-4" />
             )}
-            {loaded ? "Refresh" : "Load Bounties"}
+            {loaded ? "Refresh" : "Load Records"}
           </Button>
         </div>
 
         {/* Stats bar */}
         {loaded && (
           <div className="grid grid-cols-2 imd:flex items-center gap-6 text-sm text-muted-foreground">
-            <span>{rows.length} bounties</span>
+            <span>{rows.length} paid bounties</span>
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-green-500" />
               {ofacCount} OFAC verified
@@ -744,7 +746,7 @@ export default function ExportPage() {
                       colSpan={7}
                       className="text-center text-muted-foreground py-10"
                     >
-                      No bounties found for the selected filters.
+                      No paid bounties found for the selected range.
                     </TableCell>
                   </TableRow>
                 )}
@@ -793,7 +795,9 @@ export default function ExportPage() {
                         {row.bountyAmount} ZEC
                       </TableCell>
                       <TableCell className="text-sm font-mono text-muted-foreground">
-                        {payoutAddress ? `${payoutAddress.slice(0, 14)}…` : "—"}
+                        {payoutAddress
+                          ? `${payoutAddress.slice(0, 14)}…`
+                          : "—"}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
