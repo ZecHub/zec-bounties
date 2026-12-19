@@ -238,8 +238,8 @@ test("actual roster replacement route with isolated real PostgreSQL", { skip: !c
       const f = await seed(setup, "team-owner"), owner = await setup.user.create({ data: { name: "Disposable team owner", role: "TEAM" } });
       const team = await setup.team.create({ data: { name: `Disposable owner team ${process.pid}`, members: { create: { userId: owner.id, role: "OWNER" } } } });
       await setup.bounty.update({ where: { id: f.bounty.id }, data: { teamId: team.id } });
-      // Assignees must belong to the team or its community.
-      await setup.teamMember.create({ data: { teamId: team.id, userId: f.next.id, role: "MEMBER" } });
+      // Assignees must be in the team's community; team members themselves are refused.
+      await setup.teamFavorite.create({ data: { teamId: team.id, userId: f.next.id } });
       assert.equal((await loadRoute(setup).invoke(owner, f.bounty.id, [f.next.id])).statusCode, 200);
       assert.deepEqual((await snapshot(setup, f)).roster, [f.next.id]);
     });

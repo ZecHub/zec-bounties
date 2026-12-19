@@ -1,6 +1,6 @@
 // POST /api/bounties/:id/assignees replaces a bounty's whole roster. For a
-// team bounty, people being added must be team members or in the team's
-// community. Someone can already be on the roster without that: an accepted
+// team bounty, people being added must be in the team's community, and team
+// members themselves are refused. Someone can already be on the roster without that: an accepted
 // applicant (applying to a public team bounty needs neither), or a member who
 // has since left. The roster must stay editable with them on it, which is what
 // the edit modals and the "Mark as Done" winner trim send.
@@ -105,6 +105,12 @@ function createDb(assigneeIds) {
         where.teamId_userId.userId === "owner"
           ? { teamId: "team-1", userId: "owner", role: "OWNER" }
           : null,
+      findMany: async ({ where }) =>
+        USERS.filter(
+          (u) =>
+            where.userId.in.includes(u.id) &&
+            u.teamMembers.includes(where.teamId),
+        ).map((u) => ({ userId: u.id })),
     },
     user: {
       findMany: async ({ where }) =>
@@ -227,10 +233,19 @@ test("a global admin still cannot be added", async () => {
   assert.deepEqual(roster(db), ["member"]);
 });
 
-test("team members and community members can be added to an empty roster", async () => {
+test("a team member cannot be assigned to their own team's bounty", async () => {
   const db = createDb([]);
   const res = await loadBountyRoutes(db)(["member", "staff"]);
 
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error, /Team leaders can't be assigned/);
+  assert.deepEqual(roster(db), []);
+});
+
+test("a community member can be added to an empty roster", async () => {
+  const db = createDb([]);
+  const res = await loadBountyRoutes(db)(["member"]);
+
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.deepEqual(roster(db), ["member", "staff"]);
+  assert.deepEqual(roster(db), ["member"]);
 });
