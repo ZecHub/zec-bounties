@@ -31,7 +31,11 @@ function httpError(status, message) {
 
 async function getEligibleApproverIds(db, teamId) {
   const members = await db.teamMember.findMany({
-    where: { teamId, user: { role: { not: "ADMIN" } } },
+    where: {
+      teamId,
+      role: { in: ["OWNER", "ADMIN"] },
+      user: { role: { not: "ADMIN" } },
+    },
     select: { userId: true },
   });
   return members.map((m) => m.userId);
