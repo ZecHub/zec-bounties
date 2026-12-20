@@ -2875,6 +2875,15 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
       });
     }
 
+    if (
+      status === "accepted" &&
+      (await isLeaderOfBountyTeam(application.bounty, application.applicantId))
+    ) {
+      return res.status(403).json({
+        error: "Team leaders can't be assigned to their own team's bounties",
+      });
+    }
+
     const [result, updatedBounty, activityRow] = await prisma.$transaction(
       async (tx) => {
         const updated = await tx.bountyApplication.update({
