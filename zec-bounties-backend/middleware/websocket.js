@@ -30,7 +30,6 @@ function serializeForBroadcast(data) {
 // Broadcast to all connected clients
 function broadcast(data, excludeWs) {
   const message = serializeForBroadcast(data);
-  console.log(message);
   clients.forEach((client) => {
     if (client.ws !== excludeWs && client.ws.readyState === 1) {
       client.ws.send(message);
@@ -65,6 +64,10 @@ function sendToUser(userId, type, payload) {
   }
 }
 
+const MAX_CHAT_LENGTH = 2000;
+const CHAT_WINDOW_MS = 10_000;
+const CHAT_MAX_PER_WINDOW = 10;
+
 function handleWebSocket(ws, prisma, user) {
   // If this user already has a live connection, close the old one so a
   // stale/duplicate/hijacked socket can't keep receiving sendToUser events.
@@ -75,6 +78,7 @@ function handleWebSocket(ws, prisma, user) {
 
   const currentClient = { ws, userId: user.id, userName: user.name };
   clients.set(user.id, currentClient);
+  let chatTimes = [];
 
   ws.send(
     JSON.stringify({
@@ -99,7 +103,9 @@ function handleWebSocket(ws, prisma, user) {
 
       switch (message.type) {
         case "message": {
-          if (!message.content) {
+          const content =
+            typeof message.content === "string" ? message.content.trim() : "";
+          if (!content || content.length > MAX_CHAT_LENGTH) {
             ws.send(
               JSON.stringify({
                 type: "error",
@@ -109,14 +115,22 @@ function handleWebSocket(ws, prisma, user) {
             break;
           }
 
+          const now = Date.now();
+          chatTimes = chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
+          if (chatTimes.length >= CHAT_MAX_PER_WINDOW) {
+            ws.send(JSON.stringify({ type: "error", content: "Slow down" }));
+            break;
+          }
+          chatTimes.push(now);
+
           // userId comes from the authenticated `user`, never from the
           // client-sent message.
           const savedMessage = await prisma.message.create({
             data: {
-              content: message.content,
+              content,
               userId: user.id,
             },
-            include: { user: true },
+            include: { user: { select: { name: true } } },
           });
 
           const responseData = {

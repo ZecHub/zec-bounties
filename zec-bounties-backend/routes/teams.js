@@ -85,6 +85,7 @@ const {
 } = require("../utils/recoveryApprovals");
 const { appendAudit } = require("../utils/payoutAudit");
 const { escapeHtml } = require("../helpers/email");
+const { normalizeHttpUrl } = require("../utils/urls");
 
 const prisma = new PrismaClient();
 const router = express.Router();
@@ -101,6 +102,8 @@ async function getTeamMember(teamId, userId) {
   });
 }
 
+const TEAM_ADMIN_ROLES = ["OWNER", "ADMIN"];
+
 /**
  * Check that the calling user is a team OWNER or ADMIN, or a global ADMIN.
  */
@@ -109,7 +112,7 @@ async function requireTeamAdmin(teamId, req, res) {
 
   const member = await getTeamMember(teamId, req.user.id);
 
-  if (!member) {
+  if (!member || !TEAM_ADMIN_ROLES.includes(member.role)) {
     res.status(403).json({ error: "Team admin access required" });
     return false;
   }
@@ -484,7 +487,7 @@ async function requireTeamManager(req, res, next) {
       },
       select: { role: true },
     });
-    if (!member) {
+    if (!member || !TEAM_ADMIN_ROLES.includes(member.role)) {
       return res.status(403).json({ error: "Team admin access required" });
     }
     next();
@@ -637,20 +640,24 @@ router.post("/", authenticate, async (req, res) => {
       });
     }
 
-    const cleanedLinks = Array.isArray(additionalLinks)
-      ? additionalLinks
-          .map((l) => (typeof l === "string" ? l.trim() : ""))
-          .filter(Boolean)
-          .slice(0, 10) // sane cap
-      : [];
+    const tw = normalizeHttpUrl(twitterUrl);
+    const dc = normalizeHttpUrl(discordUrl);
+    const extras = (Array.isArray(additionalLinks) ? additionalLinks : [])
+      .filter((l) => typeof l === "string" && l.trim())
+      .slice(0, 10) // sane cap
+      .map(normalizeHttpUrl);
+    const bad = [tw, dc, ...extras].find((r) => !r.ok);
+    if (bad) {
+      return res.status(400).json({ error: bad.error });
+    }
 
     const team = await prisma.team.create({
       data: {
         name: name.trim(),
         description: description?.trim() || null,
-        twitterUrl: twitterUrl.trim(),
-        discordUrl: discordUrl.trim(),
-        additionalLinks: cleanedLinks,
+        twitterUrl: tw.value,
+        discordUrl: dc.value,
+        additionalLinks: extras.map((r) => r.value),
         members: {
           create: {
             userId: req.user.id,
@@ -935,10 +942,12 @@ router.patch(
       // goes stale here too, not just the versioned bounty caches.
       await Promise.all([bumpVersion("bounties"), delCache("stats:totals")]);
 
-      sendRealtimeUpdate(
+      await broadcastTeamEvent(
         "bounties_exported",
         { bountyIds: acceptedIds, exportedAt, teamId },
+        teamId,
         req.user.id,
+        { membersOnly: true },
       );
 
       res.json({
@@ -1926,15 +1935,31 @@ router.patch("/:teamId", authenticate, async (req, res) => {
     if (description !== undefined)
       data.description = description?.trim() || null;
     if (isPrivate !== undefined) data.isPrivate = !!isPrivate;
-    if (twitterUrl !== undefined) data.twitterUrl = twitterUrl?.trim() || null;
-    if (discordUrl !== undefined) data.discordUrl = discordUrl?.trim() || null;
+
+    // Validate every provided link before anything is written. An empty value
+    // still clears the link (value: null), same as before.
+    const linkResults = [];
+    if (twitterUrl !== undefined) {
+      const r = normalizeHttpUrl(twitterUrl);
+      linkResults.push(r);
+      data.twitterUrl = r.value;
+    }
+    if (discordUrl !== undefined) {
+      const r = normalizeHttpUrl(discordUrl);
+      linkResults.push(r);
+      data.discordUrl = r.value;
+    }
     if (additionalLinks !== undefined) {
-      data.additionalLinks = Array.isArray(additionalLinks)
-        ? additionalLinks
-            .map((l) => (typeof l === "string" ? l.trim() : ""))
-            .filter(Boolean)
-            .slice(0, 10)
-        : [];
+      const extras = (Array.isArray(additionalLinks) ? additionalLinks : [])
+        .filter((l) => typeof l === "string" && l.trim())
+        .slice(0, 10)
+        .map(normalizeHttpUrl);
+      linkResults.push(...extras);
+      data.additionalLinks = extras.map((r) => r.value);
+    }
+    const badLink = linkResults.find((r) => !r.ok);
+    if (badLink) {
+      return res.status(400).json({ error: badLink.error });
     }
 
     const team = await prisma.team.update({
@@ -1956,13 +1981,14 @@ router.patch("/:teamId", authenticate, async (req, res) => {
         data: { isPrivate: !!isPrivate },
       });
 
-      sendRealtimeUpdate(
+      await broadcastTeamEvent(
         "team_bounties_privacy_changed",
         {
           teamId,
           isPrivate: !!isPrivate,
           bountyIds: affected.map((b) => b.id),
         },
+        teamId,
         req.user.id,
       );
     }

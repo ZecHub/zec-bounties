@@ -79,6 +79,23 @@ const noWallet = (res) =>
     .status(404)
     .json({ success: false, message: "No Zcash wallet available" });
 
+async function notifyAdmins(type, payload, excludeUserId) {
+  try {
+    const admins = await prisma.user.findMany({
+      where: { role: "ADMIN" },
+      select: { id: true },
+    });
+    sendRealtimeUpdate(
+      type,
+      payload,
+      excludeUserId,
+      admins.map((a) => a.id),
+    );
+  } catch (err) {
+    console.error(`Realtime ${type} not sent:`, err);
+  }
+}
+
 // List transactions (Admin)
 router.get("/", authenticate, isAdmin, async (req, res) => {
   const params = await defaultWalletParams(req.user.id, { create: false });
@@ -451,7 +468,7 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
     // Fire-and-forget: let the Discord bot know these bounties are paid
     payableIds.forEach((id) => notifyBountyState(prisma, id));
 
-    sendRealtimeUpdate(
+    await notifyAdmins(
       "payment_authorized",
       {
         bountyIds: payableIds,
@@ -462,7 +479,7 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
         walletAccountName: adminWallet.accountName,
         batchKey,
       },
-      req.user.id, // exclude sender since they get the HTTP response
+      req.user.id,
     );
 
     // The panel reads txids for its "Payment sent — tx …" toast.

@@ -51,6 +51,9 @@ function visibilityFlag(raw, key) {
   return !!(raw && typeof raw === "object" && raw[key] === true);
 }
 
+const flag = (raw, key, fallback) =>
+  raw && typeof raw[key] === "boolean" ? raw[key] : fallback;
+
 function redactContributorsForClient(rows, isAdminUser) {
   return rows.map((u) => {
     const showEarnings = visibilityFlag(u.profileVisibility, "showEarnings");
@@ -62,7 +65,24 @@ function redactContributorsForClient(rows, isAdminUser) {
     if (isAdminUser) return base;
     const { UA_address, z_address, ...rest } = base;
     // Public clients only receive the ZEC total when the user opted in.
+    const pv = u.profileVisibility;
     if (!showEarnings) rest.totalEarned = null;
+    if (!flag(pv, "showDisplayName", true)) {
+      rest.name = "Anonymous contributor";
+      rest.nickname = null;
+    }
+    if (!flag(pv, "showAvatar", true)) rest.avatar = null;
+    if (!flag(pv, "showCompleted", false)) {
+      rest.completed = null;
+      rest.submitted = null;
+      rest.cancelled = null;
+    }
+    if (!flag(pv, "showBadges", false)) rest.badges = [];
+    if (!flag(pv, "showAddressType", false)) {
+      rest.addressType = null;
+      rest.receivers = null;
+    }
+
     return rest;
   });
 }
