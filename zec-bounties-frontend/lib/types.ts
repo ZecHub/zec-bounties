@@ -404,10 +404,10 @@ export interface ZaddrModuleAny {
 }
 
 export interface TopContributor extends User {
-  submitted: number;
-  cancelled: number;
-  completed: number;
-  totalEarned: number;
+  submitted: number | null;
+  cancelled: number | null;
+  completed: number | null;
+  totalEarned: number | null;
   addressType?: string;
   receivers?: {
     ironwood?: boolean | undefined;

@@ -2101,16 +2101,17 @@ function TeamActivityFeed({
                     <p className="mt-1 text-xs text-muted-foreground">
                       {sub.description}
                     </p>
-                    {sub.deliverableUrl && (
+                    {parseLinks(sub.deliverableUrl).map((link) => (
                       <a
-                        href={sub.deliverableUrl}
+                        key={link}
+                        href={link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 inline-block break-all text-[11px] text-primary hover:underline"
+                        className="mt-1 block break-all text-[11px] text-primary hover:underline"
                       >
-                        {sub.deliverableUrl}
+                        {link}
                       </a>
-                    )}
+                    ))}
                   </div>
                   <Badge
                     variant="outline"

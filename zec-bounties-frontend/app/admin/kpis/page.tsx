@@ -77,7 +77,6 @@ type ChartType =
   | "avgEarnings"
   | "starBadges";
 
-
 const STAR_COLORS: Record<string, string> = {
   "1-task": "#a0a0a0",
   "5-tasks": "#3b82f6",
@@ -126,7 +125,7 @@ function UserAvatar({
   return (
     <div
       className={`w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-help ${getDefaultAvatarClasses(
-        user.completed,
+        user.completed ?? 0,
         user.badges,
       )}`}
       title={tooltip}
@@ -206,8 +205,8 @@ export default function KpisDashboard() {
   const [averageEarningsOverTime, setAverageEarningsOverTime] = useState<any[]>(
     [],
   );
- 
- const [starBadgesOverTime, setStarBadgesOverTime] = useState<any[]>([]);  
+
+  const [starBadgesOverTime, setStarBadgesOverTime] = useState<any[]>([]);
   const [isBadgeModalOpen, setIsBadgeModalOpen] = useState(false);
   const [selectedUserForBadges, setSelectedUserForBadges] = useState<any>(null);
   const [selectedBadges, setSelectedBadges] = useState<string[]>([]);
@@ -319,10 +318,10 @@ export default function KpisDashboard() {
     }
   };
 
-const [useUsd, setUseUsd] = useState(false);
-const [zecPrices, setZecPrices] = useState<
-  { month: string; avgUsd: number; closeUsd: number; provisional: boolean }[]
->([]);
+  const [useUsd, setUseUsd] = useState(false);
+  const [zecPrices, setZecPrices] = useState<
+    { month: string; avgUsd: number; closeUsd: number; provisional: boolean }[]
+  >([]);
 
   useEffect(() => {
     const load = async () => {
@@ -571,17 +570,17 @@ const [zecPrices, setZecPrices] = useState<
     return [...topContributors].sort((a, b) => {
       let valA: number, valB: number;
       if (sortKey === "completed") {
-        valA = a.completed;
-        valB = b.completed;
+        valA = a.completed ?? 0;
+        valB = b.completed ?? 0;
       } else if (sortKey === "submitted") {
-        valA = a.submitted;
-        valB = b.submitted;
+        valA = a.submitted ?? 0;
+        valB = b.submitted ?? 0;
       } else if (sortKey === "totalEarned") {
         valA = a.totalEarned || 0;
         valB = b.totalEarned || 0;
       } else {
-        valA = a.submitted > 0 ? (a.completed / a.submitted) * 100 : 0;
-        valB = b.submitted > 0 ? (b.completed / b.submitted) * 100 : 0;
+        valA = a.submitted ? ((a.completed ?? 0) / a.submitted) * 100 : 0;
+        valB = b.submitted ? ((b.completed ?? 0) / b.submitted) * 100 : 0;
       }
       return sortDirection === "desc" ? valB - valA : valA - valB;
     });
@@ -619,7 +618,7 @@ const [zecPrices, setZecPrices] = useState<
 
   // === NEW: Avg ZEC per Earner ===
   const avgZecPerEarner = useMemo(() => {
-    const earners = topContributors.filter((u) => u.totalEarned > 0);
+    const earners = topContributors.filter((u) => (u.totalEarned ?? 0) > 0);
     return earners.length > 0 ? totalZecPaid / earners.length : 0;
   }, [topContributors, totalZecPaid]);
 
@@ -1113,12 +1112,11 @@ const [zecPrices, setZecPrices] = useState<
                       </TableRow>
                     ) : (
                       displayedContributors.map((user, index) => {
-                        const rate =
-                          user.submitted > 0
-                            ? Math.round(
-                                (user.completed / user.submitted) * 100,
-                              )
-                            : 0;
+                        const rate = user.submitted
+                          ? Math.round(
+                              ((user.completed ?? 0) / user.submitted) * 100,
+                            )
+                          : 0;
                         return (
                           <TableRow
                             key={index}
@@ -1149,15 +1147,15 @@ const [zecPrices, setZecPrices] = useState<
                                 {user.name}
                               </Link>
                             </TableCell>
-                            <TableCell>{user.completed}</TableCell>
+                            <TableCell>{user.completed ?? "—"}</TableCell>
                             <TableCell className="text-muted-foreground">
-                              {user.submitted}
+                              {user.submitted ?? "—"}
                             </TableCell>
                             {/* Badges — public */}
                             <TableCell>
                               <div className="flex items-center gap-1.5">
                                 <BadgeIcons
-                                  completed={user.completed}
+                                  completed={user.completed ?? 0}
                                   badges={user.badges}
                                   role={user.role}
                                 />
@@ -1209,25 +1207,29 @@ const [zecPrices, setZecPrices] = useState<
                         Compute with USD
                       </label>
                     )}
-                  <select
-                    value={selectedChart}
-                    onChange={(e) =>
-                      setSelectedChart(e.target.value as ChartType)
-                    }
-                    className="bg-background border border-input text-foreground rounded px-3 py-1 text-sm max-w-50 imd:max-w-none"
-                  >
-                    <option value="contributors">Contributors Over Time</option>
-                    <option value="earned">Total ZEC Earned Over Time</option>
-                    <option value="topEarners">Top Earners</option>
-                    <option value="bountyTypes">Bounty Types Over Time</option>
-                    <option value="addressTypes">
-                      Address Type Distribution
-                    </option>
-                    <option value="avgEarnings">
-                      Avg Earnings per Contributor (Monthly)
-                    </option>
-                    <option value="starBadges">Star Badges Over Time</option>
-                  </select>
+                    <select
+                      value={selectedChart}
+                      onChange={(e) =>
+                        setSelectedChart(e.target.value as ChartType)
+                      }
+                      className="bg-background border border-input text-foreground rounded px-3 py-1 text-sm max-w-50 imd:max-w-none"
+                    >
+                      <option value="contributors">
+                        Contributors Over Time
+                      </option>
+                      <option value="earned">Total ZEC Earned Over Time</option>
+                      <option value="topEarners">Top Earners</option>
+                      <option value="bountyTypes">
+                        Bounty Types Over Time
+                      </option>
+                      <option value="addressTypes">
+                        Address Type Distribution
+                      </option>
+                      <option value="avgEarnings">
+                        Avg Earnings per Contributor (Monthly)
+                      </option>
+                      <option value="starBadges">Star Badges Over Time</option>
+                    </select>
                   </div>
                 </div>
               </CardHeader>
@@ -1439,9 +1441,7 @@ const [zecPrices, setZecPrices] = useState<
                       <YAxis
                         stroke="var(--muted-foreground)"
                         tickFormatter={(v) =>
-                          useUsd
-                            ? `$${Number(v).toLocaleString()}`
-                            : String(v)
+                          useUsd ? `$${Number(v).toLocaleString()}` : String(v)
                         }
                       />
                       <Tooltip
@@ -1489,8 +1489,15 @@ const [zecPrices, setZecPrices] = useState<
 
                 {selectedChart === "starBadges" && (
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={starBadgesOverTime} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <LineChart
+                      data={starBadgesOverTime}
+                      margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        vertical={false}
+                      />
                       <XAxis
                         dataKey="month"
                         stroke="var(--muted-foreground)"
