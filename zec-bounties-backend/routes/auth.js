@@ -20,7 +20,11 @@ const {
 } = require("../helpers/zcash/zcashHelper.js");
 const sendMail = require("../utils/sendMail");
 const executeZingoCliRecoveryInfo = require("../utils/zingo/zingoLibRecoveryInfo");
-const { delCache, deleteCacheByPattern, invalidateUserDirectory } = require("../utils/cache");
+const {
+  delCache,
+  deleteCacheByPattern,
+  invalidateUserDirectory,
+} = require("../utils/cache");
 const { sendUserUpdated } = require("../middleware/websocket");
 const { OtpStore } = require("../helpers/recoveryOtp");
 const {
@@ -147,6 +151,9 @@ router.get("/github/callback", async (req, res) => {
       });
 
       if (byEmail) {
+        if (isOtherGithubAccount(byEmail, githubId)) {
+          return res.redirect(`${FRONTEND_URL}/login?error=account_mismatch`);
+        }
         // A verified provider email is the account key. Attach GitHub to the
         // existing account so either provider can be used on future logins.
         user = await prisma.user.update({
@@ -176,7 +183,6 @@ router.get("/github/callback", async (req, res) => {
     }
     await invalidateUserDirectory();
 
-
     const token = signSessionToken(user);
 
     // Deliver the session token in the URL fragment, not the query string, so
@@ -194,16 +200,23 @@ router.get("/discord", (req, res) => {
   const start = (linkUserId = null) => {
     const state = crypto.randomBytes(16).toString("hex");
     res.cookie("dc_state", state, STATE_COOKIE);
-    if (linkUserId) res.cookie("dc_link_user", linkUserId, STATE_COOKIE);
+    if (linkUserId)
+      res.cookie(
+        "dc_link_user",
+        jwt.sign({ purpose: "dc_link", uid: linkUserId, state }, SECRET, {
+          expiresIn: "10m",
+        }),
+        STATE_COOKIE,
+      );
     else res.clearCookie("dc_link_user");
 
-  const params = new URLSearchParams({
-    client_id: DISCORD_CLIENT_ID,
-    redirect_uri: DISCORD_REDIRECT_URI,
-    response_type: "code",
-    scope: "identify email",
-    state,
-  });
+    const params = new URLSearchParams({
+      client_id: DISCORD_CLIENT_ID,
+      redirect_uri: DISCORD_REDIRECT_URI,
+      response_type: "code",
+      scope: "identify email",
+      state,
+    });
 
     const url = `https://discord.com/api/oauth2/authorize?${params}`;
     if (linkUserId) return res.json({ url });
@@ -223,8 +236,19 @@ router.get("/discord/callback", async (req, res) => {
     return res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
   }
   res.clearCookie("dc_state");
-  const linkUserId = req.cookies?.dc_link_user || null;
+  let linkUserId = null;
+  const rawLink = req.cookies?.dc_link_user;
   res.clearCookie("dc_link_user");
+  if (rawLink) {
+    try {
+      const link = jwt.verify(rawLink, SECRET, { algorithms: ["HS256"] });
+      if (link.purpose !== "dc_link" || link.state !== state)
+        throw new Error("bad link");
+      linkUserId = link.uid;
+    } catch {
+      return res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
+    }
+  }
 
   if (error || !code) {
     return res.redirect(
@@ -249,8 +273,14 @@ router.get("/discord/callback", async (req, res) => {
       headers: { Authorization: `Bearer ${tokenResponse.data.access_token}` },
     });
 
-    const { id: discordUserId, username, global_name, email } = discordUser.data;
-    if (!email) {
+    const {
+      id: discordUserId,
+      username,
+      global_name,
+      email,
+      verified,
+    } = discordUser.data;
+    if (!email || verified !== true) {
       return res.redirect(`${FRONTEND_URL}/login?error=no_email`);
     }
 
@@ -270,6 +300,12 @@ router.get("/discord/callback", async (req, res) => {
     } else if (user && emailUser && user.id !== emailUser.id) {
       return res.redirect(`${FRONTEND_URL}/login?error=account_mismatch`);
     } else if (!user) {
+      if (
+        emailUser?.discordUserId &&
+        emailUser.discordUserId !== discordUserId
+      ) {
+        return res.redirect(`${FRONTEND_URL}/login?error=account_mismatch`);
+      }
       user = emailUser;
     }
 
@@ -309,7 +345,9 @@ router.get("/discord/callback", async (req, res) => {
     }
 
     const token = signSessionToken(user);
-    res.redirect(`${FRONTEND_URL}/auth/callback?provider=discord#token=${token}`);
+    res.redirect(
+      `${FRONTEND_URL}/auth/callback?provider=discord#token=${token}`,
+    );
   } catch (err) {
     if (err.code === "P2002") {
       return res.redirect(

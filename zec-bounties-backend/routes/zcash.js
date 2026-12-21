@@ -102,13 +102,15 @@ router.post("/import-wallet", authenticate, async (req, res) => {
     if (importingUsers.has(userId)) {
       return res.status(429).json({
         success: false,
-        message: "An import is already in progress for your account. Please wait for it to finish.",
+        message:
+          "An import is already in progress for your account. Please wait for it to finish.",
       });
     }
     if (activeImports >= MAX_CONCURRENT_IMPORTS) {
       return res.status(503).json({
         success: false,
-        message: "The server is busy importing wallets. Please try again shortly.",
+        message:
+          "The server is busy importing wallets. Please try again shortly.",
       });
     }
     importingUsers.add(userId);

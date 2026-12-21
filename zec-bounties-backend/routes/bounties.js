@@ -65,6 +65,7 @@ const {
   WeeklyBountyQuotaError,
   requireTaskCreation,
   validateBountyChain,
+  notifyAdmins,
 } = require("../utils/bountyHelpers");
 const {
   userIdentityWhere,
@@ -76,6 +77,7 @@ const {
   ADMIN_EXPORTABLE_BOUNTY,
   ADMIN_PAYOUT_SCOPE,
 } = require("../utils/exportableBounty");
+const { normalizeDeliverableLinks } = require("../utils/urls");
 
 // ─── Email settings ───────────────────────────────────────────────────────────
 const ENABLE_EMAILS_IN_DEV = false; // Set to true when you want to test emails
@@ -519,42 +521,50 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
     const resolvedIsApproved =
       req.user.role === "ADMIN" || (team !== null && !isHunter);
 
-    const bounty = await createBountyWithQuota(req.user, {
-      data: {
-        title,
-        description,
-        bountyAmount: parseFloat(bountyAmount),
-        timeToComplete: new Date(timeToComplete),
-        createdBy: req.user.id,
-        assignee: resolvedAssignee,
-        isApproved: resolvedIsApproved,
-        difficulty: difficulty || "EASY",
-        ...(isHunter &&
-          teamId && {
-            suggestionReviewStatus: "PENDING",
+    const bounty = await createBountyWithQuota(
+      req.user,
+      {
+        data: {
+          title,
+          description,
+          bountyAmount: parseFloat(bountyAmount),
+          timeToComplete: new Date(timeToComplete),
+          createdBy: req.user.id,
+          assignee: resolvedAssignee,
+          isApproved: resolvedIsApproved,
+          difficulty: difficulty || "EASY",
+          ...(isHunter &&
+            teamId && {
+              suggestionReviewStatus: "PENDING",
+            }),
+          categoryId: categoryId || null,
+          ...(chain && { chain }),
+          ...(teamId && { teamId }),
+          ...(resolvedTargetRepo && { targetRepo: resolvedTargetRepo }),
+          isPrivate: team ? team.isPrivate : resolvedAssignee === req.user.id,
+          ...(resolvedAssignee && {
+            assignees: {
+              create: { userId: resolvedAssignee },
+            },
           }),
-        categoryId: categoryId || null,
-        ...(chain && { chain }),
-        ...(teamId && { teamId }),
-        ...(resolvedTargetRepo && { targetRepo: resolvedTargetRepo }),
-        isPrivate: team ? team.isPrivate : resolvedAssignee === req.user.id,
-        ...(resolvedAssignee && {
+        },
+        include: {
+          createdByUser: { select: USER_SELECT },
           assignees: {
-            create: { userId: resolvedAssignee },
+            include: { user: { select: USER_SELECT } },
           },
-        }),
-      },
-      include: {
-        createdByUser: { select: USER_SELECT },
-        assignees: {
-          include: { user: { select: USER_SELECT } },
-        },
-        assigneeUser: { select: USER_SELECT },
-        team: {
-          select: { id: true, name: true, logo: true },
+          assigneeUser: { select: USER_SELECT },
+          team: {
+            select: { id: true, name: true, logo: true },
+          },
         },
       },
-    });
+      {
+        enforce:
+          hasWeeklyQuota(req.user.role) ||
+          (req.user.role === "TEAM" && !teamId),
+      },
+    );
 
     const recipients = await getBroadcastRecipients(bounty);
 
@@ -1722,6 +1732,10 @@ router.post("/:id/submit", authenticate, async (req, res) => {
     if (typeof description !== "string" || !description.trim()) {
       return res.status(400).json({ error: "Work description is required" });
     }
+    const deliverableLinks = normalizeDeliverableLinks(deliverableUrl);
+    if (!deliverableLinks.ok) {
+      return res.status(400).json({ error: deliverableLinks.error });
+    }
     if (deliverableUrl != null && typeof deliverableUrl !== "string") {
       return res
         .status(400)
@@ -1791,7 +1805,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
                 submittedBy: userId,
                 filedBy: isProxy ? req.user.id : null,
                 description: description.trim(),
-                deliverableUrl: deliverableUrl?.trim() || null,
+                deliverableUrl: deliverableLinks.value,
                 status: "pending",
               },
               include: {
@@ -2229,6 +2243,10 @@ router.patch("/submissions/:submissionId", authenticate, async (req, res) => {
     if (typeof description !== "string" || !description.trim()) {
       return res.status(400).json({ error: "Work description is required" });
     }
+    const deliverableLinks = normalizeDeliverableLinks(deliverableUrl);
+    if (!deliverableLinks.ok) {
+      return res.status(400).json({ error: deliverableLinks.error });
+    }
     if (deliverableUrl != null && typeof deliverableUrl !== "string") {
       return res
         .status(400)
@@ -2309,7 +2327,7 @@ router.patch("/submissions/:submissionId", authenticate, async (req, res) => {
         },
         data: {
           description: description.trim(),
-          deliverableUrl: deliverableUrl?.trim() || null,
+          deliverableUrl: deliverableLinks.value,
           editedAt: new Date(),
           ...(wasRevision && {
             status: "pending",
@@ -2528,10 +2546,18 @@ router.get("/users", authenticate, async (req, res) => {
   const cached = await getCache(cacheKey);
   if (cached) return res.json(cached);
   const users = await prisma.user.findMany({
-    select: { id: true, name: true, nickname: true, avatar: true, role: true },
+    select: {
+      id: true,
+      name: true,
+      nickname: true,
+      avatar: true,
+      role: true,
+      profileVisibility: true,
+    },
   });
-  await setCache(cacheKey, users, TTL.USERS);
-  res.json(users);
+  const result = users.map((u) => ({ ...redactPublicUser(u), role: u.role }));
+  await setCache(cacheKey, result, TTL.USERS);
+  res.json(result);
 });
 
 // ─── Fetch all users ──────────────────────────────────────────────────────────
@@ -2846,6 +2872,12 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
     const { applicationId } = req.params;
     const { status } = req.body;
 
+    if (!["accepted", "rejected"].includes(status)) {
+      return res
+        .status(400)
+        .json({ error: "status must be 'accepted' or 'rejected'" });
+    }
+
     const application = await prisma.bountyApplication.findUnique({
       where: { id: applicationId },
       select: {
@@ -2857,6 +2889,10 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
             title: true,
             createdBy: true,
             teamId: true,
+            status: true,
+            isPaid: true,
+            paymentInFlight: true,
+            exportedAt: true,
           },
         },
       },
@@ -2873,6 +2909,18 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
       return res.status(403).json({
         error: "You do not have permission to manage this application",
       });
+    }
+
+    if (
+      status === "accepted" &&
+      (!["TO_DO", "IN_PROGRESS"].includes(application.bounty.status) ||
+        application.bounty.isPaid ||
+        application.bounty.paymentInFlight ||
+        application.bounty.exportedAt)
+    ) {
+      return res
+        .status(409)
+        .json({ error: "This bounty can no longer take new assignees" });
     }
 
     const [result, updatedBounty, activityRow] = await prisma.$transaction(
@@ -3503,7 +3551,7 @@ router.patch(
       // list/detail caches.
       await Promise.all([bumpVersion("bounties"), delCache("stats:totals")]);
 
-      sendRealtimeUpdate(
+      await notifyAdmins(
         "bounties_exported",
         { bountyIds: acceptedIds, exportedAt },
         req.user.id,
