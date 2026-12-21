@@ -117,6 +117,7 @@ import { api } from "@/lib/payout-passkeys";
 import { Pagination, usePagination } from "@/components/pagination";
 import { ZecIcon } from "@/components/zec-icon";
 import { ZecAmount } from "@/components/zec-amount";
+import { parseLinks } from "@/lib/links";
 
 type Tab =
   | "Overview"
@@ -1688,17 +1689,18 @@ function OverviewTab({
                     {submission.description}
                   </p>
 
-                  {submission.deliverableUrl && (
+                  {parseLinks(submission.deliverableUrl).map((link) => (
                     <a
-                      href={submission.deliverableUrl}
+                      key={link}
+                      href={link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-xs text-primary hover:underline break-all pl-[42px] ml-[14px]"
+                      className="..."
                     >
                       <ExternalLink className="w-3 h-3 flex-shrink-0" />
-                      {submission.deliverableUrl}
+                      {link}
                     </a>
-                  )}
+                  ))}
 
                   {submission.status === "pending" && (
                     <div className="border-t pt-3 space-y-2.5">
