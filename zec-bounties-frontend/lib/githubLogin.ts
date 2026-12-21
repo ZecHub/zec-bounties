@@ -2,13 +2,25 @@ import { backendUrl } from "@/lib/configENV";
 
 // The callback page accepts a token only together with the state this tab
 // sent, so a link that carries someone else's token cannot sign a user in.
+// Both providers share one state key: the callback check is provider-agnostic.
 const STATE_KEY = "githubLoginState";
 
-export function startGithubLogin() {
+// 32 random bytes as hex, matching the backend's LOGIN_STATE format check.
+function makeLoginState(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const state = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function startGithubLogin() {
+  const state = makeLoginState();
   sessionStorage.setItem(STATE_KEY, state);
   window.location.assign(`${backendUrl}/auth/github?state=${state}`);
+}
+
+export function startDiscordLogin() {
+  const state = makeLoginState();
+  sessionStorage.setItem(STATE_KEY, state);
+  window.location.assign(`${backendUrl}/auth/discord?state=${state}`);
 }
 
 export function readGithubLoginState(): string | null {
