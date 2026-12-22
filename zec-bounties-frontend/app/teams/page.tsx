@@ -76,6 +76,8 @@ export default function TeamsPage() {
     bounties,
     zcashParams,
     setDefaultWallet,
+    teamActiveCounts,
+    fetchTeamActiveCounts,
   } = useBounty();
 
   const router = useRouter();
@@ -87,21 +89,32 @@ export default function TeamsPage() {
     if (currentUser) fetchTeams();
   }, [currentUser?.id]);
 
+  useEffect(() => {
+    if (currentUser) fetchTeamActiveCounts();
+  }, [currentUser?.id]);
+
   const stats = useMemo(() => {
     const teamIds = new Set(teams.map((t) => t.id));
     const memberIds = new Set<string>();
     for (const t of teams) {
       for (const m of t.members) memberIds.add(m.userId);
     }
-    const totalActive = bounties.filter(
+    const fromPage = bounties.filter(
       (b) =>
         !!b.teamId &&
         teamIds.has(b.teamId) &&
         (b.status === "IN_PROGRESS" || b.status === "IN_REVIEW"),
     ).length;
+    // The loaded page undercounts, so the server count wins when we have one.
+    const totalActive = teams.length
+      ? teams.reduce(
+          (sum, t) => sum + (teamActiveCounts[t.id] ?? 0),
+          0,
+        ) || fromPage
+      : 0;
     const withWallet = teams.filter((t) => !!t.wallet).length;
     return { totalMembers: memberIds.size, totalActive, withWallet };
-  }, [teams, bounties]);
+  }, [teams, bounties, teamActiveCounts]);
 
   // Make the team's wallet the active one before entering the team console,
   // so the navbar loads the team balance instead of the personal wallet.
@@ -239,9 +252,12 @@ export default function TeamsPage() {
           <div className="grid grid-cols-1 gap-5 imd:grid-cols-4">
             {teams.map((team) => {
               const teamBounties = bounties.filter((b) => b.teamId === team.id);
-              const activeBounties = teamBounties.filter(
-                (b) => b.status === "IN_PROGRESS" || b.status === "IN_REVIEW",
-              ).length;
+              const activeBounties =
+                teamActiveCounts[team.id] ??
+                teamBounties.filter(
+                  (b) =>
+                    b.status === "IN_PROGRESS" || b.status === "IN_REVIEW",
+                ).length;
               const role = getUserRole(team, currentUser.id, false);
 
               return (

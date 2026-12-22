@@ -751,6 +751,41 @@ router.get("/", authenticate, async (req, res) => {
   }
 });
 
+// Active counts for the viewer's own teams, for the teams page. It used to
+// count from the loaded page of the global board, so any team whose work sat
+// past that page read as zero. Counts every chain: the page shows one row per
+// team and no chain switch.
+router.get("/active-counts", authenticate, async (req, res) => {
+  try {
+    const teams = await prisma.team.findMany({
+      where:
+        req.user.role === "ADMIN"
+          ? {}
+          : { members: { some: { userId: req.user.id } } },
+      select: { id: true },
+    });
+
+    const teamIds = teams.map((team) => team.id);
+    if (teamIds.length === 0) return res.json({});
+
+    const grouped = await prisma.bounty.groupBy({
+      by: ["teamId"],
+      where: {
+        teamId: { in: teamIds },
+        status: { in: ["IN_PROGRESS", "IN_REVIEW"] },
+      },
+      _count: { _all: true },
+    });
+
+    const counts = {};
+    for (const row of grouped) counts[row.teamId] = row._count._all;
+    res.json(counts);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to count active bounties" });
+  }
+});
+
 router.get("/public", async (req, res) => {
   try {
     const teams = await prisma.team.findMany({

@@ -284,6 +284,8 @@ interface BountyContextType {
   myBounties: Bounty[];
   myBountiesLoading: boolean;
   fetchMyBounties: () => Promise<void>;
+  teamActiveCounts: Record<string, number>;
+  fetchTeamActiveCounts: () => Promise<void>;
   totalBountyAmount: number;
   totalBountyCount: number;
   totalActiveCount: number;
@@ -663,6 +665,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const teamBountiesPageRef = useRef<Record<string, number>>({});
 
   const [myBounties, setMyBounties] = useState<Bounty[]>([]);
+  const [teamActiveCounts, setTeamActiveCounts] = useState<Record<string, number>>({});
   const [myBountiesLoading, setMyBountiesLoading] = useState(false);
   const [recoveryApprovals, setRecoveryApprovals] = useState<
     Record<string, RecoveryApproval | null>
@@ -1727,9 +1730,24 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // Active counts for the viewer's own teams. The teams page cannot derive
+  // them from `bounties`, which only holds one loaded page of the board.
+  const fetchTeamActiveCounts = async () => {
+    if (!currentUser) return;
+    try {
+      const res = await fetch(`${backendUrl}/api/teams/active-counts`, {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) throw new Error("Failed to count active bounties");
+      setTeamActiveCounts(await res.json());
+    } catch (error) {
+      console.error("Failed to count active bounties:", error);
+      setTeamActiveCounts({});
+    }
+  };
+
   const fetchUserApplications = async () => {
     if (!currentUser) return;
-
     try {
       const res = await fetch(`${backendUrl}/api/bounties/my-applications`, {
         headers: getAuthHeaders(),
@@ -4985,6 +5003,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         fetchMyBounties,
         myBounties,
         myBountiesLoading,
+        teamActiveCounts,
+        fetchTeamActiveCounts,
         fetchTeamWalletBalance,
         communities,
         communitiesLoading,
