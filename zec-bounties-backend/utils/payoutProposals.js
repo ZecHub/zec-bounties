@@ -7,6 +7,9 @@ const { itemsOf, verifyVoteAssertion } = require("./payoutPasskeys");
 const { appendAudit } = require("./payoutAudit");
 const { sendMailIfEnabled, sendPushToOptedIn } = require("./bountyHelpers");
 
+// Team roles that hold payout control. A plain MEMBER does not.
+const TEAM_APPROVER_ROLES = ["OWNER", "ADMIN"];
+
 // Matching votes needed before a round is DECIDED.
 const PAYOUT_THRESHOLD = Number(process.env.PAYOUT_THRESHOLD || 3);
 // After DECIDED the executor can't send until this passes; any approver can cancel meanwhile.
@@ -37,7 +40,11 @@ async function getEligibleApprovers(db, teamId) {
     return admins.map((a) => a.id);
   }
   const members = await db.teamMember.findMany({
-    where: { teamId, user: { role: { not: "ADMIN" } } },
+    where: {
+      teamId,
+      role: { in: TEAM_APPROVER_ROLES },
+      user: { role: { not: "ADMIN" } },
+    },
     select: { userId: true },
   });
   return members.map((m) => m.userId);
@@ -46,7 +53,7 @@ async function getEligibleApprovers(db, teamId) {
 async function isApprover(db, user) {
   if (user.role === "ADMIN") return true;
   const m = await db.teamMember.findFirst({
-    where: { userId: user.id },
+    where: { userId: user.id, role: { in: TEAM_APPROVER_ROLES } },
     select: { teamId: true },
   });
   return Boolean(m);
@@ -65,12 +72,15 @@ async function getColleagueApprovers(db, user) {
   }
   // Team leaders share a pool with the other leaders of their own teams
   const mine = await db.teamMember.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, role: { in: TEAM_APPROVER_ROLES } },
     select: { teamId: true },
   });
   if (mine.length) {
     const mates = await db.teamMember.findMany({
-      where: { teamId: { in: mine.map((m) => m.teamId) } },
+      where: {
+        teamId: { in: mine.map((m) => m.teamId) },
+        role: { in: TEAM_APPROVER_ROLES },
+      },
       select: { userId: true },
     });
     mates.forEach((m) => set.add(m.userId));
@@ -287,6 +297,7 @@ async function notifyApprovers(db, userIds, { subject, text, url = "/" }) {
 }
 
 module.exports = {
+  TEAM_APPROVER_ROLES,
   PAYOUT_THRESHOLD,
   thresholdFor,
   PAYOUT_DELAY_MS,

@@ -692,6 +692,16 @@ router.patch(
         });
       }
 
+      // The admin console pays platform bounties from a personal wallet. A
+      // team's wallet pays that team's bounties from the team page.
+      if (existing.teamId || existing.isTeam) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "A team wallet can't be the default wallet. Team payouts are made from the team page.",
+        });
+      }
+
       const updated = await prisma.$transaction(
         async (tx) => {
           const currentDefault = await tx.zcashParams.findFirst({

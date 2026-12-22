@@ -181,7 +181,7 @@ router.post(
       try {
         plan = planRound({
           teamId,
-          eligibleCount: eligible.length,
+          eligible,
           snap,
           openerId: req.user.id,
           thresholdFor,

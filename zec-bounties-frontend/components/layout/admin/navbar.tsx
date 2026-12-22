@@ -123,10 +123,12 @@ export function AdminNavbar({
     }
   }, [currentUser?.id, currentUser?.role]);
 
+  // The admin console never works from a team's wallet copy.
+  const personalParams = zcashParams?.filter((p) => !p.isTeam && !p.teamId);
   const activeWallet =
-    zcashParams?.find((p) => p.isDefault) ??
-    (zcashParams && zcashParams.length > 0
-      ? zcashParams[zcashParams.length - 1]
+    personalParams?.find((p) => p.isDefault) ??
+    (personalParams && personalParams.length > 0
+      ? personalParams[personalParams.length - 1]
       : null);
   const activeIsTeam = !!(activeWallet?.isTeam && activeWallet?.teamId);
   const handleRefresh = async () => {

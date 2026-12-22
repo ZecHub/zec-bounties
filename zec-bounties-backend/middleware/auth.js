@@ -36,7 +36,7 @@ async function authenticate(req, res, next) {
   const token = req.headers.authorization?.split(" ")[1];
   if (!token) return res.status(401).send("Unauthorized");
   try {
-    const decoded = jwt.verify(token, SECRET);
+    const decoded = jwt.verify(token, SECRET, { algorithms: ["HS256"] });
     const user = await loadAuthUser(decoded.id);
     if (!user) return res.status(401).send("User not found");
     req.user = user;
@@ -68,7 +68,9 @@ const optionalAuthenticate = async (req, res, next) => {
 
     if (!token) return next();
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
     const user = await loadAuthUser(decoded.id);
     if (user) req.user = user;
     else

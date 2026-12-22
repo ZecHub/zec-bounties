@@ -78,7 +78,7 @@ function setup({ discord = {}, db = {} } = {}) {
     calls,
     start: async (headers = {}) => {
       const res = fakeRes();
-      await routes["get /discord"].at(-1)({ headers, cookies: {} }, res);
+      await routes["get /discord"].at(-1)({ headers, cookies: {}, query: {} }, res);
       return res;
     },
     callback: async ({ state = "state-1", cookies = {}, code = "code-1" } = {}) => {

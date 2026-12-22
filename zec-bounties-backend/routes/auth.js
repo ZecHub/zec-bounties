@@ -61,6 +61,14 @@ const LOGIN_STATE = /^[0-9a-f]{64}$/;
 const isLoginState = (value) =>
   typeof value === "string" && LOGIN_STATE.test(value);
 
+// Query-string text from a provider redirect is attacker-controlled. Keep it
+// to one short printable line before it reaches the logs.
+const safeLog = (value) =>
+  String(value ?? "")
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .slice(0, 200);
+
 router.get("/github", (req, res) => {
   const { state: loginState } = req.query;
   if (loginState !== undefined && !isLoginState(loginState)) {
@@ -88,7 +96,9 @@ router.get("/github/callback", async (req, res) => {
   res.clearCookie("gh_login_state");
 
   if (error) {
-    console.log(`GitHub OAuth error: ${error} - ${error_description}`);
+    console.log(
+      `GitHub OAuth error: ${safeLog(error)} - ${safeLog(error_description)}`,
+    );
     return res.redirect(`${FRONTEND_URL}/login?error=oauth_cancelled`);
   }
 
@@ -421,7 +431,9 @@ router.get("/verify", async (req, res) => {
   const token = authHeader.split(" ")[1];
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
     const user = await loadAuthUser(decoded.id);
     if (!user) {
       return res.status(401).json({ error: "User not found" });
@@ -442,7 +454,7 @@ router.get("/me", async (req, res) => {
   const token = authHeader.split(" ")[1];
 
   try {
-    const decoded = jwt.verify(token, SECRET);
+    const decoded = jwt.verify(token, SECRET, { algorithms: ["HS256"] });
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
@@ -570,16 +582,41 @@ router.get("/has-zcash-params", authenticate, async (req, res) => {
 // The update data for a new payout address. OFAC also lists crypto addresses,
 // so an OFAC check covers the address it was made for: when the address
 // actually changes, the user goes back to pending until an admin re-checks.
-async function payoutAddressUpdate(userId, field, address) {
+// `changed`, `previous` and `email` let the caller warn the account owner.
+async function payoutAddressChange(userId, field, address) {
   const current = await prisma.user.findUnique({
     where: { id: userId },
-    select: { [field]: true },
+    select: { [field]: true, email: true },
   });
   const data = { [field]: address };
-  if (current?.[field] !== address) {
+  const changed = current?.[field] !== address;
+  if (changed) {
     data.ofacVerified = false;
   }
-  return data;
+  return {
+    data,
+    changed,
+    previous: current?.[field] ?? null,
+    email: current?.email ?? null,
+  };
+}
+
+const shortAddress = (a) =>
+  a ? `${a.slice(0, 8)}…${a.slice(-6)}` : "(none)";
+
+// The payout address decides where bounty money goes, so a changed address is
+// always reported to the account's email, whatever the notification settings.
+// A stolen session can still change it, but the owner hears about it at once.
+function alertPayoutAddressChange(change, field, address) {
+  if (!change.changed) return;
+  const label = field === "UA_address" ? "unified" : "shielded";
+  alertOwner(
+    change.email,
+    "Your ZEC Bounties payout address was changed",
+    `The ${label} payout address on your account was changed.\n\n` +
+      `Old: ${shortAddress(change.previous)}\nNew: ${shortAddress(address)}\n\n` +
+      "If this was you, nothing more is needed. If it was not, contact a ZecHub admin right away.",
+  );
 }
 
 router.patch("/update-zaddress", authenticate, async (req, res) => {
@@ -613,13 +650,14 @@ router.patch("/update-zaddress", authenticate, async (req, res) => {
       return res.status(400).json({ error: "Invalid z_address" });
     }
 
+    const change = await payoutAddressChange(
+      req.user.id,
+      "z_address",
+      z_address.trim(),
+    );
     const updatedUser = await prisma.user.update({
       where: { id: req.user.id },
-      data: await payoutAddressUpdate(
-        req.user.id,
-        "z_address",
-        z_address.trim(),
-      ),
+      data: change.data,
       select: {
         id: true,
         email: true,
@@ -629,6 +667,7 @@ router.patch("/update-zaddress", authenticate, async (req, res) => {
       },
     });
 
+    alertPayoutAddressChange(change, "z_address", z_address.trim());
     await invalidateUserDirectory();
 
     res.json({
@@ -1048,13 +1087,14 @@ router.patch("/update-ua-address", authenticate, async (req, res) => {
       });
     }
 
+    const change = await payoutAddressChange(
+      req.user.id,
+      "UA_address",
+      UA_address.trim(),
+    );
     const updatedUser = await prisma.user.update({
       where: { id: req.user.id },
-      data: await payoutAddressUpdate(
-        req.user.id,
-        "UA_address",
-        UA_address.trim(),
-      ),
+      data: change.data,
       select: {
         id: true,
         email: true,
@@ -1064,6 +1104,7 @@ router.patch("/update-ua-address", authenticate, async (req, res) => {
       },
     });
 
+    alertPayoutAddressChange(change, "UA_address", UA_address.trim());
     await invalidateUserDirectory();
 
     res.json({
@@ -1135,6 +1176,9 @@ router.patch("/update-nickname", authenticate, async (req, res) => {
       });
     }
 
+    // Same nickname: nothing changed, so don't wipe five shared caches.
+    const unchanged = existing?.id === req.user.id;
+
     const updated = await prisma.user.update({
       where: { id: req.user.id },
       data: {
@@ -1155,19 +1199,26 @@ router.patch("/update-nickname", authenticate, async (req, res) => {
       },
     });
 
-    await Promise.all([
-      invalidateUserDirectory(),
-      deleteCacheByPattern("bounties:*"),
-      deleteCacheByPattern("bounty:*"),
-      deleteCacheByPattern("assignees:*"),
-      deleteCacheByPattern("applications:*"),
-      deleteCacheByPattern("submissions:*"),
-    ]);
+    if (!unchanged) {
+      await Promise.all([
+        invalidateUserDirectory(),
+        deleteCacheByPattern("bounties:*"),
+        deleteCacheByPattern("bounty:*"),
+        deleteCacheByPattern("assignees:*"),
+        deleteCacheByPattern("applications:*"),
+        deleteCacheByPattern("submissions:*"),
+      ]);
+    }
 
     sendUserUpdated(req.user.id, updated);
 
     res.json({ user: updated });
   } catch (error) {
+    // Two people claiming the same nickname at once: the loser gets the same
+    // answer as the pre-check, not a 500.
+    if (error?.code === "P2002") {
+      return res.status(409).json({ error: "Nickname is already taken." });
+    }
     console.error("Failed to update nickname:", error);
     res.status(500).json({
       error: "Failed to update nickname",
