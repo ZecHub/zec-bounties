@@ -69,6 +69,7 @@ function loadSubmissionRoute(prisma) {
     "../utils/discord/discordAssignWebhook": { notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": {},
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/validateBounty": {},
     "../utils/bountySuggestionReview": require("../../utils/bountySuggestionReview"),
     "../utils/suggestionSettings": {

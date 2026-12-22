@@ -392,6 +392,18 @@ router.post("/params", authenticate, async (req, res) => {
       return res.status(400).json({ success: false, message: connectionError });
     }
 
+    // Same per-user cap as import-wallet, so rows cannot pile up unbounded
+    // through this route either.
+    const walletCount = await prisma.zcashParams.count({
+      where: { ownerId: userId },
+    });
+    if (walletCount >= MAX_WALLETS_PER_USER) {
+      return res.status(429).json({
+        success: false,
+        message: `Wallet limit reached (${MAX_WALLETS_PER_USER}). Delete an existing wallet before adding another.`,
+      });
+    }
+
     // Check if account already exists for this user
     const existing = await findUserWallet(userId, accountName);
 
