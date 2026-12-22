@@ -306,6 +306,8 @@ export interface TeamWallet {
 
 export interface Team {
   id: string;
+  /** Included by the team list, independently of board pagination. */
+  activeBountyCount?: number;
   name: string;
   description?: string;
   twitterUrl: string | null;
