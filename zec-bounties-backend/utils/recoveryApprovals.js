@@ -68,9 +68,17 @@ function httpError(status, message) {
   return e;
 }
 
+// Only a team's leaders (OWNER and ADMIN) approve a seed recovery, the same
+// pool that approves payouts. A plain MEMBER does not.
+const RECOVERY_APPROVER_ROLES = ["OWNER", "ADMIN"];
+
 async function getEligibleApproverIds(db, teamId) {
   const members = await db.teamMember.findMany({
-    where: { teamId, user: { role: { not: "ADMIN" } } },
+    where: {
+      teamId,
+      role: { in: RECOVERY_APPROVER_ROLES },
+      user: { role: { not: "ADMIN" } },
+    },
     select: { userId: true },
   });
   return members.map((m) => m.userId);

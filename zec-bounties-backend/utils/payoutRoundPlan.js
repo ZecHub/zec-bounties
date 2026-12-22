@@ -13,7 +13,16 @@ function refusal(status, message) {
 // the pool-wide threshold.
 //
 // snap: { userId: [keys] } for everyone eligible who holds an active key.
-function planRound({ teamId, eligibleCount, snap, openerId, thresholdFor }) {
+function planRound({ teamId, eligible, snap, openerId, thresholdFor }) {
+  // eligible: ids with payout control here (platform admins, or a team's
+  // owners and admins). Opening a round is part of that control.
+  if (!eligible.includes(openerId))
+    throw refusal(
+      403,
+      teamId
+        ? "Only team owners and admins can open a payout round"
+        : "Only platform admins can open a platform payout round",
+    );
   if (!snap[openerId])
     throw refusal(403, "You need an active payout passkey to open a round");
 
@@ -21,7 +30,7 @@ function planRound({ teamId, eligibleCount, snap, openerId, thresholdFor }) {
     return { threshold: 1, approverKeys: { [openerId]: snap[openerId] } };
   }
 
-  const threshold = thresholdFor(eligibleCount);
+  const threshold = thresholdFor(eligible.length);
   const holders = Object.keys(snap).length;
   if (holders < threshold)
     throw refusal(

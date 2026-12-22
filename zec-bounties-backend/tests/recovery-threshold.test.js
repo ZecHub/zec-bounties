@@ -225,3 +225,26 @@ test("a lone owner cannot open a round at all", async () => {
     (e) => e.status === 409,
   );
 });
+
+test("only a team's OWNER and ADMIN count as recovery approvers, never a plain MEMBER", async () => {
+  const members = [
+    { userId: "owner", role: "OWNER", user: { role: "TEAM" } },
+    { userId: "lead", role: "ADMIN", user: { role: "TEAM" } },
+    { userId: "plain", role: "MEMBER", user: { role: "TEAM" } },
+    { userId: "platform", role: "ADMIN", user: { role: "ADMIN" } },
+  ];
+  const db = {
+    teamMember: {
+      findMany: async ({ where }) =>
+        members
+          .filter(
+            (m) =>
+              where.role.in.includes(m.role) &&
+              m.user.role !== where.user.role.not,
+          )
+          .map((m) => ({ userId: m.userId })),
+    },
+  };
+  const { getEligibleApproverIds } = loadRecovery();
+  assert.deepEqual(await getEligibleApproverIds(db, "t1"), ["owner", "lead"]);
+});

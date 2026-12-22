@@ -141,16 +141,10 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
   for (const userId of userIds) {
     await prisma.$transaction(
       async (tx) => {
-        await tx.zcashParams.updateMany({
-          where: {
-            ownerId: userId,
-            isDefault: true,
-          },
-          data: {
-            isDefault: false,
-          },
-        });
-
+        // The copy is for the team's own pages. It is never made anyone's
+        // default wallet: a member's default stays whatever they chose, and a
+        // team copy that an older version made default is handed back to a
+        // personal wallet (see demoteTeamDefaults).
         await tx.zcashParams.upsert({
           where: {
             ownerId_accountName_teamId: {
@@ -160,7 +154,6 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
             },
           },
           update: {
-            isDefault: true,
             isTeam: true,
             teamId,
             chain: wallet.chain,
@@ -172,15 +165,50 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
             accountName: wallet.accountName,
             chain: wallet.chain,
             serverUrl: wallet.serverUrl,
-            isDefault: true,
+            isDefault: false,
             isTeam: true,
             teamId,
             walletId: teamParams.walletId,
           },
         });
+
+        await demoteTeamDefaults(tx, userId);
       },
       { timeout: 10000 },
     );
+  }
+}
+
+/**
+ * A team wallet is never a default wallet. If this user's default is a team
+ * copy (made default by an older version), clear it and fall back to their
+ * newest personal wallet, if they have one.
+ */
+async function demoteTeamDefaults(tx, userId) {
+  const stale = await tx.zcashParams.findMany({
+    where: { ownerId: userId, isDefault: true, isTeam: true },
+  });
+  if (!stale.length) return;
+
+  await tx.zcashParams.updateMany({
+    where: { ownerId: userId, isDefault: true, isTeam: true },
+    data: { isDefault: false },
+  });
+
+  const stillDefault = await tx.zcashParams.findFirst({
+    where: { ownerId: userId, isDefault: true },
+  });
+  if (stillDefault) return;
+
+  const fallback = await tx.zcashParams.findFirst({
+    where: { ownerId: userId, isTeam: false },
+    orderBy: { createdAt: "desc" },
+  });
+  if (fallback) {
+    await tx.zcashParams.update({
+      where: { id: fallback.id },
+      data: { isDefault: true },
+    });
   }
 }
 
@@ -501,7 +529,9 @@ async function requireTeamManager(req, res, next) {
 async function requireTeamLeader(req, res, next) {
   try {
     const member = await getTeamMember(req.params.teamId, req.user.id);
-    if (!member)
+    // A leader is the team's OWNER or ADMIN. A plain MEMBER is on the team
+    // but has no payout or recovery control.
+    if (!member || !TEAM_ADMIN_ROLES.includes(member.role))
       return res.status(403).json({ error: "Team leader access required" });
     next();
   } catch (err) {

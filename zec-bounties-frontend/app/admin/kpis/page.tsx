@@ -256,10 +256,12 @@ export default function KpisDashboard() {
   const [selectedWalletId, setSelectedWalletId] = useState<string>("");
   const availableWallets = useMemo(() => {
     if (!zcashParams) return [];
-    return zcashParams.map((p: any) => {
-      const team = teams?.find((t: any) => t.id === p.teamId);
-      return { ...p, teamName: team?.name };
-    });
+    return zcashParams
+      .filter((p: any) => !p.isTeam && !p.teamId)
+      .map((p: any) => {
+        const team = teams?.find((t: any) => t.id === p.teamId);
+        return { ...p, teamName: team?.name };
+      });
   }, [zcashParams, teams]);
 
   const currentWallet = useMemo(() => {

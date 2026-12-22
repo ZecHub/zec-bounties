@@ -20,6 +20,8 @@ module.exports = {
   }),
   passkeyLimiter: make(15 * 60 * 1000, 60), // /auth/recovery/passkeys*
   heavyLimiter: make(60 * 1000, 20), // spawns zingo or creates wallet rows
+  // Each rename clears five shared caches, so it is the costly call here.
+  nicknameLimiter: make(60 * 60 * 1000, 10), // PATCH /auth/update-nickname
   applyLimiter: make(60 * 60 * 1000, 30), // POST /api/bounties/apply
   publicReadLimiter: make(60 * 1000, 60), // unauthenticated profile and overview reads
 };

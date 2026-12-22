@@ -20,6 +20,7 @@ const {
   otpLimiter,
   passkeyLimiter,
   heavyLimiter,
+  nicknameLimiter,
   applyLimiter,
   publicReadLimiter,
 } = require("./middleware/rateLimits");
@@ -53,6 +54,9 @@ app.use(["/auth/github", "/auth/discord"], authFlowLimiter);
 app.use("/auth/recovery/passkeys", passkeyLimiter);
 app.use("/auth/recovery", otpLimiter);
 app.use(["/auth/verify-zaddress", "/auth/verify-uaddress"], heavyLimiter);
+// The update routes verify the address on the same shared system wallet.
+app.use(["/auth/update-zaddress", "/auth/update-ua-address"], heavyLimiter);
+app.patch("/auth/update-nickname", nicknameLimiter);
 app.post(["/api/transactions/accounts", "/api/zcash/params"], heavyLimiter);
 app.use("/api/zcash/test-connection", heavyLimiter);
 app.use("/api/bounties/apply", applyLimiter);

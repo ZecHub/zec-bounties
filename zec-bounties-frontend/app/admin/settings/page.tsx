@@ -1894,9 +1894,6 @@ export default function SettingsPage() {
     null,
   );
   const [walletQuery, setWalletQuery] = useState("");
-  const [walletFilter, setWalletFilter] = useState<"all" | "personal" | "team">(
-    "all",
-  );
 
   const [editForm, setEditForm] = useState({
     accountName: "",
@@ -1904,16 +1901,25 @@ export default function SettingsPage() {
     serverUrl: "https://zec.rocks:443",
   });
 
+  // The admin console works with personal wallets only. A team's wallet is
+  // used from that team's page, so its copies never show up here.
+  const personalParams = useMemo(
+    () => zcashParams.filter((p) => !p.isTeam && !p.teamId),
+    [zcashParams],
+  );
+
   const activeConfig =
-    zcashParams.find((p) => p.isDefault) ??
-    (zcashParams.length > 0 ? zcashParams[zcashParams.length - 1] : null);
+    personalParams.find((p) => p.isDefault) ??
+    (personalParams.length > 0
+      ? personalParams[personalParams.length - 1]
+      : null);
 
   useEffect(() => {
     if (activeConfig) setSelectedConfig(activeConfig);
   }, [activeConfig?.accountName]);
 
   const { team: teamWallets, personal: personalWallets } = partitionWallets(
-    zcashParams ?? [],
+    personalParams,
     teams ?? [],
   );
 
@@ -1928,23 +1934,11 @@ export default function SettingsPage() {
 
   // Filtered/searched lists for wallets panel
   const filteredPersonal = useMemo(() => {
-    if (walletFilter === "team") return [];
     const q = walletQuery.trim().toLowerCase();
     return personalWallets.filter(
       (w) => !q || w.accountName.toLowerCase().includes(q),
     );
-  }, [personalWallets, walletQuery, walletFilter]);
-
-  const filteredTeam = useMemo(() => {
-    if (walletFilter === "personal") return [];
-    const q = walletQuery.trim().toLowerCase();
-    return teamWallets.filter(
-      (w) =>
-        !q ||
-        w.accountName.toLowerCase().includes(q) ||
-        (w.teamName ?? "").toLowerCase().includes(q),
-    );
-  }, [teamWallets, walletQuery, walletFilter]);
+  }, [personalWallets, walletQuery]);
 
   // Edit handlers
   const openEdit = (c: ZcashParams) => {
@@ -2040,7 +2034,7 @@ export default function SettingsPage() {
 
   function renderWallets() {
     const empty = allWallets.length === 0;
-    const totalShown = filteredPersonal.length + filteredTeam.length;
+    const totalShown = filteredPersonal.length;
 
     return (
       <div>
@@ -2132,22 +2126,6 @@ export default function SettingsPage() {
                     className="h-8 text-xs pl-8"
                   />
                 </div>
-                <div className="flex items-center gap-0.5 p-0.5 rounded-lg border border-border bg-muted/40">
-                  {(["all", "personal", "team"] as const).map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setWalletFilter(f)}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize transition-colors",
-                        walletFilter === f
-                          ? "bg-background text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {f}
-                    </button>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -2178,39 +2156,6 @@ export default function SettingsPage() {
                           key={c.id}
                           config={c}
                           isActive={c.id === activeConfig?.id}
-                          liveAddress={
-                            c.id === activeConfig?.id ? address : undefined
-                          }
-                          onEdit={openEdit}
-                          onDelete={openDelete}
-                          onSetActive={handleSetActive}
-                          isSettingDefault={isSettingDefault}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Team */}
-                {filteredTeam.length > 0 && (
-                  <div>
-                    <div className="flex items-center gap-2 mb-2.5">
-                      <Users className="w-3 h-3 text-violet-600 dark:text-violet-400" />
-                      <span className="text-[10px] font-bold text-violet-700 dark:text-violet-300 uppercase tracking-widest">
-                        Teams
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">
-                        · {filteredTeam.length}
-                      </span>
-                      <div className="flex-1 h-px bg-border ml-1" />
-                    </div>
-                    <div className="space-y-2.5">
-                      {filteredTeam.map((c) => (
-                        <WalletCard
-                          key={c.id}
-                          config={c}
-                          isActive={c.id === activeConfig?.id}
-                          teamName={c.teamName}
                           liveAddress={
                             c.id === activeConfig?.id ? address : undefined
                           }
