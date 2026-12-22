@@ -129,6 +129,18 @@ async function requireTeamAdmin(teamId, req, res) {
 async function syncWalletToMembers(teamId, wallet, userIds) {
   if (!wallet || !userIds.length) return;
 
+  // A platform admin's default wallet is the one the admin dashboard reads for
+  // balances and payouts. Making the team wallet default for them swaps both
+  // to the team's funds, so admins get the team wallet in their list but keep
+  // their own default.
+  const platformAdmins = await prisma.user.findMany({
+    where: { id: { in: userIds }, role: "ADMIN" },
+    select: { id: true },
+  });
+  const adminIds = new Set(platformAdmins.map((user) => user.id));
+  const memberIds = userIds.filter((id) => !adminIds.has(id));
+  if (!memberIds.length) return;
+
   const teamParams = await prisma.zcashParams.findFirst({
     where: {
       teamId,
@@ -138,7 +150,7 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
 
   if (!teamParams) return;
 
-  for (const userId of userIds) {
+  for (const userId of memberIds) {
     await prisma.$transaction(
       async (tx) => {
         await tx.zcashParams.updateMany({
@@ -4221,3 +4233,5 @@ async function buildTeamParams(teamId, wallet) {
 }
 
 module.exports = router;
+// Exposed for tests: the wallet sync runs inside member-add and wallet routes.
+module.exports.syncWalletToMembers = syncWalletToMembers;
