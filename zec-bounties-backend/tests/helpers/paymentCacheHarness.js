@@ -135,6 +135,7 @@ function createPaymentCacheHarness({ sendError = null } = {}) {
     "../utils/discord/discordNotify": {}, "../utils/discord/discordAssignWebhook": { notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": {},
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/db-query": {},
     "../zcash/init": {}, "../helpers/zcash/zcashHelper": {},
     "../helpers/zcash/resolvePayingWallet": {},

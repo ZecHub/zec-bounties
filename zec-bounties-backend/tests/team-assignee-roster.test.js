@@ -90,6 +90,12 @@ function createDb(assigneeIds) {
           title: db.bountyRow.title,
           createdBy: db.bountyRow.createdBy,
           teamId: db.bountyRow.teamId,
+          // The route refuses to add assignees to a bounty that is closed,
+          // paid, mid-payment or exported, so the fixture says it is open.
+          status: db.bountyRow.status,
+          isPaid: false,
+          paymentInFlight: false,
+          exportedAt: null,
         },
       }),
       update: async ({ data }) => ({
@@ -100,6 +106,13 @@ function createDb(assigneeIds) {
     },
     // The caller is the team's OWNER, checked by the real canAdministerBounty.
     teamMember: {
+      // Which of the people being added lead this team. The route refuses
+      // them, so the fake answers from the same USERS table.
+      findMany: async ({ where }) =>
+        USERS.filter(
+          (u) =>
+            where.userId.in.includes(u.id) && u.teamMembers.includes(where.teamId),
+        ).map((u) => ({ userId: u.id })),
       findUnique: async ({ where }) =>
         where.teamId_userId.teamId === "team-1" &&
         where.teamId_userId.userId === "owner"
@@ -227,10 +240,21 @@ test("a global admin still cannot be added", async () => {
   assert.deepEqual(roster(db), ["member"]);
 });
 
-test("team members and community members can be added to an empty roster", async () => {
+test("community members can be added to an empty roster", async () => {
+  const db = createDb([]);
+  const res = await loadBountyRoutes(db)(["member"]);
+
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(roster(db), ["member"]);
+});
+
+test("a leader of the team cannot be assigned to its own bounty", async () => {
+  // The route refuses team leaders as assignees (routes/bounties.js, "Team
+  // leaders can't be assigned to their own team's bounties").
   const db = createDb([]);
   const res = await loadBountyRoutes(db)(["member", "staff"]);
 
-  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.deepEqual(roster(db), ["member", "staff"]);
+  assert.equal(res.statusCode, 400, JSON.stringify(res.body));
+  assert.match(res.body.error, /Team leaders can't be assigned/);
+  assert.deepEqual(roster(db), [], "nothing was added");
 });

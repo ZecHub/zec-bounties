@@ -41,3 +41,4 @@ zecbounties_backup.dump
 eslint.config.mjs
 
 yarn.lock
+prisma/devUNSAFE.db

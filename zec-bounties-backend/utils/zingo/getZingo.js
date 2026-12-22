@@ -13,6 +13,62 @@ function zingoKey({ chain, serverUrl, dataDir }) {
  */
 const pool = new Map();
 
+// How many warm processes may exist, and how long an unused one may stay.
+// Everything past the cap cold-starts on demand, so memory is bounded by
+// MAX_WARM instead of by how many wallets have ever been read.
+const envInt = (name, fallback) => {
+  const n = Number.parseInt(process.env[name], 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+const maxWarm = () => envInt("ZINGO_MAX_WARM", 50);
+const idleMs = () => envInt("ZINGO_IDLE_MS", 5 * 60 * 1000);
+
+// Take a process out of the pool, then ask it to quit so the wallet saves.
+// If it will not quit quickly, kill it.
+function retire(key, zingo) {
+  if (pool.get(key) === zingo) pool.delete(key);
+  if (zingo.exited || zingo.proc.killed) return;
+  Promise.resolve()
+    .then(() => zingo.quit("quit", 5000))
+    .catch(() => {})
+    .finally(() => zingo.destroy());
+}
+
+// Drop processes nobody has used for ZINGO_IDLE_MS. Never touches one that
+// still has a command queued or running.
+function evictIdle(now = Date.now()) {
+  for (const [key, zingo] of pool) {
+    if (zingo.pending === 0 && now - zingo.lastUsed > idleMs()) {
+      retire(key, zingo);
+    }
+  }
+}
+
+// Make room for one more process: drop the least recently used idle one.
+// If every warm process is busy, refuse rather than grow without limit.
+function makeRoom() {
+  while (pool.size >= maxWarm()) {
+    let oldestKey = null;
+    let oldest = null;
+    for (const [key, zingo] of pool) {
+      if (zingo.pending > 0) continue;
+      if (!oldest || zingo.lastUsed < oldest.lastUsed) {
+        oldestKey = key;
+        oldest = zingo;
+      }
+    }
+    if (!oldest) {
+      const err = new Error("Wallet service is at capacity, try again shortly");
+      err.status = 503;
+      throw err;
+    }
+    retire(oldestKey, oldest);
+  }
+}
+
+const sweeper = setInterval(() => evictIdle(), 60 * 1000);
+sweeper.unref();
+
 // Per-key lock so only one forSend can be active for a given wallet.
 // A second payout waits for the first to finish instead of destroying
 // the process the first is still using.
@@ -58,7 +114,8 @@ function getZingo(params = {}, { forSend = false } = {}) {
     pool.delete(key);
   }
 
-  // Spawn new warm process
+  // Spawn new warm process (after making room under the cap)
+  makeRoom();
   const zingo = new ZingoProcess(normalized);
 
   pool.set(key, zingo);
@@ -83,6 +140,8 @@ function invalidateZingo(params) {
 
 module.exports = {
   getZingo,
+  evictIdle,
+  poolSize: () => pool.size,
   invalidateZingo,
   withSendLock,
   zingoKey,

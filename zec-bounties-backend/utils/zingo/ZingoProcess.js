@@ -13,6 +13,8 @@ const {
 // ---------------------------------------------------------------------------
 const DEBUG = process.env.ZINGO_DEBUG === "1";
 const LOG_MAX = Number(process.env.ZINGO_LOG_MAX) || 20000;
+// Strips terminal colour codes from zingo-cli output. The escape character is the point.
+// eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;]*m/g;
 
 function preview(value, max = LOG_MAX) {
@@ -250,6 +252,11 @@ class ZingoProcess {
     this.buffer = "";
     this.waiters = [];
 
+    // Used by the pool in getZingo.js: a process with commands queued or
+    // running (pending > 0) is never evicted, and the longest-idle one goes first.
+    this.pending = 0;
+    this.lastUsed = Date.now();
+
     // Run commands sequentially so their output cannot be mixed up.
     this.queue = Promise.resolve();
 
@@ -273,7 +280,7 @@ class ZingoProcess {
     });
 
     this.proc.stderr.on("data", (data) => {
-      const message = data.toString().replace(/\u001b\[[0-9;]*m/g, "");
+      const message = data.toString().replace(ANSI, "");
 
       const meaningful = message
         .split(/\r?\n/)
@@ -310,6 +317,8 @@ class ZingoProcess {
   exclusive(command, name = "command") {
     const queuedAt = Date.now();
     log("queue", `${name}: queued`);
+    this.pending += 1;
+    this.lastUsed = queuedAt;
 
     const run = this.queue.then(async () => {
       if (this.exited || this.proc.killed) {
@@ -319,6 +328,11 @@ class ZingoProcess {
 
       const startedAt = Date.now();
       log("queue", `${name}: started (waited ${startedAt - queuedAt}ms)`);
+
+      // Commands read only what arrives after they start, so earlier output
+      // (including seed text from recovery_info) is dead weight. Dropping it
+      // keeps the buffer at one command's output instead of growing forever.
+      this.buffer = "";
 
       try {
         const result = await command();
@@ -338,13 +352,19 @@ class ZingoProcess {
       }
     });
 
-    this.queue = run.then(
-      () => undefined,
-      () => {
-        this.tainted = true;
-        log("queue", `${name}: process marked tainted`);
-      },
-    );
+    const settled = () => {
+      this.pending -= 1;
+      this.lastUsed = Date.now();
+      // Do not leave this command's output (a seed, for recovery_info) sitting
+      // in memory while the process idles.
+      this.buffer = "";
+    };
+
+    this.queue = run.then(settled, () => {
+      settled();
+      this.tainted = true;
+      log("queue", `${name}: process marked tainted`);
+    });
 
     return run;
   }
@@ -410,7 +430,7 @@ class ZingoProcess {
 
       const onData = (chunk) => {
         buffer += chunk.toString();
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
 
         // Check if "Launching rescan..." appeared
         if (clean.includes("Launching rescan...") && !resolved) {
@@ -460,7 +480,7 @@ class ZingoProcess {
         const chunk = this.buffer.slice(startBufferLen);
 
         // Remove ANSI
-        const clean = chunk.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.replace(ANSI, "");
 
         const jsonText = extractJson(clean);
 
@@ -517,7 +537,7 @@ class ZingoProcess {
         const chunk = this.buffer.slice(startBufferLen);
 
         // Remove ANSI
-        const clean = chunk.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.replace(ANSI, "");
 
         const jsonText = extractJsonAddress(clean);
 
@@ -572,7 +592,7 @@ class ZingoProcess {
       const onData = (chunk) => {
         buffer += chunk.toString();
 
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
         const jsonText = parseZingoBalance(clean);
 
         if (jsonText && jsonText !== "{}") {
@@ -587,7 +607,7 @@ class ZingoProcess {
       // selection, sync and save progress is written there even when balance
       // succeeds. Do not reject with a Buffer; let stdout determine success.
       const onStderr = (chunk) => {
-        const clean = chunk.toString().replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.toString().replace(ANSI, "");
 
         const meaningful = clean
           .split(/\r?\n/)
@@ -648,7 +668,7 @@ class ZingoProcess {
 
       const check = () => {
         const chunk = this.buffer.slice(startBufferLen);
-        const clean = chunk.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.replace(ANSI, "");
 
         const jsonText = extractJsonAddress(clean);
 
@@ -742,7 +762,7 @@ class ZingoProcess {
 
         const onData = (chunk) => {
           stdoutBuf += chunk.toString();
-          const clean = stdoutBuf.replace(/\u001b\[[0-9;]*m/g, "");
+          const clean = stdoutBuf.replace(ANSI, "");
 
           // zingo-cli prints one result block: {"txids":[...]} (6.x adds
           // "transmissions") on success, {"error":...} on failure. Blocks
@@ -828,7 +848,7 @@ class ZingoProcess {
       const onData = (chunk) => {
         buffer += chunk.toString();
 
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
 
         const blocks = clean.match(/\{\n[\s\S]*?\n\}/g) || [];
 
@@ -891,7 +911,7 @@ class ZingoProcess {
       const onData = (chunk) => {
         buffer += chunk.toString();
 
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
 
         const parsed = parseRecoveryInfo(clean);
 
@@ -944,7 +964,7 @@ class ZingoProcess {
       };
 
       const tryParseJSON = (text) => {
-        const clean = text.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = text.replace(ANSI, "");
 
         // fast path: find first complete JSON object
         const start = clean.indexOf("{");

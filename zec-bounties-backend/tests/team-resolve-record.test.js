@@ -44,6 +44,12 @@ const fakePrisma = {
   // requireTeamLeader guards this route and looks the caller up by membership.
   // The suite only exercises resolve logic for an authorised leader, so return
   // an OWNER row for every lookup.
+  teamWallet: {
+    findUnique: async () => ({ accountName: "main", chain: "mainnet", serverUrl: "s" }),
+  },
+  zcashParams: {
+    findFirst: async () => ({ walletId: "wallet-1" }),
+  },
   teamMember: {
     findUnique: async ({ where }) => ({
       teamId: where.teamId_userId.teamId,
@@ -131,6 +137,14 @@ stub("utils/payoutProposals", {
   consumeProposals: async () => {},
 });
 
+// What the team wallet reports. The route refuses to mark a bounty paid unless
+// the txid appears in this history, so each test sets what the wallet "saw".
+let walletHistory;
+stub("utils/zingo/zingoLibTransactions", async () => {
+  if (walletHistory instanceof Error) throw walletHistory;
+  return walletHistory;
+});
+
 const express = require("express");
 const router = require("../routes/teams");
 
@@ -156,6 +170,7 @@ beforeEach(() => {
   bounties = [{ id: "b1", teamId: TEAM, isPaid: false, paymentInFlight: true }];
   records = [{ id: "r1", bountyId: "b1", status: "UNKNOWN" }];
   readBarrier = null;
+  walletHistory = [{ txid: TXID.toLowerCase() }];
 });
 
 const resolve = async (body, id = "r1", teamId = TEAM) => {
@@ -177,6 +192,22 @@ const assertLocked = () => {
 };
 
 describe("POST /:teamId/wallet/payment-records/:id/resolve", () => {
+  it("refuses a txid the team wallet never sent, and changes nothing", async () => {
+    walletHistory = [{ txid: "c".repeat(64) }];
+    const { status } = await resolve({ outcome: "broadcast", txid: TXID });
+    assert.equal(status, 400);
+    assert.equal(bounties[0].isPaid, false);
+    assert.equal(records[0].status, "UNKNOWN");
+  });
+
+  it("does not mark paid when the wallet history cannot be read", async () => {
+    walletHistory = new Error("zingo down");
+    const { status } = await resolve({ outcome: "broadcast", txid: TXID });
+    assert.equal(status, 502);
+    assert.equal(bounties[0].isPaid, false);
+    assert.equal(records[0].status, "UNKNOWN");
+  });
+
   it("marks the bounty paid with the wallet's txid", async () => {
     const { status } = await resolve({ outcome: "broadcast", txid: TXID });
     assert.equal(status, 200);
