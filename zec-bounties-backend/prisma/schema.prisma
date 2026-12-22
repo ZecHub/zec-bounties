@@ -61,7 +61,7 @@ model User {
   teamVerifications    TeamVerification[] @relation("TeamVerificationsByAdmin")
   bountyActivity    BountyActivity[]    @relation("BountyActivityActor")
   approverKeys  ApproverKey[]
-
+  walletRecoveryKeys WalletRecoveryKey[]
 
 }
 
@@ -320,6 +320,22 @@ model ApproverKey {
   activatesAt  DateTime
   revokedAt    DateTime?
   revokedById  String?
+
+  @@index([userId])
+}
+
+model WalletRecoveryKey {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      Int       @default(0)
+  transports   String[]
+  label        String?
+  createdAt    DateTime  @default(now())
+  activatesAt  DateTime
+  revokedAt    DateTime?
 
   @@index([userId])
 }

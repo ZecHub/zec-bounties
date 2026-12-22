@@ -18,6 +18,7 @@ const {
   globalLimiter,
   authFlowLimiter,
   otpLimiter,
+  passkeyLimiter,
   heavyLimiter,
   applyLimiter,
   publicReadLimiter,
@@ -49,6 +50,7 @@ app.get("/", (req, res) => {
 
 // ── Rate limits for expensive or abusable endpoints ──
 app.use(["/auth/github", "/auth/discord"], authFlowLimiter);
+app.use("/auth/recovery/passkeys", passkeyLimiter);
 app.use("/auth/recovery", otpLimiter);
 app.use(["/auth/verify-zaddress", "/auth/verify-uaddress"], heavyLimiter);
 app.post(["/api/transactions/accounts", "/api/zcash/params"], heavyLimiter);

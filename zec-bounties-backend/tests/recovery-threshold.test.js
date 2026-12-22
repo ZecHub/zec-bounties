@@ -1,8 +1,9 @@
 // Team-wallet seed recovery is a multi-approver control: revealing the raw
 // 24-word seed must never be satisfiable by a single actor. These tests pin the
-// two invariants that enforce that -- the threshold never floors to 1, and the
-// requester's own signature never counts toward their own approval -- without a
-// database or real WebAuthn crypto (the passkey verifier is stubbed).
+// invariants that enforce that without a database or real WebAuthn crypto (the
+// passkey verifier is stubbed): the threshold counts the requester (3 = you + 2
+// others), but the requester alone, or any crowd of others without the
+// requester, can never reach it, and at least 2 OTHER approvers must sign.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -51,6 +52,9 @@ function makeDb({ sigs, eligible, keys }) {
       findMany: async () => eligible.map((userId) => ({ userId })),
     },
     approverKey: {
+      count: async ({ where }) =>
+        keys.filter((k) => k.userId === where.userId && k.revokedAt === null)
+          .length,
       findMany: async ({ where }) =>
         keys.filter((k) => where.id.in.includes(k.id) && k.revokedAt === null),
     },
@@ -75,100 +79,149 @@ const sigFor = (userId) => ({
   assertion: {},
 });
 
-test("requiredSignatures never floors to 1 and caps at the threshold", () => {
-  const { requiredSignatures } = loadRecovery();
-  // Fewer eligible non-requester approvers than the hard minimum still returns
-  // the minimum; the creation guard then refuses the unmeetable round.
-  assert.equal(requiredSignatures(0), 2);
-  assert.equal(requiredSignatures(1), 2);
-  assert.equal(requiredSignatures(2), 2);
-  assert.equal(requiredSignatures(3), 3);
-  assert.equal(requiredSignatures(9), 3);
+const approvalFor = (extra = {}) => ({
+  id: "a1",
+  teamId: "t1",
+  requesterId: "owner",
+  threshold: 3,
+  approverIds: ["owner", "m1", "m2", "m3"],
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+  ...extra,
+});
+
+test("threshold counts the requester and always needs at least 2 others", () => {
+  const { requiredSignatures, requiredOthers } = loadRecovery();
+  for (const n of [0, 1, 2, 3, 9]) {
+    assert.equal(requiredOthers(n), 2, `others needed for ${n} eligible`);
+    assert.equal(requiredSignatures(n), 3, `total shown for ${n} eligible`);
+  }
 });
 
 test("a lone requester cannot satisfy their own recovery approval", async () => {
   const { countValidSignatures } = loadRecovery();
-  const approval = {
-    id: "a1",
-    teamId: "t1",
-    requesterId: "owner",
-    threshold: 2,
-    approverIds: ["owner", "m1", "m2"],
-    createdAt: new Date("2026-01-01T00:00:00.000Z"),
-  };
-  // The owner has collapsed the team to just themselves and self-signed.
   const valid = await countValidSignatures(
     makeDb({
       sigs: [sigFor("owner")],
       eligible: ["owner"],
       keys: [keyFor("owner")],
     }),
-    approval,
+    approvalFor(),
   );
-  assert.equal(valid, 0, "the requester's own signature must not count");
+  assert.equal(valid, 1);
+  assert.ok(valid < 3, "the requester alone is far below the threshold");
 });
 
-test("the requester's signature is dropped but other approvers count", async () => {
+test("the requester plus one other is still short", async () => {
   const { countValidSignatures } = loadRecovery();
-  const approval = {
-    id: "a1",
-    teamId: "t1",
-    requesterId: "owner",
-    threshold: 2,
-    approverIds: ["owner", "m1", "m2"],
-    createdAt: new Date("2026-01-01T00:00:00.000Z"),
-  };
   const valid = await countValidSignatures(
     makeDb({
       sigs: [sigFor("owner"), sigFor("m1")],
-      eligible: ["owner", "m1", "m2"],
+      eligible: ["owner", "m1", "m2", "m3"],
       keys: [keyFor("owner"), keyFor("m1")],
     }),
-    approval,
-  );
-  assert.equal(valid, 1, "only the non-requester signature counts");
-});
-
-test("two distinct non-requester approvers reach the threshold", async () => {
-  const { countValidSignatures } = loadRecovery();
-  const approval = {
-    id: "a1",
-    teamId: "t1",
-    requesterId: "owner",
-    threshold: 2,
-    approverIds: ["owner", "m1", "m2"],
-    createdAt: new Date("2026-01-01T00:00:00.000Z"),
-  };
-  const valid = await countValidSignatures(
-    makeDb({
-      sigs: [sigFor("m1"), sigFor("m2")],
-      eligible: ["owner", "m1", "m2"],
-      keys: [keyFor("m1"), keyFor("m2")],
-    }),
-    approval,
+    approvalFor(),
   );
   assert.equal(valid, 2);
-  assert.ok(valid >= approval.threshold);
+  assert.ok(valid < 3);
+});
+
+test("the requester plus two other approvers reach the threshold", async () => {
+  const { countValidSignatures } = loadRecovery();
+  const valid = await countValidSignatures(
+    makeDb({
+      sigs: [sigFor("owner"), sigFor("m1"), sigFor("m2")],
+      eligible: ["owner", "m1", "m2", "m3"],
+      keys: [keyFor("owner"), keyFor("m1"), keyFor("m2")],
+    }),
+    approvalFor(),
+  );
+  assert.equal(valid, 3);
+});
+
+test("three other approvers without the requester do not reach the threshold", async () => {
+  const { countValidSignatures } = loadRecovery();
+  const valid = await countValidSignatures(
+    makeDb({
+      sigs: [sigFor("m1"), sigFor("m2"), sigFor("m3")],
+      eligible: ["owner", "m1", "m2", "m3"],
+      keys: [keyFor("m1"), keyFor("m2"), keyFor("m3")],
+    }),
+    approvalFor(),
+  );
+  assert.equal(valid, 2, "others are capped at threshold - 1");
+  assert.ok(valid < 3, "the requester's own signature is still required");
 });
 
 test("a signer removed from the team after signing no longer counts", async () => {
   const { countValidSignatures } = loadRecovery();
-  const approval = {
-    id: "a1",
-    teamId: "t1",
-    requesterId: "owner",
-    threshold: 2,
-    approverIds: ["owner", "m1", "m2"],
-    createdAt: new Date("2026-01-01T00:00:00.000Z"),
-  };
-  // m2 signed, then was removed; only m1 remains eligible.
+  // m2 signed, then was removed; only owner and m1 remain eligible.
   const valid = await countValidSignatures(
     makeDb({
-      sigs: [sigFor("m1"), sigFor("m2")],
+      sigs: [sigFor("owner"), sigFor("m1"), sigFor("m2")],
       eligible: ["owner", "m1"],
-      keys: [keyFor("m1"), keyFor("m2")],
+      keys: [keyFor("owner"), keyFor("m1"), keyFor("m2")],
     }),
-    approval,
+    approvalFor(),
   );
-  assert.equal(valid, 1, "a signer no longer eligible is not counted");
+  assert.equal(valid, 2, "a signer no longer eligible is not counted");
+});
+
+test("the requester's signature is dropped if they lost eligibility", async () => {
+  const { countValidSignatures } = loadRecovery();
+  const valid = await countValidSignatures(
+    makeDb({
+      sigs: [sigFor("owner"), sigFor("m1"), sigFor("m2")],
+      eligible: ["m1", "m2"],
+      keys: [keyFor("owner"), keyFor("m1"), keyFor("m2")],
+    }),
+    approvalFor(),
+  );
+  assert.equal(valid, 2);
+});
+
+// ── Opening a round ──────────────────────────────────────────────────────────
+
+const plan = (eligible, keyed, requester = "owner") => {
+  const { planRound } = loadRecovery();
+  return planRound(
+    makeDb({ sigs: [], eligible, keys: keyed.map(keyFor) }),
+    requester,
+    eligible,
+  );
+};
+
+test("a round opens with the requester and two other keyed approvers", async () => {
+  const r = await plan(["owner", "m1", "m2"], ["owner", "m1", "m2"]);
+  assert.equal(r.threshold, 3);
+  assert.equal(r.othersNeeded, 2);
+});
+
+test("a round is refused when fewer than two others hold a passkey", async () => {
+  await assert.rejects(
+    () => plan(["owner", "m1", "m2", "m3"], ["owner", "m1"]),
+    (e) =>
+      e.status === 409 &&
+      /2 other approvers need an active payout passkey.*plus you.*only 1/.test(e.message),
+  );
+});
+
+test("a round is refused when the requester has no active passkey", async () => {
+  await assert.rejects(
+    () => plan(["owner", "m1", "m2"], ["m1", "m2"]),
+    (e) => e.status === 409 && /you sign the round too/.test(e.message),
+  );
+});
+
+test("a round is refused when the requester is not an eligible approver", async () => {
+  await assert.rejects(
+    () => plan(["m1", "m2", "m3"], ["owner", "m1", "m2", "m3"]),
+    (e) => e.status === 409 && /not an eligible approver/.test(e.message),
+  );
+});
+
+test("a lone owner cannot open a round at all", async () => {
+  await assert.rejects(
+    () => plan(["owner"], ["owner"]),
+    (e) => e.status === 409,
+  );
 });

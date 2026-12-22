@@ -30,7 +30,8 @@ async function hit(app, count, route) {
 // ─── Each limiter blocks at its configured limit ─────────────────────────────
 
 for (const [name, limit] of [
-  ["otpLimiter", 10],
+  ["otpLimiter", 30],
+  ["passkeyLimiter", 60],
   ["heavyLimiter", 20],
   ["publicReadLimiter", 60],
   ["authFlowLimiter", 40],
@@ -55,6 +56,26 @@ for (const [name, limit] of [
     }
   });
 }
+
+test("otpLimiter does not count passkey management calls", async () => {
+  // Fresh module: the shared limiters above keep their counters in memory.
+  const modulePath = require.resolve("../middleware/rateLimits");
+  delete require.cache[modulePath];
+  const fresh = require("../middleware/rateLimits");
+  const app = await serve((a) => {
+    a.use("/auth/recovery", fresh.otpLimiter);
+    a.get("/auth/recovery/passkeys", (_req, res) => res.json({ ok: true }));
+    a.get("/auth/recovery/request-otp", (_req, res) => res.json({ ok: true }));
+  });
+  try {
+    const list = await hit(app, 40, "/auth/recovery/passkeys");
+    assert.ok(list.every((s) => s === 200), "passkey list never trips the OTP limit");
+    const otp = await app.get("/auth/recovery/request-otp");
+    assert.equal(otp.status, 200, "OTP route still has its full budget");
+  } finally {
+    await app.close();
+  }
+});
 
 test("rate-limited responses advertise the limit to clients", async () => {
   const app = await serve((a) => {
@@ -110,6 +131,7 @@ test("server.js mounts each per-route limiter ahead of the router it protects", 
 
   for (const mount of [
     'app.use(["/auth/github", "/auth/discord"], authFlowLimiter)',
+    'app.use("/auth/recovery/passkeys", passkeyLimiter)',
     'app.use("/auth/recovery", otpLimiter)',
     'app.use(["/auth/verify-zaddress", "/auth/verify-uaddress"], heavyLimiter)',
     'app.use("/api/zcash/test-connection", heavyLimiter)',

@@ -72,7 +72,7 @@ const sendMail = require("../utils/sendMail");
 const executeZingoCliRecoveryInfo = require("../utils/zingo/zingoLibRecoveryInfo");
 const { OtpStore } = require("../helpers/recoveryOtp");
 const {
-  requiredSignatures,
+  planRound,
   getEligibleApproverIds,
   expireStaleRecoveryApprovals,
   hasPasskey,
@@ -3391,22 +3391,17 @@ router.post(
       }
 
       const approverIds = await getEligibleApproverIds(prisma, teamId);
-      // The requester reveals the seed, so their own signature never counts
-      // toward the threshold (see countValidSignatures). Measure both the
-      // threshold and the passkey-readiness check over the OTHER eligible
-      // approvers only, so a lone owner cannot open a self-satisfiable round.
-      const otherApproverIds = approverIds.filter((id) => id !== req.user.id);
-      const threshold = requiredSignatures(otherApproverIds.length);
-
+      // The requester signs too (threshold counts them), but at least two
+      // OTHER approvers must also sign, so no single actor can clear a round.
       // Fail now rather than let a round sit unreachable for 30 minutes.
-      const keyed = [];
-      for (const id of otherApproverIds)
-        if (await hasPasskey(prisma, id)) keyed.push(id);
-      if (keyed.length < threshold) {
-        return res.status(409).json({
-          error: `${threshold} approvers need an active payout passkey (enrolled and past the activation delay); only ${keyed.length} have one.`,
-        });
+      let plan;
+      try {
+        plan = await planRound(prisma, req.user.id, approverIds);
+      } catch (e) {
+        if (e.status) return res.status(e.status).json({ error: e.message });
+        throw e;
       }
+      const { threshold } = plan;
 
       const approval = await prisma.recoveryApproval.create({
         data: {
