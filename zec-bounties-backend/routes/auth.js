@@ -201,6 +201,13 @@ router.get("/github/callback", async (req, res) => {
 
 // Start Discord OAuth for either an anonymous login or an authenticated link.
 router.get("/discord", (req, res) => {
+  // Anonymous login carries a client-origin nonce (same scheme as GitHub) so
+  // the SPA callback can bind the issued token to the tab that began the flow.
+  const { state: loginState } = req.query;
+  if (loginState !== undefined && !isLoginState(loginState)) {
+    return res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
+  }
+
   const start = (linkUserId = null) => {
     const state = crypto.randomBytes(16).toString("hex");
     res.cookie("dc_state", state, STATE_COOKIE);
@@ -213,6 +220,13 @@ router.get("/discord", (req, res) => {
         STATE_COOKIE,
       );
     else res.clearCookie("dc_link_user");
+    // Only the anonymous login flow returns to /auth/callback and needs the
+    // login nonce; the authenticated link flow redirects to /profile.
+    if (!linkUserId && loginState) {
+      res.cookie("dc_login_state", loginState, STATE_COOKIE);
+    } else {
+      res.clearCookie("dc_login_state");
+    }
 
     const params = new URLSearchParams({
       client_id: DISCORD_CLIENT_ID,
@@ -240,6 +254,8 @@ router.get("/discord/callback", async (req, res) => {
     return res.redirect(`${FRONTEND_URL}/login?error=oauth_failed`);
   }
   res.clearCookie("dc_state");
+  const loginState = req.cookies?.dc_login_state;
+  res.clearCookie("dc_login_state");
   let linkUserId = null;
   const rawLink = req.cookies?.dc_link_user;
   res.clearCookie("dc_link_user");
@@ -349,9 +365,8 @@ router.get("/discord/callback", async (req, res) => {
     }
 
     const token = signSessionToken(user);
-    res.redirect(
-      `${FRONTEND_URL}/auth/callback?provider=discord#token=${token}`,
-    );
+    const loginNonce = isLoginState(loginState) ? loginState : null;
+    res.redirect(buildCallbackRedirect(FRONTEND_URL, token, loginNonce, "discord"));
   } catch (err) {
     if (err.code === "P2002") {
       return res.redirect(
