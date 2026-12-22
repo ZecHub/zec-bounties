@@ -31,6 +31,7 @@ const {
   notifyApprovers,
 } = require("../utils/payoutProposals");
 
+const { planRound } = require("../utils/payoutRoundPlan");
 const router = express.Router();
 const EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_BATCH = 50;
@@ -172,22 +173,23 @@ router.post(
       const teamId = [...teams][0];
       const chain = [...chains][0];
 
-      // Threshold follows the pool size: a 2-leader team needs 2, not 3
+      // Team rounds: threshold follows the pool size (a 2-leader team needs 2,
+      // not 3). Platform rounds: the opening admin's own passkey is the approval.
       const eligible = await getEligibleApprovers(tx, teamId);
-      const threshold = thresholdFor(eligible.length);
       const snap = await snapshotApprovers(tx, teamId);
-
-      const approverIds = Object.keys(snap);
-      if (!snap[req.user.id])
-        throw httpError(
-          403,
-          "You need an active payout passkey to open a round",
-        );
-      if (approverIds.length < threshold)
-        throw httpError(
-          400,
-          `${threshold} team leader${threshold === 1 ? "" : "s"} need an active passkey; only ${approverIds.length} ${approverIds.length === 1 ? "has" : "have"} one`,
-        );
+      let plan;
+      try {
+        plan = planRound({
+          teamId,
+          eligibleCount: eligible.length,
+          snap,
+          openerId: req.user.id,
+          thresholdFor,
+        });
+      } catch (e) {
+        throw httpError(e.status, e.message);
+      }
+      const { threshold } = plan;
 
       const items = picked.map((b) => ({
         bountyId: b.id,
@@ -205,7 +207,7 @@ router.post(
           nonce: crypto.randomBytes(16).toString("hex"),
           items,
           bountyIds: items.map((i) => i.bountyId),
-          approverKeys: snap,
+          approverKeys: plan.approverKeys,
           status: "OPEN",
           expiresAt: new Date(Date.now() + EXPIRY_MS),
         },
@@ -218,13 +220,15 @@ router.post(
           teamId,
           totalZat: totalZatOf(items),
           items,
-          approvers: approverIds,
-          keys: Object.values(snap)
+          approvers: Object.keys(plan.approverKeys),
+          keys: Object.values(plan.approverKeys)
             .flat()
             .map((k) => k.id),
         },
       });
-      return { proposal, items, skipped, approverIds };
+      // Everyone with a key hears about the round, even when only one admin
+      // approves it, so a round nobody expected can be cancelled.
+      return { proposal, items, skipped, approverIds: Object.keys(snap) };
     });
 
     await invalidateAll(out.proposal.bountyIds);
@@ -241,7 +245,7 @@ router.post(
       out.approverIds.filter((id) => id !== req.user.id),
       {
         subject: "Payout round opened",
-        text: `${who(req.user)} opened a payout round for ${describe(out.items)}. Open the payouts panel to choose who processes it.`,
+        text: `${who(req.user)} opened a payout round for ${describe(out.items)}. ${out.proposal.teamId ? "Open the payouts panel to choose who processes it." : "It needs only their approval; open the payouts panel to cancel it if you do not expect it."}`,
       },
     );
     res.status(201).json({

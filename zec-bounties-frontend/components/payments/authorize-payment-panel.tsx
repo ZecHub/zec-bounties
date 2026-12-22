@@ -318,15 +318,17 @@ export function AuthorizePaymentPanel() {
       )}
 
       {hasAwaiting && (
-        <div className="space-y-2">
+        <div className="space-y-2 grid grid-cols-2 gap-4">
           <PayoutKeysCard />
-          <p className="text-xs font-medium text-muted-foreground">
-            Awaiting approval
-          </p>
-          {uncovered.length > 0 && <PayoutOpenCard bounties={uncovered} />}
-          {waitingRounds.map((r) => (
-            <PayoutRoundCard key={r.id} round={r} bounties={bountiesOf(r)} />
-          ))}
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">
+              Awaiting approval
+            </p>
+            {uncovered.length > 0 && <PayoutOpenCard bounties={uncovered} />}
+            {waitingRounds.map((r) => (
+              <PayoutRoundCard key={r.id} round={r} bounties={bountiesOf(r)} />
+            ))}
+          </div>
         </div>
       )}
 
