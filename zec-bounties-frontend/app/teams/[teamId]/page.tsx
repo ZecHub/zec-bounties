@@ -2262,7 +2262,7 @@ function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
         <span className="font-medium">
           {approval.status === "APPROVED"
             ? "Approved, waiting for the requester"
-            : `${approval.signedIds.length} / ${approval.threshold} signed`}
+            : `${Math.min(approval.signedCount ?? approval.signedIds.length, approval.threshold)} / ${approval.threshold} signed`}
         </span>
         <span className="text-[11px] text-muted-foreground">
           Expires {format(new Date(approval.expiresAt), "HH:mm")}

@@ -26,7 +26,11 @@ const {
   invalidateUserDirectory,
 } = require("../utils/cache");
 const { sendUserUpdated } = require("../middleware/websocket");
-const { OtpStore } = require("../helpers/recoveryOtp");
+const { redisClient } = require("../config/redis");
+const { RedisOtpStore } = require("../helpers/recoveryOtpRedis");
+const { takeDailySlot, releaseDailySlot } = require("../helpers/recoveryGuard");
+const walletKeys = require("../utils/walletRecoveryKeys");
+const { appendAudit } = require("../utils/payoutAudit");
 const {
   verifiedPrimaryEmail,
   isOtherGithubAccount,
@@ -622,11 +626,47 @@ router.patch("/update-zaddress", authenticate, async (req, res) => {
   }
 });
 
-// In-memory OTP store. Codes are CSPRNG-generated, single-use, rate-limited on
-// resend and burned after too many wrong guesses (see helpers/recoveryOtp.js).
-const otpStore = new OtpStore();
+// Recovery OTP state lives in Redis (see helpers/recoveryOtpRedis.js): codes are
+// CSPRNG-generated, single-use, rate-limited on resend and burned after too many
+// wrong guesses, and that holds across restarts and server instances.
+const otpStore = new RedisOtpStore(redisClient);
 
-// Step 1: Request OTP
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+
+// Step-up and Redis failures end here. Anything with a `status` is an expected
+// refusal; everything else is logged and answered generically. A Redis outage
+// refuses the request (fail closed): seed recovery never degrades to a weaker mode.
+function recoveryError(res, err, fallback) {
+  if (err && err.status) {
+    return res.status(err.status).json({
+      error: err.message,
+      ...(err.code && { code: err.code }),
+    });
+  }
+  console.error(fallback, err);
+  return res.status(503).json({
+    error: "Recovery is temporarily unavailable. Please try again shortly.",
+  });
+}
+
+// Security notices go out regardless of the user's notification preferences, and
+// never block the request they describe.
+function alertOwner(email, subject, text) {
+  if (!email) return;
+  sendMail({ to: email, subject, text }).catch((e) =>
+    console.error("Recovery alert email failed:", e.message),
+  );
+}
+
+// Recovery needs a passkey the owner enrolled earlier, so say so up front
+// instead of emailing a code that could not be used.
 router.post("/recovery/request-otp", authenticate, async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
@@ -644,7 +684,38 @@ router.post("/recovery/request-otp", authenticate, async (req, res) => {
         .json({ error: "No email associated with account" });
     }
 
-    const issued = otpStore.issue(req.user.id);
+    if (!(await walletKeys.hasActiveKey(prisma, req.user.id))) {
+      const pending = await walletKeys.pendingKey(prisma, req.user.id);
+      return res.status(403).json({
+        error: pending
+          ? "Your recovery passkey is not active yet."
+          : "Add a recovery passkey before you can recover your wallet.",
+        code: "PASSKEY_REQUIRED",
+        pendingActivatesAt: pending?.activatesAt ?? null,
+      });
+    }
+
+    // A fresh passkey signature is needed BEFORE any code is emailed, so a stolen
+    // session cannot trigger codes or burn the daily allowance.
+    await walletKeys.consumeAssertion(
+      prisma,
+      req.user.id,
+      walletKeys.contexts.requestOtp(),
+      req.body?.challengeId,
+      req.body?.assertion,
+    );
+
+    const slot = await takeDailySlot(redisClient, req.user.id);
+    if (!slot.ok) {
+      return res.status(429).json({
+        error: "Daily recovery limit reached. Please try again tomorrow.",
+        retryAfterMs: slot.retryAfterMs,
+      });
+    }
+
+    const issued = await otpStore.issue(req.user.id);
+
+    if (issued.error) await releaseDailySlot(redisClient, req.user.id);
 
     if (issued.error === "locked") {
       return res.status(429).json({
@@ -668,22 +739,161 @@ router.post("/recovery/request-otp", authenticate, async (req, res) => {
       email: maskEmail(user.email),
     });
   } catch (err) {
-    console.error("OTP request error:", err);
-    res.status(500).json({ error: "Failed to send OTP" });
+    recoveryError(res, err, "OTP request error:");
   }
 });
 
-// Step 2: Verify OTP + return sensitive wallet data
-router.post("/recovery/verify-otp", authenticate, async (req, res) => {
-  const { otp, accountName } = req.body;
+// Asks for a challenge the owner's passkey must sign for one recovery action:
+// revealing a named wallet, or adding / removing a recovery passkey.
+router.post("/recovery/passkey/challenge", authenticate, async (req, res) => {
+  try {
+    const { purpose, accountName, keyId } = req.body || {};
+    let context;
+    if (purpose === "recover") {
+      if (
+        typeof accountName !== "string" ||
+        !accountName ||
+        accountName.length > 200
+      )
+        return res.status(400).json({ error: "accountName required" });
+      context = walletKeys.contexts.recover(accountName);
+    } else if (purpose === "request") {
+      context = walletKeys.contexts.requestOtp();
+    } else if (purpose === "enroll") {
+      context = walletKeys.contexts.enroll();
+    } else if (purpose === "revoke") {
+      if (typeof keyId !== "string" || !keyId || keyId.length > 100)
+        return res.status(400).json({ error: "keyId required" });
+      context = walletKeys.contexts.revoke(keyId);
+    } else {
+      return res.status(400).json({ error: "Unknown purpose" });
+    }
+    res.json(await walletKeys.issueChallenge(prisma, req.user.id, context));
+  } catch (err) {
+    recoveryError(res, err, "Recovery challenge error:");
+  }
+});
 
-  if (!otp || !accountName) {
+router.get("/recovery/passkeys", authenticate, async (req, res) => {
+  try {
+    res.json({ keys: await walletKeys.listKeys(prisma, req.user.id) });
+  } catch (err) {
+    recoveryError(res, err, "Recovery passkey list error:");
+  }
+});
+
+router.post(
+  "/recovery/passkeys/register/options",
+  authenticate,
+  async (req, res) => {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: req.user.id },
+        select: { id: true, email: true },
+      });
+      // The owner is told by email whenever a key is added, so one is required.
+      if (!user?.email)
+        return res
+          .status(400)
+          .json({ error: "No email associated with account" });
+      res.json(await walletKeys.beginEnrollment(prisma, user));
+    } catch (err) {
+      recoveryError(res, err, "Recovery passkey options error:");
+    }
+  },
+);
+
+router.post(
+  "/recovery/passkeys/register/verify",
+  authenticate,
+  async (req, res) => {
+    try {
+      const { challengeId, response, label, stepUp } = req.body || {};
+      const key = await walletKeys.finishEnrollment(prisma, req.user.id, {
+        challengeId,
+        response,
+        label,
+        stepUp,
+      });
+      const owner = await prisma.user.findUnique({
+        where: { id: req.user.id },
+        select: { email: true },
+      });
+      alertOwner(
+        owner?.email,
+        "A recovery passkey was added to your account",
+        `A passkey was added for wallet recovery. It becomes usable ${key.activatesAt.toISOString()}. If this was not you, sign in and remove it before then, and change how you sign in.`,
+      );
+      res.status(201).json(walletKeys.present(key));
+    } catch (err) {
+      if (err && err.code === "P2002")
+        return res
+          .status(409)
+          .json({ error: "That passkey is already registered" });
+      recoveryError(res, err, "Recovery passkey register error:");
+    }
+  },
+);
+
+router.post("/recovery/passkeys/:id/revoke", authenticate, async (req, res) => {
+  try {
+    await walletKeys.revokeKey(
+      prisma,
+      req.user.id,
+      req.params.id,
+      req.body?.stepUp,
+    );
+    const owner = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { email: true },
+    });
+    alertOwner(
+      owner?.email,
+      "A recovery passkey was removed from your account",
+      "A passkey used for wallet recovery was removed. If this was not you, secure your account now.",
+    );
+    res.json({ success: true });
+  } catch (err) {
+    recoveryError(res, err, "Recovery passkey revoke error:");
+  }
+});
+
+// Step 2: passkey signature + OTP, then return the sensitive wallet data.
+// The passkey is checked first, so someone holding only a session token cannot
+// even spend OTP guesses (and so cannot lock the real owner out by guessing).
+router.post("/recovery/verify-otp", authenticate, async (req, res) => {
+  const { otp, accountName, challengeId, assertion } = req.body || {};
+
+  if (
+    typeof otp !== "string" ||
+    typeof accountName !== "string" ||
+    !otp ||
+    !accountName ||
+    accountName.length > 200
+  ) {
     return res.status(400).json({
       error: "OTP and accountName required",
     });
   }
 
-  const result = otpStore.verify(req.user.id, otp);
+  try {
+    await walletKeys.consumeAssertion(
+      prisma,
+      req.user.id,
+      walletKeys.contexts.recover(accountName),
+      challengeId,
+      assertion,
+    );
+  } catch (err) {
+    return recoveryError(res, err, "Recovery passkey check error:");
+  }
+
+  let result;
+  try {
+    result = await otpStore.verify(req.user.id, otp);
+  } catch (err) {
+    return recoveryError(res, err, "Recovery OTP check error:");
+  }
 
   if (result.status === "none") {
     return res.status(401).json({
@@ -757,6 +967,25 @@ router.post("/recovery/verify-otp", authenticate, async (req, res) => {
     const recoveryInfo = await executeZingoCliRecoveryInfo(
       "recovery_info",
       params,
+    );
+
+    // Record the reveal before releasing it. If the audit write fails the seed
+    // is not returned (fail closed).
+    await prisma.$transaction((tx) =>
+      appendAudit(tx, "wallet.recovery.reveal", {
+        actorId: req.user.id,
+        data: { accountName, ip: req.ip ?? null },
+      }),
+    );
+
+    const owner = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { email: true },
+    });
+    alertOwner(
+      owner?.email,
+      "Your wallet recovery information was viewed",
+      `The recovery information for wallet "${accountName}" was just viewed. If this was not you, move your funds and secure your account now.`,
     );
 
     res.json({
@@ -997,7 +1226,7 @@ async function sendRecoveryOtpEmail(email, name, otp) {
       <div style="font-family: Arial, sans-serif;">
         <h2>Recovery Verification</h2>
 
-        <p>Hello ${name || "User"},</p>
+        <p>Hello ${esc(name) || "User"},</p>
 
         <p>You requested access to your wallet recovery information.</p>
 
@@ -1007,7 +1236,7 @@ async function sendRecoveryOtpEmail(email, name, otp) {
 
         <p>This code expires in 5 minutes.</p>
 
-        <p>If you did not make this request, please ignore this email.</p>
+        <p>If you did not make this request, someone may have access to your account. Do not share this code, and secure your account.</p>
       </div>
     `,
   });
