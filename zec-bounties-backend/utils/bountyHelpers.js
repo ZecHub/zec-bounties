@@ -99,8 +99,11 @@ async function getApplicationRecipients(bounty) {
   admins.forEach((admin) => recipients.add(admin.id));
 
   if (bounty.teamId) {
+    // Match canManageBounty (the REST /applications gate): only team OWNER/ADMIN,
+    // not plain members. Application events carry applicant email/Discord/message,
+    // so a plain member must not receive over the socket what REST denies them.
     const members = await prisma.teamMember.findMany({
-      where: { teamId: bounty.teamId },
+      where: { teamId: bounty.teamId, role: { in: ["OWNER", "ADMIN"] } },
       select: { userId: true },
     });
     members.forEach((member) => recipients.add(member.userId));
