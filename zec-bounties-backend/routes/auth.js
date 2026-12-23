@@ -434,7 +434,7 @@ router.get("/verify", async (req, res) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET, {
       algorithms: ["HS256"],
     });
-    const user = await loadAuthUser(decoded.id);
+    const user = await loadAuthUser(decoded.id, decoded.tv ?? 0);
     if (!user) {
       return res.status(401).json({ error: "User not found" });
     }
@@ -471,16 +471,38 @@ router.get("/me", async (req, res) => {
         emailNotifications: true,
         discordUsername: true,
         canCreateTasks: true,
+        tokenVersion: true,
       },
     });
 
     if (!user) {
       return res.status(404).json({ error: "User not found" });
     }
+    // A session ended by logout-all is no session at all.
+    if ((user.tokenVersion ?? 0) !== (decoded.tv ?? 0)) {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+    delete user.tokenVersion;
 
     return res.json({ user });
   } catch (err) {
     return res.status(401).json({ error: "Invalid or expired token" });
+  }
+});
+
+// End every session this account has, on every device, including this one.
+// The caller gets a fresh token and may keep using it.
+router.post("/logout-all", authenticate, async (req, res) => {
+  try {
+    const updated = await prisma.user.update({
+      where: { id: req.user.id },
+      data: { tokenVersion: { increment: 1 } },
+      select: { id: true, role: true, tokenVersion: true },
+    });
+    res.json({ message: "Signed out everywhere", token: signSessionToken(updated) });
+  } catch (error) {
+    console.error("Failed to sign out everywhere:", error);
+    res.status(500).json({ error: "Failed to sign out everywhere" });
   }
 });
 
@@ -1259,14 +1281,18 @@ router.patch("/select-role", authenticate, async (req, res) => {
         z_address: true,
         UA_address: true,
         emailNotifications: true,
+        tokenVersion: true,
       },
     });
+
+    // The new token must carry the user's current tokenVersion; it is not
+    // part of the user the client sees.
+    const token = signSessionToken(updated);
+    delete updated.tokenVersion;
 
     await invalidateUserDirectory();
 
     sendUserUpdated(req.user.id, updated);
-
-    const token = signSessionToken(updated);
 
     res.json({ user: updated, token });
   } catch (error) {

@@ -1,0 +1,429 @@
+diff --git a/zec-bounties-backend/middleware/auth.js b/zec-bounties-backend/middleware/auth.js
+index 8b559c3..564eec5 100644
+--- a/zec-bounties-backend/middleware/auth.js
++++ b/zec-bounties-backend/middleware/auth.js
+@@ -18,18 +18,29 @@ const AUTH_USER_SELECT = {
+   discordUsername: true,
+ };
+ 
++// `tv` ties a token to the user's tokenVersion, so bumping it ends every
++// session issued before. Tokens from before this existed have no `tv`, which
++// counts as 0, the column's default.
+ function signSessionToken(user) {
+-  return jwt.sign({ id: user.id, role: user.role }, SECRET, {
+-    expiresIn: "7d",
+-  });
++  return jwt.sign(
++    { id: user.id, role: user.role, tv: user.tokenVersion ?? 0 },
++    SECRET,
++    { expiresIn: "7d" },
++  );
+ }
+ 
+-async function loadAuthUser(id) {
++// With `tokenVersion` (what the token carries) the user is only returned if
++// it still matches; a revoked session looks like an unknown user.
++async function loadAuthUser(id, tokenVersion) {
+   if (!id) return null;
+-  return prisma.user.findUnique({
++  const row = await prisma.user.findUnique({
+     where: { id },
+-    select: AUTH_USER_SELECT,
++    select: { ...AUTH_USER_SELECT, tokenVersion: true },
+   });
++  if (!row) return null;
++  const { tokenVersion: current, ...user } = row;
++  if (tokenVersion !== undefined && (current ?? 0) !== tokenVersion) return null;
++  return user;
+ }
+ 
+ async function authenticate(req, res, next) {
+@@ -37,7 +48,7 @@ async function authenticate(req, res, next) {
+   if (!token) return res.status(401).send("Unauthorized");
+   try {
+     const decoded = jwt.verify(token, SECRET, { algorithms: ["HS256"] });
+-    const user = await loadAuthUser(decoded.id);
++    const user = await loadAuthUser(decoded.id, decoded.tv ?? 0);
+     if (!user) return res.status(401).send("User not found");
+     req.user = user;
+     next();
+@@ -71,7 +82,7 @@ const optionalAuthenticate = async (req, res, next) => {
+     const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+       algorithms: ["HS256"],
+     });
+-    const user = await loadAuthUser(decoded.id);
++    const user = await loadAuthUser(decoded.id, decoded.tv ?? 0);
+     if (user) req.user = user;
+     else
+       console.log(
+diff --git a/zec-bounties-backend/prisma/schema.prisma b/zec-bounties-backend/prisma/schema.prisma
+index f05e525..0964150 100644
+--- a/zec-bounties-backend/prisma/schema.prisma
++++ b/zec-bounties-backend/prisma/schema.prisma
+@@ -21,6 +21,8 @@ model User {
+   email                String?              @unique
+   emailNotifications   Boolean             @default(true)
+   password             String?
++  // Bumped to end every session this user has (see POST /auth/logout-all).
++  tokenVersion         Int                 @default(0)
+   nickname             String?             @unique
+   role                 UserRole            @default(CLIENT)
+   createdAt            DateTime            @default(now())
+diff --git a/zec-bounties-backend/routes/auth.js b/zec-bounties-backend/routes/auth.js
+index ae6441a..7c29948 100644
+--- a/zec-bounties-backend/routes/auth.js
++++ b/zec-bounties-backend/routes/auth.js
+@@ -434,7 +434,7 @@ router.get("/verify", async (req, res) => {
+     const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+       algorithms: ["HS256"],
+     });
+-    const user = await loadAuthUser(decoded.id);
++    const user = await loadAuthUser(decoded.id, decoded.tv ?? 0);
+     if (!user) {
+       return res.status(401).json({ error: "User not found" });
+     }
+@@ -471,12 +471,18 @@ router.get("/me", async (req, res) => {
+         emailNotifications: true,
+         discordUsername: true,
+         canCreateTasks: true,
++        tokenVersion: true,
+       },
+     });
+ 
+     if (!user) {
+       return res.status(404).json({ error: "User not found" });
+     }
++    // A session ended by logout-all is no session at all.
++    if ((user.tokenVersion ?? 0) !== (decoded.tv ?? 0)) {
++      return res.status(401).json({ error: "Invalid or expired token" });
++    }
++    delete user.tokenVersion;
+ 
+     return res.json({ user });
+   } catch (err) {
+@@ -484,6 +490,22 @@ router.get("/me", async (req, res) => {
+   }
+ });
+ 
++// End every session this account has, on every device, including this one.
++// The caller gets a fresh token and may keep using it.
++router.post("/logout-all", authenticate, async (req, res) => {
++  try {
++    const updated = await prisma.user.update({
++      where: { id: req.user.id },
++      data: { tokenVersion: { increment: 1 } },
++      select: { id: true, role: true, tokenVersion: true },
++    });
++    res.json({ message: "Signed out everywhere", token: signSessionToken(updated) });
++  } catch (error) {
++    console.error("Failed to sign out everywhere:", error);
++    res.status(500).json({ error: "Failed to sign out everywhere" });
++  }
++});
++
+ router.patch("/update-email-notifications", authenticate, async (req, res) => {
+   try {
+     const { emailNotifications } = req.body;
+@@ -1259,15 +1281,19 @@ router.patch("/select-role", authenticate, async (req, res) => {
+         z_address: true,
+         UA_address: true,
+         emailNotifications: true,
++        tokenVersion: true,
+       },
+     });
+ 
++    // The new token must carry the user's current tokenVersion; it is not
++    // part of the user the client sees.
++    const token = signSessionToken(updated);
++    delete updated.tokenVersion;
++
+     await invalidateUserDirectory();
+ 
+     sendUserUpdated(req.user.id, updated);
+ 
+-    const token = signSessionToken(updated);
+-
+     res.json({ user: updated, token });
+   } catch (error) {
+     console.error("Failed to select role:", error);
+diff --git a/zec-bounties-backend/routes/bounties.js b/zec-bounties-backend/routes/bounties.js
+index 9b81bf5..0aed2a4 100644
+--- a/zec-bounties-backend/routes/bounties.js
++++ b/zec-bounties-backend/routes/bounties.js
+@@ -2653,10 +2653,14 @@ router.patch("/switch-role", authenticate, async (req, res) => {
+         isManOfSteel: true,
+         z_address: true,
+         UA_address: true,
++        tokenVersion: true,
+       },
+     });
+     await invalidateUserDirectory();
++    // The new token must carry the user's current tokenVersion; it is not
++    // part of the user the client sees.
+     const token = signSessionToken(updated);
++    delete updated.tokenVersion;
+     res.json({ user: updated, token });
+   } catch (error) {
+     console.error("Failed to switch role:", error);
+diff --git a/zec-bounties-backend/routes/payoutProposals.routes.js b/zec-bounties-backend/routes/payoutProposals.routes.js
+index 419e207..8c76c4f 100644
+--- a/zec-bounties-backend/routes/payoutProposals.routes.js
++++ b/zec-bounties-backend/routes/payoutProposals.routes.js
+@@ -123,7 +123,12 @@ router.post(
+         where: { id: { in: ids } },
+         include: {
+           assigneeUser: {
+-            select: { id: true, z_address: true, UA_address: true },
++            select: {
++              id: true,
++              z_address: true,
++              UA_address: true,
++              ofacVerified: true,
++            },
+           },
+         },
+       });
+@@ -155,6 +160,11 @@ router.post(
+         else if (takenIds.has(id)) skip("Already in a payout round");
+         else if (!addressFor(b.assigneeUser, b.chain))
+           skip("Assignee has no payout address");
++        else if (
++          process.env.OFAC_ENFORCE === "1" &&
++          b.assigneeUser?.ofacVerified !== true
++        )
++          skip("Assignee has not passed the OFAC check");
+         else picked.push(b);
+       }
+       if (picked.length === 0)
+diff --git a/zec-bounties-backend/routes/teams.js b/zec-bounties-backend/routes/teams.js
+index d6e9ffb..985f5d7 100644
+--- a/zec-bounties-backend/routes/teams.js
++++ b/zec-bounties-backend/routes/teams.js
+@@ -2911,7 +2911,13 @@ router.post(
+         },
+         include: {
+           assigneeUser: {
+-            select: { id: true, name: true, z_address: true, UA_address: true },
++            select: {
++              id: true,
++              name: true,
++              z_address: true,
++              UA_address: true,
++              ofacVerified: true,
++            },
+           },
+         },
+       });
+diff --git a/zec-bounties-backend/routes/transactions.js b/zec-bounties-backend/routes/transactions.js
+index 079e7f0..3332707 100644
+--- a/zec-bounties-backend/routes/transactions.js
++++ b/zec-bounties-backend/routes/transactions.js
+@@ -240,7 +240,13 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
+       },
+       include: {
+         assigneeUser: {
+-          select: { id: true, name: true, z_address: true, UA_address: true },
++          select: {
++            id: true,
++            name: true,
++            z_address: true,
++            UA_address: true,
++            ofacVerified: true,
++          },
+         },
+       },
+     });
+diff --git a/zec-bounties-backend/server.js b/zec-bounties-backend/server.js
+index b2493ca..1caf597 100644
+--- a/zec-bounties-backend/server.js
++++ b/zec-bounties-backend/server.js
+@@ -105,7 +105,7 @@ const wss = new WebSocketServer({
+         where: { id: decoded.id },
+       });
+ 
+-      if (!user) {
++      if (!user || (user.tokenVersion ?? 0) !== (decoded.tv ?? 0)) {
+         return done(false, 401, "Unauthorized");
+       }
+ 
+diff --git a/zec-bounties-backend/tests/ofac-enforcement.test.js b/zec-bounties-backend/tests/ofac-enforcement.test.js
+new file mode 100644
+index 0000000..476dd23
+--- /dev/null
++++ b/zec-bounties-backend/tests/ofac-enforcement.test.js
+@@ -0,0 +1,74 @@
++const test = require("node:test");
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const path = require("node:path");
++const vm = require("node:vm");
++
++function load(env) {
++  const deps = {
++    "./payoutPasskeys": {
++      itemsOf: (r) => r.items,
++      verifyVoteAssertion: async () => ({ ok: true }),
++    },
++    "./payoutAudit": { appendAudit: async () => {} },
++    "./bountyHelpers": {},
++  };
++  const filename = path.join(__dirname, "../utils/payoutProposals.js");
++  const mod = { exports: {} };
++  vm.runInNewContext(
++    fs.readFileSync(filename, "utf8"),
++    { module: mod, exports: mod.exports, require: (n) => deps[n], process: { env }, console, BigInt, Number, Date, Map, Set, Promise, Object, Array, String, Boolean, Math },
++    { filename },
++  );
++  return mod.exports;
++}
++
++const bounty = (ofacVerified) => ({
++  id: "b1",
++  chain: "MAIN",
++  bountyAmount: 1,
++  teamId: null,
++  assigneeUser: { id: "u1", UA_address: "u1addr", ofacVerified },
++});
++
++const db = {
++  payoutProposal: {
++    findMany: async () => [
++      {
++        id: "r1",
++        bountyIds: ["b1"],
++        status: "DECIDED",
++        executorId: "a1",
++        chain: "MAIN",
++        teamId: null,
++        threshold: 1,
++        approverKeys: { a1: [{ id: "k1" }] },
++        items: [{ bountyId: "b1", payeeId: "u1", recipient: "u1addr", amountZat: "100000000" }],
++      },
++    ],
++  },
++  user: { findMany: async () => [{ id: "a1" }] },
++  payoutVote: {
++    findMany: async () => [{ signerId: "a1", candidateId: "a1", keyId: "k1", voteNonce: "n", assertion: "x" }],
++  },
++  approverKey: { findMany: async () => [] },
++};
++
++test("with OFAC_ENFORCE on, an unverified recipient is not payable", async () => {
++  const { loadDecidedProposals } = load({ OFAC_ENFORCE: "1" });
++  const { usable, rejected } = await loadDecidedProposals(db, [bounty(false)], "a1");
++  assert.equal(usable.size, 0);
++  assert.match(rejected.get("b1"), /OFAC/);
++});
++
++test("with OFAC_ENFORCE on, a verified recipient is payable", async () => {
++  const { loadDecidedProposals } = load({ OFAC_ENFORCE: "1" });
++  const { usable } = await loadDecidedProposals(db, [bounty(true)], "a1");
++  assert.equal(usable.size, 1);
++});
++
++test("with OFAC_ENFORCE off (the default), nothing changes", async () => {
++  const { loadDecidedProposals } = load({});
++  const { usable } = await loadDecidedProposals(db, [bounty(false)], "a1");
++  assert.equal(usable.size, 1);
++});
+diff --git a/zec-bounties-backend/tests/session-revocation.test.js b/zec-bounties-backend/tests/session-revocation.test.js
+new file mode 100644
+index 0000000..292531a
+--- /dev/null
++++ b/zec-bounties-backend/tests/session-revocation.test.js
+@@ -0,0 +1,57 @@
++const test = require("node:test");
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const path = require("node:path");
++const vm = require("node:vm");
++const jwt = require("jsonwebtoken");
++
++const SECRET = "s".repeat(40);
++
++function load(userRow) {
++  const prisma = { user: { findUnique: async () => userRow && { ...userRow } } };
++  const deps = { jsonwebtoken: jwt, "../prisma/client": prisma };
++  const filename = path.join(__dirname, "../middleware/auth.js");
++  const mod = { exports: {} };
++  vm.runInNewContext(
++    fs.readFileSync(filename, "utf8"),
++    { module: mod, exports: mod.exports, require: (n) => deps[n], process: { env: { JWT_SECRET: SECRET } }, console, Object },
++    { filename },
++  );
++  return mod.exports;
++}
++
++async function run(auth, token) {
++  const req = { headers: { authorization: `Bearer ${token}` } };
++  const res = { code: 200, status(c) { this.code = c; return this; }, send() { return this; }, json() { return this; } };
++  let passed = false;
++  await auth.authenticate(req, res, () => (passed = true));
++  return { passed, code: res.code, user: req.user };
++}
++
++const row = (tokenVersion) => ({ id: "u1", role: "HUNTER", name: "n", tokenVersion });
++
++test("a token carries the user's token version", () => {
++  const { signSessionToken } = load(row(2));
++  assert.equal(jwt.verify(signSessionToken({ id: "u1", role: "HUNTER", tokenVersion: 2 }), SECRET).tv, 2);
++  assert.equal(jwt.verify(signSessionToken({ id: "u1", role: "HUNTER" }), SECRET).tv, 0);
++});
++
++test("a token whose version still matches is accepted, and tokenVersion is not exposed", async () => {
++  const auth = load(row(2));
++  const token = jwt.sign({ id: "u1", tv: 2 }, SECRET);
++  const r = await run(auth, token);
++  assert.equal(r.passed, true);
++  assert.equal("tokenVersion" in r.user, false);
++});
++
++test("logging out everywhere ends older tokens", async () => {
++  const auth = load(row(3)); // bumped from 2
++  const r = await run(auth, jwt.sign({ id: "u1", tv: 2 }, SECRET));
++  assert.equal(r.passed, false);
++  assert.equal(r.code, 401);
++});
++
++test("a token from before versions existed still works until the first bump", async () => {
++  assert.equal((await run(load(row(0)), jwt.sign({ id: "u1" }, SECRET))).passed, true);
++  assert.equal((await run(load(row(1)), jwt.sign({ id: "u1" }, SECRET))).passed, false);
++});
+diff --git a/zec-bounties-backend/utils/payoutProposals.js b/zec-bounties-backend/utils/payoutProposals.js
+index deffe1a..90234ac 100644
+--- a/zec-bounties-backend/utils/payoutProposals.js
++++ b/zec-bounties-backend/utils/payoutProposals.js
+@@ -16,6 +16,13 @@ const PAYOUT_THRESHOLD = Number(process.env.PAYOUT_THRESHOLD || 3);
+ const PAYOUT_DELAY_MS =
+   Number(process.env.PAYOUT_DELAY_MINUTES ?? 30) * 60 * 1000;
+ 
++// OFAC screening applies to the person being paid. With OFAC_ENFORCE=1 a payout
++// to anyone an admin has not marked as checked is refused. Off by default so
++// switching it on is a deliberate step, after the existing recipients have
++// been reviewed in the admin console.
++const ofacBlocked = (user) =>
++  process.env.OFAC_ENFORCE === "1" && !!user && user.ofacVerified !== true;
++
+ const toZat = (amount) => BigInt(Math.round(Number(amount) * 1e8));
+ 
+ const addressFor = (user, chain) =>
+@@ -207,6 +214,11 @@ async function loadDecidedProposals(db, bounties, userId) {
+       );
+     });
+ 
++    if (items.some((i) => ofacBlocked(byId.get(i.bountyId)?.assigneeUser))) {
++      reject(p, "A recipient has not passed the OFAC check");
++      continue;
++    }
++
+     const matches =
+       items.length > 0 &&
+       eligibleNow.includes(p.executorId) &&
+@@ -303,6 +315,7 @@ module.exports = {
+   PAYOUT_DELAY_MS,
+   toZat,
+   addressFor,
++  ofacBlocked,
+   itemFor,
+   getEligibleApprovers,
+   isApprover,

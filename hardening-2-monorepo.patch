@@ -1,0 +1,731 @@
+diff --git a/zec-bounties-backend/config/startupChecks.js b/zec-bounties-backend/config/startupChecks.js
+new file mode 100644
+index 0000000..3252cf0
+--- /dev/null
++++ b/zec-bounties-backend/config/startupChecks.js
+@@ -0,0 +1,71 @@
++// Refuse to run production with a secret or Redis setup that is obviously
++// unsafe. Outside production the same problems are only warned about, so a
++// local checkout still starts.
++const WEAK_SECRETS = new Set([
++  "secret",
++  "changeme",
++  "change-me",
++  "password",
++  "jwt_secret",
++  "your-secret-key",
++  "your_jwt_secret",
++  "supersecret",
++  "test",
++  "dev",
++]);
++
++const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
++
++// Returns { fatal, warnings }. A weak signing secret lets anyone mint
++// sessions, so it stops production. Redis setup depends on where it runs, so
++// it is reported loudly but never stops the server.
++function checkEnv(env = process.env) {
++  const problems = [];
++  const warnings = [];
++
++  const secret = env.JWT_SECRET;
++  if (!secret) {
++    problems.push("JWT_SECRET is not set");
++  } else if (secret.length < 32 || WEAK_SECRETS.has(secret.toLowerCase())) {
++    problems.push(
++      "JWT_SECRET is too short or a well-known value (use 32+ random characters)",
++    );
++  }
++
++  const redis = env.REDIS_URL;
++  if (!redis) {
++    warnings.push(
++      "REDIS_URL is not set, so redis://localhost:6379 (no password, no TLS) is used",
++    );
++  } else {
++    let url;
++    try {
++      url = new URL(redis);
++    } catch {
++      warnings.push("REDIS_URL is not a valid URL");
++    }
++    if (url && !LOOPBACK.has(url.hostname)) {
++      if (url.protocol !== "rediss:") {
++        warnings.push("REDIS_URL points off this machine without TLS (use rediss://)");
++      }
++      if (!url.password) {
++        warnings.push("REDIS_URL points off this machine without a password");
++      }
++    }
++  }
++
++  return { fatal: problems, warnings };
++}
++
++// Throws in production for fatal problems; everything else is a warning.
++function assertEnv(env = process.env, log = console.warn) {
++  const { fatal, warnings } = checkEnv(env);
++  for (const w of warnings) log(`[config] ${w}`);
++  if (!fatal.length) return;
++  if (env.NODE_ENV === "production") {
++    throw new Error(`Unsafe production configuration:\n- ${fatal.join("\n- ")}`);
++  }
++  for (const p of fatal) log(`[config] ${p}`);
++}
++
++module.exports = { checkEnv, assertEnv };
+diff --git a/zec-bounties-backend/routes/bounties.js b/zec-bounties-backend/routes/bounties.js
+index 8df2c6d..9b81bf5 100644
+--- a/zec-bounties-backend/routes/bounties.js
++++ b/zec-bounties-backend/routes/bounties.js
+@@ -1885,7 +1885,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
+     console.error("Error submitting work:", error);
+     res
+       .status(500)
+-      .json({ error: "Failed to submit work", details: error.message });
++      .json({ error: "Failed to submit work" });
+   }
+ });
+ 
+@@ -1915,7 +1915,7 @@ router.get("/my-submissions", authenticate, async (req, res) => {
+     res.json(submissions);
+   } catch (err) {
+     console.error(err);
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+@@ -2586,7 +2586,7 @@ router.get("/users/full", authenticate, isAdmin, async (req, res) => {
+     await setCache(cacheKey, users, TTL.USERS);
+     res.json(users);
+   } catch (err) {
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+@@ -2689,7 +2689,7 @@ router.get("/my-applications", authenticate, async (req, res) => {
+     res.json(applications);
+   } catch (err) {
+     console.error(err);
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+@@ -2717,7 +2717,7 @@ router.get("/all-applications", authenticate, isAdmin, async (req, res) => {
+     res.json(applications);
+   } catch (err) {
+     console.error(err);
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+@@ -2862,7 +2862,7 @@ router.get("/:bountyId/applications", authenticate, async (req, res) => {
+     res.json(applications);
+   } catch (err) {
+     console.error(err);
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+@@ -3077,7 +3077,7 @@ Your application was accepted and you've been assigned to "${bountyTitle}". You
+     console.error(err);
+ 
+     res.status(500).json({
+-      error: err.message,
++      error: err.status ? err.message : "Internal server error",
+     });
+   }
+ });
+@@ -3135,7 +3135,7 @@ router.delete(
+       res.json({ message: "Application withdrawn successfully" });
+     } catch (err) {
+       console.error(err);
+-      res.status(500).json({ error: err.message });
++      res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+     }
+   },
+ );
+@@ -3204,7 +3204,7 @@ router.post("/apply", authenticate, async (req, res) => {
+     res.status(201).json(application);
+   } catch (err) {
+     console.error(err);
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+diff --git a/zec-bounties-backend/routes/teams.js b/zec-bounties-backend/routes/teams.js
+index 8bd610a..d6e9ffb 100644
+--- a/zec-bounties-backend/routes/teams.js
++++ b/zec-bounties-backend/routes/teams.js
+@@ -2627,7 +2627,9 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
+   } catch (err) {
+     console.error(err);
+     res.status(500).json({
+-      error: `Failed to import team wallet: ${err.message || "unknown error"}`,
++      error: err.status
++        ? `Failed to import team wallet: ${err.message}`
++        : "Failed to import team wallet",
+     });
+   }
+ });
+@@ -3145,7 +3147,7 @@ router.post(
+       });
+     } catch (error) {
+       console.error("Error in team authorize-payment:", error);
+-      res.status(500).json({ error: error.message });
++      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+     }
+   },
+ );
+@@ -3186,7 +3188,7 @@ router.get(
+       res.json({ records: records.map(serializeTxRecord) });
+     } catch (error) {
+       console.error("Error fetching team payment records:", error);
+-      res.status(500).json({ error: error.message });
++      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+     }
+   },
+ );
+@@ -3331,7 +3333,7 @@ router.post(
+       if (outcome === "broadcast") notifyBountyState(prisma, record.bountyId);
+     } catch (error) {
+       console.error("Error resolving team payment record:", error);
+-      res.status(500).json({ error: error.message });
++      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+     }
+   },
+ );
+@@ -3364,7 +3366,9 @@ router.delete("/:teamId/wallet", authenticate, async (req, res) => {
+   } catch (err) {
+     console.error(err);
+     res.status(500).json({
+-      error: `Failed to delete team wallet: ${err.message || "unknown error"}`,
++      error: err.status
++        ? `Failed to delete team wallet: ${err.message}`
++        : "Failed to delete team wallet",
+     });
+   }
+ });
+@@ -4033,6 +4037,8 @@ router.post(
+     } catch (err) {
+       console.error("Pinata team logo upload failed:", err);
+ 
++      // Refused file content is the uploader's to fix; anything else is ours.
++      if (err.status === 400) return res.status(400).json({ error: err.message });
+       res.status(500).json({
+         error: "Failed to upload team logo",
+       });
+@@ -4154,6 +4160,8 @@ router.post(
+     } catch (err) {
+       console.error("Pinata team banner upload failed:", err);
+ 
++      // Refused file content is the uploader's to fix; anything else is ours.
++      if (err.status === 400) return res.status(400).json({ error: err.message });
+       res.status(500).json({
+         error: "Failed to upload team banner",
+       });
+diff --git a/zec-bounties-backend/routes/transactions.js b/zec-bounties-backend/routes/transactions.js
+index eb530b0..079e7f0 100644
+--- a/zec-bounties-backend/routes/transactions.js
++++ b/zec-bounties-backend/routes/transactions.js
+@@ -167,7 +167,7 @@ router.post("/accounts", authenticate, async (req, res) => {
+ 
+     res.json({ message: `Account "${accountName}" initialized`, params });
+   } catch (err) {
+-    res.status(500).json({ error: err.message });
++    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+   }
+ });
+ 
+@@ -492,7 +492,7 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
+     });
+   } catch (error) {
+     console.error("Error in authorize-payment:", error);
+-    res.status(500).json({ error: error.message });
++    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+   }
+ });
+ 
+@@ -519,7 +519,7 @@ router.get("/records", authenticate, isAdmin, async (req, res) => {
+     res.json({ records: records.map(serializeTxRecord) });
+   } catch (error) {
+     console.error("Error fetching payment records:", error);
+-    res.status(500).json({ error: error.message });
++    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+   }
+ });
+ 
+@@ -634,7 +634,7 @@ router.post("/records/:id/resolve", authenticate, isAdmin, async (req, res) => {
+     if (outcome === "broadcast") notifyBountyState(prisma, record.bountyId);
+   } catch (error) {
+     console.error("Error resolving payment record:", error);
+-    res.status(500).json({ error: error.message });
++    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+   }
+ });
+ 
+diff --git a/zec-bounties-backend/routes/zcash.js b/zec-bounties-backend/routes/zcash.js
+index 5af7491..0f452dd 100644
+--- a/zec-bounties-backend/routes/zcash.js
++++ b/zec-bounties-backend/routes/zcash.js
+@@ -170,7 +170,7 @@ router.post("/import-wallet", authenticate, async (req, res) => {
+       return res.status(500).json({
+         success: false,
+         message: "Failed to initialize wallet",
+-        error: initError.message,
++        error: initError.status ? initError.message : "Internal server error",
+       });
+     }
+ 
+@@ -196,7 +196,7 @@ router.post("/import-wallet", authenticate, async (req, res) => {
+       return res.status(500).json({
+         success: false,
+         message: "Failed to restore wallet from seed phrase",
+-        error: seedError.message,
++        error: seedError.status ? seedError.message : "Internal server error",
+       });
+     }
+ 
+@@ -230,7 +230,7 @@ router.post("/import-wallet", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to import wallet",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   } finally {
+     // Release the reserved slot on every path once it was acquired.
+@@ -281,7 +281,7 @@ router.get("/params", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to fetch Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -317,7 +317,7 @@ router.get("/params/all", authenticate, isAdmin, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to fetch Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -361,7 +361,7 @@ router.get("/params/:accountName", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to fetch Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -443,7 +443,7 @@ router.post("/params", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to create Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -517,7 +517,7 @@ router.put("/params/:accountName", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to update Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -603,7 +603,7 @@ router.patch("/params/:accountName", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to update Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -664,7 +664,7 @@ router.delete("/params/:accountName", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to delete Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -799,7 +799,7 @@ router.post("/params/upsert", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to save Zcash parameters",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -832,7 +832,7 @@ router.post("/test-connection/:accountName", authenticate, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to test connection",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -863,7 +863,7 @@ router.get("/info", authenticate, isAdmin, async (req, res) => {
+     res.status(500).json({
+       success: false,
+       message: "Failed to get Zcash information",
+-      error: error.message,
++      error: error.status ? error.message : "Internal server error",
+     });
+   }
+ });
+@@ -874,7 +874,6 @@ router.use((error, req, res, next) => {
+   res.status(500).json({
+     success: false,
+     message: "Internal server error",
+-    error: error.message,
+   });
+ });
+ 
+diff --git a/zec-bounties-backend/server.js b/zec-bounties-backend/server.js
+index 494c232..b2493ca 100644
+--- a/zec-bounties-backend/server.js
++++ b/zec-bounties-backend/server.js
+@@ -11,6 +11,7 @@ const { hideOtherUsersEmails } = require("./middleware/hideOtherUsersEmails");
+ const { WebSocketServer } = require("ws");
+ const prisma = require("./prisma/client");
+ const { connectRedis } = require("./config/redis");
++const { assertEnv } = require("./config/startupChecks");
+ const { startDeadlineReminderJob } = require("./utils/deadlineReminders");
+ const cookieParser = require("cookie-parser");
+ const helmet = require("helmet");
+@@ -131,6 +132,8 @@ app.use((req, res, next) => {
+ 
+ // Start server
+ const PORT = process.env.PORT || 9001;
++assertEnv();
++
+ server.listen(PORT, async () => {
+   await connectRedis();
+   startDeadlineReminderJob();
+diff --git a/zec-bounties-backend/tests/error-leaks.test.js b/zec-bounties-backend/tests/error-leaks.test.js
+new file mode 100644
+index 0000000..374aeb0
+--- /dev/null
++++ b/zec-bounties-backend/tests/error-leaks.test.js
+@@ -0,0 +1,77 @@
++const test = require("node:test");
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const path = require("node:path");
++const vm = require("node:vm");
++
++const anything = new Proxy(function () {}, {
++  get: (_, key) => (key === "then" ? undefined : anything),
++  apply: () => anything,
++  construct: () => anything,
++});
++
++function zcashRoute(route, dbError) {
++  const routes = {};
++  const db = {
++    zcashParams: { findMany: async () => { throw dbError; } },
++  };
++  const deps = {
++    express: {
++      Router: () =>
++        new Proxy({}, { get: (_, m) => (url, ...h) => { routes[`${m} ${url}`] = h; } }),
++    },
++    "../prisma/client": db,
++  };
++  const filename = path.join(__dirname, "../routes/zcash.js");
++  vm.runInNewContext(
++    fs.readFileSync(filename, "utf8"),
++    {
++      module: { exports: {} },
++      exports: {},
++      require: (n) => (Object.hasOwn(deps, n) ? deps[n] : anything),
++      console: { log() {}, error() {} },
++      process: { env: {} },
++    },
++    { filename },
++  );
++  return async () => {
++    const res = {
++      statusCode: 200,
++      status(c) { this.statusCode = c; return this; },
++      json(b) { this.body = b; return this; },
++    };
++    await routes[route].at(-1)({ user: { id: "u1" }, params: {}, body: {} }, res);
++    return res;
++  };
++}
++
++test("an unexpected failure does not hand its message to the client", async () => {
++  const res = await zcashRoute(
++    "get /params",
++    new Error("connect ECONNREFUSED 10.0.3.7:5432 user=admin"),
++  )();
++  assert.equal(res.statusCode, 500);
++  assert.ok(!JSON.stringify(res.body).includes("10.0.3.7"));
++});
++
++test("a deliberate error that carries a status keeps its message", async () => {
++  const res = await zcashRoute(
++    "get /params",
++    Object.assign(new Error("Wallet service is at capacity, try again shortly"), { status: 503 }),
++  )();
++  assert.match(res.body.error, /at capacity/);
++});
++
++test("no route answers a 500 with a raw error message", () => {
++  const dir = path.join(__dirname, "../routes");
++  const offenders = [];
++  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js"))) {
++    const src = fs.readFileSync(path.join(dir, f), "utf8");
++    for (const m of src.matchAll(/status\(500\)[\s\S]{0,320}?\}\);/g)) {
++      if (/(?:error|details): \w+\.message\b(?! :)/.test(m[0]) && !/\.status \?/.test(m[0])) {
++        offenders.push(`${f}: ${m[0].split("\n")[0].trim()}`);
++      }
++    }
++  }
++  assert.deepEqual(offenders, []);
++});
+diff --git a/zec-bounties-backend/tests/image-upload-check.test.js b/zec-bounties-backend/tests/image-upload-check.test.js
+new file mode 100644
+index 0000000..54c8270
+--- /dev/null
++++ b/zec-bounties-backend/tests/image-upload-check.test.js
+@@ -0,0 +1,48 @@
++const test = require("node:test");
++const assert = require("node:assert/strict");
++
++// The pinata module builds an SDK client at load time; give it a harmless key.
++process.env.PINATA_JWT = "test";
++const { checkImageBytes } = require("../utils/ipfs/pinata");
++
++const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(20)]);
++const JPG = Buffer.concat([Buffer.from("ffd8ffe0", "hex"), Buffer.alloc(20)]);
++const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), Buffer.alloc(8)]);
++const svg = (body) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`);
++const file = (buffer, mimetype) => ({ buffer, mimetype });
++
++test("real PNG, JPEG, WEBP and plain SVG pass", () => {
++  assert.equal(checkImageBytes(file(PNG, "image/png")), "png");
++  assert.equal(checkImageBytes(file(JPG, "image/jpeg")), "jpeg");
++  assert.equal(checkImageBytes(file(WEBP, "image/webp")), "webp");
++  assert.equal(checkImageBytes(file(svg('<circle r="4"/>'), "image/svg+xml")), "svg");
++});
++
++test("a file that lies about its type is refused", () => {
++  assert.throws(() => checkImageBytes(file(Buffer.from("<html><script>x</script></html>"), "image/png")), { status: 400 });
++  assert.throws(() => checkImageBytes(file(PNG, "image/jpeg")), { status: 400 });
++  assert.throws(() => checkImageBytes(file(svg("<g/>"), "image/png")), { status: 400 });
++});
++
++test("an SVG with scripts, handlers or external references is refused", () => {
++  for (const body of [
++    "<script>alert(1)</script>",
++    '<rect onload="x()"/>',
++    '<a href="javascript:alert(1)"><rect/></a>',
++    '<image href="https://evil.example/x.png"/>',
++    "<foreignObject><div/></foreignObject>",
++  ]) {
++    assert.throws(
++      () => checkImageBytes(file(svg(body), "image/svg+xml")),
++      { status: 400 },
++      body,
++    );
++  }
++});
++
++test("an SVG may reference its own fragments", () => {
++  assert.equal(
++    checkImageBytes(file(svg('<defs><linearGradient id="a"/></defs><rect fill="url(#a)"/><use href="#a"/>'), "image/svg+xml")),
++    "svg",
++  );
++});
+diff --git a/zec-bounties-backend/tests/startup-checks.test.js b/zec-bounties-backend/tests/startup-checks.test.js
+new file mode 100644
+index 0000000..89a162a
+--- /dev/null
++++ b/zec-bounties-backend/tests/startup-checks.test.js
+@@ -0,0 +1,41 @@
++const test = require("node:test");
++const assert = require("node:assert/strict");
++const { checkEnv, assertEnv } = require("../config/startupChecks");
++
++const GOOD = {
++  JWT_SECRET: "x".repeat(40),
++  REDIS_URL: "rediss://:pw@redis.internal:6380",
++};
++
++test("a strong secret and a protected Redis pass", () => {
++  assert.deepEqual(checkEnv(GOOD), { fatal: [], warnings: [] });
++  assert.deepEqual(
++    checkEnv({ ...GOOD, REDIS_URL: "redis://localhost:6379" }),
++    { fatal: [], warnings: [] },
++  );
++});
++
++test("missing, short and well-known secrets are flagged", () => {
++  assert.match(checkEnv({ ...GOOD, JWT_SECRET: "" }).fatal.join(), /not set/);
++  assert.match(checkEnv({ ...GOOD, JWT_SECRET: "short" }).fatal.join(), /too short/);
++  assert.match(checkEnv({ ...GOOD, JWT_SECRET: "changeme" }).fatal.join(), /too short/);
++});
++
++test("an off-machine Redis without TLS or password is flagged", () => {
++  const out = checkEnv({ ...GOOD, REDIS_URL: "redis://cache.example.com:6379" }).warnings.join();
++  assert.match(out, /TLS/);
++  assert.match(out, /password/);
++});
++
++test("production refuses to start on a problem; development only warns", () => {
++  assert.throws(() => assertEnv({ NODE_ENV: "production", JWT_SECRET: "x" }), /Unsafe production/);
++  const seen = [];
++  assertEnv({ JWT_SECRET: "x" }, (m) => seen.push(m));
++  assert.ok(seen.length >= 1);
++});
++
++test("a Redis problem never stops production", () => {
++  assert.doesNotThrow(() =>
++    assertEnv({ NODE_ENV: "production", JWT_SECRET: "x".repeat(40) }, () => {}),
++  );
++});
+diff --git a/zec-bounties-backend/utils/ipfs/pinata.js b/zec-bounties-backend/utils/ipfs/pinata.js
+index d82f60c..b6f9657 100644
+--- a/zec-bounties-backend/utils/ipfs/pinata.js
++++ b/zec-bounties-backend/utils/ipfs/pinata.js
+@@ -10,6 +10,43 @@ const pinata = new PinataSDK({
+   pinataJwt: process.env.PINATA_JWT,
+ });
+ 
++// The declared mimetype is whatever the client said. Check the bytes, and
++// give the pinned file a name that matches what it really is.
++const EXTENSIONS = { png: "png", jpeg: "jpg", webp: "webp", svg: "svg" };
++
++function sniffImage(buf) {
++  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
++    return "png";
++  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff)
++    return "jpeg";
++  if (
++    buf.length >= 12 &&
++    buf.subarray(0, 4).toString("latin1") === "RIFF" &&
++    buf.subarray(8, 12).toString("latin1") === "WEBP"
++  )
++    return "webp";
++  const head = buf.subarray(0, 2048).toString("utf8").replace(/^\uFEFF/, "").trimStart();
++  if (/^(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(head)) return "svg";
++  return null;
++}
++
++// An SVG is a document, not a picture: scripts, event handlers, embedded
++// HTML and external references all run or load when it is opened directly.
++const SVG_FORBIDDEN =
++  /<\s*script|<\s*foreignObject|<\s*iframe|<\s*embed|<\s*object|<!ENTITY|\son[a-z]+\s*=|javascript\s*:|(?:href|src)\s*=\s*["']?\s*(?!#|data:image\/(?:png|jpe?g|webp);)[a-z][a-z0-9+.-]*:/i;
++
++function checkImageBytes(file) {
++  const kind = sniffImage(file.buffer);
++  const declared = String(file.mimetype || "").replace(/^image\//, "").replace("svg+xml", "svg").replace("jpg", "jpeg");
++  const fail = (message) => Object.assign(new Error(message), { status: 400 });
++  if (!kind) throw fail("File is not a valid PNG, JPEG, WEBP or SVG image");
++  if (kind !== declared) throw fail("File content does not match its type");
++  if (kind === "svg" && SVG_FORBIDDEN.test(file.buffer.toString("utf8"))) {
++    throw fail("SVG images may not contain scripts or external references");
++  }
++  return kind;
++}
++
+ async function uploadToPinata(file) {
+   if (!process.env.PINATA_JWT) {
+     throw new Error("PINATA_JWT is not configured");
+@@ -19,7 +56,8 @@ async function uploadToPinata(file) {
+     throw new Error("No file buffer provided");
+   }
+ 
+-  const pinataFile = new File([file.buffer], file.originalname, {
++  const kind = checkImageBytes(file);
++  const pinataFile = new File([file.buffer], `upload.${EXTENSIONS[kind]}`, {
+     type: file.mimetype,
+   });
+ 
+@@ -39,6 +77,7 @@ function pinataUrl(cid) {
+ }
+ 
+ module.exports = {
++  checkImageBytes,
+   uploadToPinata,
+   pinataUrl,
+ };
+diff --git a/zec-bounties-backend/utils/zingo/ZingoProcess.js b/zec-bounties-backend/utils/zingo/ZingoProcess.js
+index e7eb0fb..64f786e 100644
+--- a/zec-bounties-backend/utils/zingo/ZingoProcess.js
++++ b/zec-bounties-backend/utils/zingo/ZingoProcess.js
+@@ -722,25 +722,34 @@ class ZingoProcess {
+       recipients,
+     );
+ 
+-    // An address rides inside the single-quoted REPL command and mutating
+-    // one would redirect funds, so reject, never sanitize.
+-    const sanitizedRecipients = recipients.map((r) => {
+-      if (!/^[a-z0-9]+$/i.test(String(r.address))) {
+-        log("quicksend", `refusing malformed address: ${String(r.address)}`);
+-        throw new Error("Refusing to send to malformed address");
+-      }
+-
+-      return {
+-        address: r.address,
+-        amount: Math.ceil(Number(r.amount)),
+-        // zingo-cli splits the line with shellwords, so a quote in a memo
+-        // (bounty titles end up here) cuts the argument short and the REPL
+-        // answers "Mismatched Quotes". Strip rather than fail the batch.
+-        memo: (r.memo || "Sent from the ZEC bounty app!").replace(/'/g, ""),
+-      };
+-    });
+-
+-    const command = `quicksend '${JSON.stringify(sanitizedRecipients)}'`;
++    // The whole line is built and checked by quicksendLine: addresses must be
++    // plain alphanumerics (mutating one would redirect funds, so reject,
++    // never sanitize), amounts positive integers, memos free of control
++    // characters. zingo-cli splits the line with shellwords, so a quote in a
++    // memo (bounty titles end up here) cuts the argument short and the REPL
++    // answers "Mismatched Quotes". Quotes and control characters are
++    // stripped from memos rather than failing the whole batch.
++    let command;
++    try {
++      command = quicksendLine(
++      recipients.map((r) => ({
++        ...r,
++        memo:
++          r.memo == null || r.memo === ""
++            ? r.memo
++            : String(r.memo)
++                .replace(/'/g, "")
++                // eslint-disable-next-line no-control-regex
++                .replace(/[\u0000-\u001f\u007f]/g, " ")
++                .slice(0, 512),
++      })),
++      );
++    } catch (e) {
++      // Keep the long-standing message callers and tests look for.
++      throw e.message === "Invalid address"
++        ? new Error("Refusing to send to malformed address")
++        : e;
++    }
+ 
+     const run = () =>
+       new Promise((resolve) => {

@@ -11,6 +11,7 @@ const { hideOtherUsersEmails } = require("./middleware/hideOtherUsersEmails");
 const { WebSocketServer } = require("ws");
 const prisma = require("./prisma/client");
 const { connectRedis } = require("./config/redis");
+const { assertEnv } = require("./config/startupChecks");
 const { startDeadlineReminderJob } = require("./utils/deadlineReminders");
 const cookieParser = require("cookie-parser");
 const helmet = require("helmet");
@@ -104,7 +105,7 @@ const wss = new WebSocketServer({
         where: { id: decoded.id },
       });
 
-      if (!user) {
+      if (!user || (user.tokenVersion ?? 0) !== (decoded.tv ?? 0)) {
         return done(false, 401, "Unauthorized");
       }
 
@@ -131,6 +132,8 @@ app.use((req, res, next) => {
 
 // Start server
 const PORT = process.env.PORT || 9001;
+assertEnv();
+
 server.listen(PORT, async () => {
   await connectRedis();
   startDeadlineReminderJob();

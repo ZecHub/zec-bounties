@@ -722,25 +722,34 @@ class ZingoProcess {
       recipients,
     );
 
-    // An address rides inside the single-quoted REPL command and mutating
-    // one would redirect funds, so reject, never sanitize.
-    const sanitizedRecipients = recipients.map((r) => {
-      if (!/^[a-z0-9]+$/i.test(String(r.address))) {
-        log("quicksend", `refusing malformed address: ${String(r.address)}`);
-        throw new Error("Refusing to send to malformed address");
-      }
-
-      return {
-        address: r.address,
-        amount: Math.ceil(Number(r.amount)),
-        // zingo-cli splits the line with shellwords, so a quote in a memo
-        // (bounty titles end up here) cuts the argument short and the REPL
-        // answers "Mismatched Quotes". Strip rather than fail the batch.
-        memo: (r.memo || "Sent from the ZEC bounty app!").replace(/'/g, ""),
-      };
-    });
-
-    const command = `quicksend '${JSON.stringify(sanitizedRecipients)}'`;
+    // The whole line is built and checked by quicksendLine: addresses must be
+    // plain alphanumerics (mutating one would redirect funds, so reject,
+    // never sanitize), amounts positive integers, memos free of control
+    // characters. zingo-cli splits the line with shellwords, so a quote in a
+    // memo (bounty titles end up here) cuts the argument short and the REPL
+    // answers "Mismatched Quotes". Quotes and control characters are
+    // stripped from memos rather than failing the whole batch.
+    let command;
+    try {
+      command = quicksendLine(
+      recipients.map((r) => ({
+        ...r,
+        memo:
+          r.memo == null || r.memo === ""
+            ? r.memo
+            : String(r.memo)
+                .replace(/'/g, "")
+                // eslint-disable-next-line no-control-regex
+                .replace(/[\u0000-\u001f\u007f]/g, " ")
+                .slice(0, 512),
+      })),
+      );
+    } catch (e) {
+      // Keep the long-standing message callers and tests look for.
+      throw e.message === "Invalid address"
+        ? new Error("Refusing to send to malformed address")
+        : e;
+    }
 
     const run = () =>
       new Promise((resolve) => {

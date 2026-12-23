@@ -170,7 +170,7 @@ router.post("/import-wallet", authenticate, async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to initialize wallet",
-        error: initError.message,
+        error: initError.status ? initError.message : "Internal server error",
       });
     }
 
@@ -196,7 +196,7 @@ router.post("/import-wallet", authenticate, async (req, res) => {
       return res.status(500).json({
         success: false,
         message: "Failed to restore wallet from seed phrase",
-        error: seedError.message,
+        error: seedError.status ? seedError.message : "Internal server error",
       });
     }
 
@@ -230,7 +230,7 @@ router.post("/import-wallet", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to import wallet",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   } finally {
     // Release the reserved slot on every path once it was acquired.
@@ -281,7 +281,7 @@ router.get("/params", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -317,7 +317,7 @@ router.get("/params/all", authenticate, isAdmin, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -361,7 +361,7 @@ router.get("/params/:accountName", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -443,7 +443,7 @@ router.post("/params", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to create Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -517,7 +517,7 @@ router.put("/params/:accountName", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to update Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -603,7 +603,7 @@ router.patch("/params/:accountName", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to update Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -664,7 +664,7 @@ router.delete("/params/:accountName", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to delete Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -799,7 +799,7 @@ router.post("/params/upsert", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to save Zcash parameters",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -832,7 +832,7 @@ router.post("/test-connection/:accountName", authenticate, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to test connection",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -863,7 +863,7 @@ router.get("/info", authenticate, isAdmin, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to get Zcash information",
-      error: error.message,
+      error: error.status ? error.message : "Internal server error",
     });
   }
 });
@@ -874,7 +874,6 @@ router.use((error, req, res, next) => {
   res.status(500).json({
     success: false,
     message: "Internal server error",
-    error: error.message,
   });
 });
 

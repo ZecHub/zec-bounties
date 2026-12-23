@@ -123,7 +123,12 @@ router.post(
         where: { id: { in: ids } },
         include: {
           assigneeUser: {
-            select: { id: true, z_address: true, UA_address: true },
+            select: {
+              id: true,
+              z_address: true,
+              UA_address: true,
+              ofacVerified: true,
+            },
           },
         },
       });
@@ -155,6 +160,11 @@ router.post(
         else if (takenIds.has(id)) skip("Already in a payout round");
         else if (!addressFor(b.assigneeUser, b.chain))
           skip("Assignee has no payout address");
+        else if (
+          process.env.OFAC_ENFORCE === "1" &&
+          b.assigneeUser?.ofacVerified !== true
+        )
+          skip("Assignee has not passed the OFAC check");
         else picked.push(b);
       }
       if (picked.length === 0)
