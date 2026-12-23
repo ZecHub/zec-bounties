@@ -1885,7 +1885,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
     console.error("Error submitting work:", error);
     res
       .status(500)
-      .json({ error: "Failed to submit work", details: error.message });
+      .json({ error: "Failed to submit work" });
   }
 });
 
@@ -1915,7 +1915,7 @@ router.get("/my-submissions", authenticate, async (req, res) => {
     res.json(submissions);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2586,7 +2586,7 @@ router.get("/users/full", authenticate, isAdmin, async (req, res) => {
     await setCache(cacheKey, users, TTL.USERS);
     res.json(users);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2653,10 +2653,14 @@ router.patch("/switch-role", authenticate, async (req, res) => {
         isManOfSteel: true,
         z_address: true,
         UA_address: true,
+        tokenVersion: true,
       },
     });
     await invalidateUserDirectory();
+    // The new token must carry the user's current tokenVersion; it is not
+    // part of the user the client sees.
     const token = signSessionToken(updated);
+    delete updated.tokenVersion;
     res.json({ user: updated, token });
   } catch (error) {
     console.error("Failed to switch role:", error);
@@ -2689,7 +2693,7 @@ router.get("/my-applications", authenticate, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2717,7 +2721,7 @@ router.get("/all-applications", authenticate, isAdmin, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2862,7 +2866,7 @@ router.get("/:bountyId/applications", authenticate, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -3077,7 +3081,7 @@ Your application was accepted and you've been assigned to "${bountyTitle}". You 
     console.error(err);
 
     res.status(500).json({
-      error: err.message,
+      error: err.status ? err.message : "Internal server error",
     });
   }
 });
@@ -3135,7 +3139,7 @@ router.delete(
       res.json({ message: "Application withdrawn successfully" });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: err.status ? err.message : "Internal server error" });
     }
   },
 );
@@ -3204,7 +3208,7 @@ router.post("/apply", authenticate, async (req, res) => {
     res.status(201).json(application);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
