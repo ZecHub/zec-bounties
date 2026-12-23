@@ -37,6 +37,10 @@ No. Team OWNER/ADMIN only manage that team. Platform Admin is a separate role. T
 
 First set a shielded UA in [Profile](https://bounties.zechub.wiki/profile). Then apply to an open bounty on the board, or suggest one with **New Bounty** and wait for it to be approved (by the team you aimed it at, or by platform admins). New bounties are usually posted on Mondays — only suggest work that is not already listed. See [Contributors](contributors.md).
 
+## I applied for a bounty, but My Bounties shows zero contributions. Did my application go through?
+
+Yes. The **My Bounties** page lists contributions where you are officially assigned as an assignee. When your application is still pending review, the bounty card on the main board or its detail modal will display "Your application" with a pending status independently. You do not need to apply again; simply open the bounty listing to view your pending application status and avoid withdrawing it by mistake.
+
 ## Why can't I apply to a Suggested task?
 
 A Suggested task was created by a hunter and is assigned to that hunter. It shows **Invite Only / No other applicants** with a lock, and the apply button is hidden. A suggestion aimed at a team is reviewed by that team's OWNER or ADMIN members, who can approve, edit or decline it; other suggestions are reviewed by platform admins. The bounty fund is limited, so reviewers approve the suggestions most useful to the community and the work stays with the hunter who proposed it. See [Task statuses](task-statuses.md) and [Team bounty suggestions](bounty-suggestions.md).
