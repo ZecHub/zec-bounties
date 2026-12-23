@@ -1,7 +1,25 @@
 import { bountyRepo, isRepoId, REPOS, type RepoId } from "@/lib/repos";
-import type { Bounty } from "@/lib/types";
+import type { Bounty, BountyStatus } from "@/lib/types";
 
-export type BountyBoardStatus = "" | "open" | "assigned" | "in_review";
+export const STATUS_VIEWS = [
+  { value: "open", label: "Open", status: "TO_DO" },
+  { value: "assigned", label: "In progress", status: "IN_PROGRESS" },
+  { value: "in_review", label: "In review", status: "IN_REVIEW" },
+  { value: "done", label: "Done", status: "DONE" },
+  { value: "cancelled", label: "Cancelled", status: "CANCELLED" },
+  { value: "all", label: "All", status: null },
+] as const satisfies ReadonlyArray<{
+  value: string;
+  label: string;
+  status: BountyStatus | null;
+}>;
+
+export type BountyBoardStatus = (typeof STATUS_VIEWS)[number]["value"];
+
+export function boardStatusView(value: string | null) {
+  return STATUS_VIEWS.find((view) => view.value === value) ?? STATUS_VIEWS[0];
+}
+
 export type BountyBoardSort = "newest" | "highest_reward" | "soonest_deadline";
 
 export interface BountyBoardFilters {
@@ -24,16 +42,10 @@ export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
   minReward: null,
   maxReward: null,
   deadline: "",
-  status: "",
+  status: "open",
   sort: "newest",
 };
 
-const VALID_STATUSES = new Set<BountyBoardStatus>([
-  "",
-  "open",
-  "assigned",
-  "in_review",
-]);
 const VALID_SORTS = new Set<BountyBoardSort>([
   "newest",
   "highest_reward",
@@ -59,7 +71,6 @@ export function readBountyBoardFilters(
   params: Pick<URLSearchParams, "get">,
 ): BountyBoardFilters {
   const requestedRepo = params.get("repo");
-  const requestedStatus = params.get("status") as BountyBoardStatus | null;
   const requestedSort = params.get("sort") as BountyBoardSort | null;
   const deadline = params.get("due");
 
@@ -75,10 +86,7 @@ export function readBountyBoardFilters(
     minReward: finiteNonNegativeNumber(params.get("min")),
     maxReward: finiteNonNegativeNumber(params.get("max")),
     deadline: isValidDate(deadline) ? deadline : "",
-    status:
-      requestedStatus && VALID_STATUSES.has(requestedStatus)
-        ? requestedStatus
-        : "",
+    status: boardStatusView(params.get("status")).value,
     sort:
       requestedSort && VALID_SORTS.has(requestedSort)
         ? requestedSort
@@ -101,7 +109,7 @@ export function writeBountyBoardFilters(
     min: filters.minReward == null ? "" : String(filters.minReward),
     max: filters.maxReward == null ? "" : String(filters.maxReward),
     due: filters.deadline,
-    status: filters.status,
+    status: filters.status === "open" ? "" : filters.status,
     sort: filters.sort === "newest" ? "" : filters.sort,
   };
 
@@ -161,6 +169,7 @@ export function filterAndSortBounties(
   filters: BountyBoardFilters,
 ): Bounty[] {
   const terms = normalizeSearch(filters.query);
+  const status = boardStatusView(filters.status).status;
   const maxDeadline = filters.deadline
     ? Date.parse(`${filters.deadline}T23:59:59.999Z`)
     : null;
@@ -197,19 +206,7 @@ export function filterAndSortBounties(
         return false;
     }
 
-    if (filters.status === "open" && bounty.status !== "TO_DO") return false;
-    if (
-      filters.status === "assigned" &&
-      bounty.status !== "IN_PROGRESS"
-    ) {
-      return false;
-    }
-    if (
-      filters.status === "in_review" &&
-      bounty.status !== "IN_REVIEW"
-    ) {
-      return false;
-    }
+    if (status !== null && bounty.status !== status) return false;
 
     if (terms.length) {
       const text = searchableText(bounty);
