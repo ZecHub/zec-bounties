@@ -374,3 +374,29 @@ test("cards show the Suggested badge and status color, and the active tab matche
   // Five distinct computed colors, so every class was really generated.
   expect(strips.size).toBe(statuses.length);
 });
+
+for (const { path, signedIn } of [
+  { path: "/home", signedIn: true },
+  { path: "/", signedIn: false },
+]) {
+  test(`an unapproved private suggestion opens from ${path} without an apply action`, async ({ page }) => {
+    const rows = [
+      {
+        ...bounty(1),
+        createdBy: "other-hunter",
+        createdByUser: { id: "other-hunter", name: "Other Hunter" },
+        assignee: "other-hunter",
+        isPrivate: true,
+        isApproved: false,
+        isSuggestedTask: true,
+      },
+    ];
+    await openBoard(page, rows.length, { rows, path, signedIn });
+    await expect(page.getByText("Suggested", { exact: true })).toBeVisible();
+    await page.getByText("Pagination bounty 01", { exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("isn't open to applications")).toBeVisible();
+    await expect(dialog.getByText("Private bounty")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /apply/i })).toHaveCount(0);
+  });
+}
