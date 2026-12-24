@@ -42,6 +42,7 @@ import {
   Info,
   ExternalLink,
   QrCode,
+  ShieldCheck,
 } from "lucide-react";
 import { RxDiscordLogo } from "react-icons/rx";
 import { ProtectedRoute } from "@/components/auth/protected-route";
@@ -50,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { backendUrl } from "@/lib/configENV";
 import { ProfileVisibility } from "@/lib/types";
 import { QrAddressScanner } from "@/components/address/qr-address-scanner";
+import { RecoveryPasskeys } from "@/components/settings/recovery-passkeys";
 import {
   PrivacySettingsCard,
   DEFAULT_VISIBILITY,
@@ -895,6 +897,24 @@ export default function ProfilePage() {
             onOpenChange={setShowUaScanner}
             onScan={(address) => handleUaAddressChange(address)}
           />
+
+          {/* ── Optional passkey that protects the payout addresses ────────────── */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base font-medium flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4" />
+                Protect your payout address
+              </CardTitle>
+              <CardDescription>
+                Optional. Once you add a passkey, changing your payout address
+                needs it, so someone who gets into your account can&apos;t send
+                your payouts elsewhere. It also protects wallet recovery.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <RecoveryPasskeys description="A new passkey can be used after you add it. We email you whenever one is added or removed. Without a passkey you can still change your address freely, and we email you when it changes." />
+            </CardContent>
+          </Card>
 
           {/* ── Additional settings (collapsed by default) ────────────────────── */}
           <div className="pt-2">
