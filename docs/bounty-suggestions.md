@@ -17,7 +17,7 @@ Changes take effect immediately. No restart is required.
 If suggestions are enabled for you:
 
 1. An eligible hunter opens New Bounty
-2. The suggestion counts toward the hunter’s weekly creation limit and stays assigned to them.
+2. The suggestion counts toward the hunter’s weekly creation limit and stays assigned to them. Until it is reviewed it appears under Open bounties with a Suggested badge, visible to everyone. Suggestions to a private team stay hidden.
 3. Admins can approve, edit while leaving it pending, or decline. Every decision needs a reason of at most 500 characters.
 4. Approval activates the normal workflow. The hunter submits work; the team reviews and pays through the usual treasury flow. Declined suggestions are closed and cannot be delivered or paid.
 
