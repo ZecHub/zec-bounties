@@ -12,7 +12,13 @@ import {
 
 // Lists the user's recovery passkeys and lets them add or remove one. A new key
 // is usable only after a delay, and the owner is emailed when one is added.
-export function RecoveryPasskeys({ onChange }: { onChange?: () => void }) {
+export function RecoveryPasskeys({
+  onChange,
+  description = "Revealing your seed needs a passkey as well as the emailed code. A new passkey can be used after you add it, and we email you when one is added or removed.",
+}: {
+  onChange?: () => void;
+  description?: string;
+}) {
   const { toast } = useToast();
   const [keys, setKeys] = useState<RecoveryPasskey[]>([]);
   const [busy, setBusy] = useState(false);
@@ -52,11 +58,7 @@ export function RecoveryPasskeys({ onChange }: { onChange?: () => void }) {
     <div className="rounded-lg border border-border p-4 space-y-3">
       <div>
         <p className="text-sm font-semibold">Recovery passkeys</p>
-        <p className="text-xs text-muted-foreground mt-1">
-          Revealing your seed needs a passkey as well as the emailed code. A new
-          passkey can be used 72 hours after you add it, and we email you when
-          one is added or removed.
-        </p>
+        <p className="text-xs text-muted-foreground mt-1">{description}</p>
       </div>
 
       {keys.map((k) => (
