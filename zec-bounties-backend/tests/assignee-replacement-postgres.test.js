@@ -129,6 +129,7 @@ function loadRoute(prisma) {
     "../utils/privacy": require(path.join(backend, "utils/privacy")),
     "../utils/bountySuggestionReview": require(path.join(backend, "utils/bountySuggestionReview")),
     "../utils/exportableBounty": require(path.join(backend, "utils/exportableBounty")),
+    "../utils/urls": require(path.join(backend, "utils/urls")),
     // Real activity rows. Passing a client skips the unawaited fan-out, which
     // could outlive the test schema.
     "../utils/bountyActivity": {
