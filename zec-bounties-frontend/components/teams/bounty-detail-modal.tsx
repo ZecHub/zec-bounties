@@ -1,5 +1,6 @@
 "use client";
 
+import { isSuggestedTask as isSuggested } from "@/lib/bounty-filters";
 import { getErrorMessage } from "@/lib/errors";
 import { Bounty, WorkSubmission, User } from "@/lib/types";
 import {
@@ -129,7 +130,7 @@ export function TeamBountyDetailModal({
     (bounty.assignees?.some((a) => a.userId === currentUser.id) ||
       bounty.assignee === currentUser.id);
 
-  const isSuggestedTask = bounty.createdByUser?.role === "HUNTER";
+  const isSuggestedTask = isSuggested(bounty);
 
   const isMissingUAForMainnet =
     bounty.chain === "MAIN" && !currentUser?.UA_address;

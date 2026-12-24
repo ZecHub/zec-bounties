@@ -38,13 +38,15 @@ async function openBoard(
     rows?: ReturnType<typeof bounty>[];
     teams?: Array<{ id: string; name: string }>;
     path?: string;
+    signedIn?: boolean;
   } = {},
 ) {
   const rows = options.rows ?? Array.from({ length: count }, (_, i) => bounty(i + 1));
   const requestedPages: number[] = [];
+  const signedIn = options.signedIn ?? true;
   let socket: WebSocketRoute | undefined;
 
-  await page.addInitScript((user) => {
+  if (signedIn) await page.addInitScript((user) => {
     localStorage.setItem("authToken", "pagination-fixture-token");
     localStorage.setItem("currentUser", JSON.stringify(user));
     // Avoid prompting for notification permission during the test.
@@ -62,7 +64,10 @@ async function openBoard(
 
     let json: unknown = [];
     if (url.pathname === "/api/notifications") json = { notifications: [], unreadCount: 0 };
-    if (url.pathname === "/auth/me") json = { user };
+    if (url.pathname === "/auth/me") {
+      if (!signedIn) return route.fulfill({ status: 401, json: {} });
+      json = { user };
+    }
     if (url.pathname === "/api/bounties/categories") {
       json = [{ id: "Web Development", name: "Web Development" }];
     }
@@ -102,7 +107,8 @@ async function openBoard(
   await page.goto(options.path ?? "/home");
   // Default status view is Open, so the heading is "Open Bounties".
   await expect(page.getByRole("heading", { name: "Open Bounties" })).toBeVisible();
-  await expect.poll(() => Boolean(socket)).toBe(true);
+  // Signed-out visitors never open a socket.
+  if (signedIn) await expect.poll(() => Boolean(socket)).toBe(true);
 
   // React Strict Mode may run the initial fetch twice in development.
   expect(requestedPages.every((pageNumber) => pageNumber === 1)).toBe(true);
@@ -293,4 +299,78 @@ test("a live insertion and overlapping page do not duplicate cards or hide the f
   await expect(cards(page)).toHaveCount(21);
 
   expect(new Set(await cards(page).allTextContents()).size).toBe(21);
+});
+
+for (const { path, signedIn } of [
+  { path: "/home", signedIn: true },
+  { path: "/", signedIn: false },
+]) {
+  test(`suggested tasks can be hidden on the Open tab of ${path}`, async ({ page }) => {
+    // List routes send isSuggestedTask and never the creator's role.
+    const rows = Array.from({ length: 12 }, (_, index) => ({
+      ...bounty(index + 1),
+      createdByUser: { id: "fixture-creator", name: "Fixture Creator" },
+      isSuggestedTask: index < 3,
+      status: index === 2 ? "IN_PROGRESS" : "TO_DO",
+    }));
+    await openBoard(page, rows.length, { rows, path, signedIn });
+    const toggle = page.getByRole("checkbox", { name: "Show suggested tasks" });
+    const suggested = page.getByText("Pagination bounty 01", { exact: true });
+
+    // Shown by default: 11 open rows, 10 per page.
+    await expect(toggle).toBeChecked();
+    await expect(suggested).toBeVisible();
+    await expect(page.getByText("Page 1 of 2")).toBeVisible();
+
+    await page.getByText("Show suggested tasks").click();
+    await expect(toggle).not.toBeChecked();
+    await expect(cards(page)).toHaveCount(9);
+    await expect(suggested).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Pagination" })).toHaveCount(0);
+    await expect(page).toHaveURL(/suggested=hide/);
+
+    // The choice survives a reload and does not touch the other tabs.
+    await page.reload();
+    await expect(toggle).not.toBeChecked();
+    await expect(cards(page)).toHaveCount(9);
+    await selectStatus(page, "In progress");
+    await expect(toggle).toHaveCount(0);
+    await expect(page.getByText("Pagination bounty 03", { exact: true })).toBeVisible();
+
+    await selectStatus(page, "Open");
+    await toggle.click();
+    await expect(suggested).toBeVisible();
+    await expect(page).not.toHaveURL(/suggested=/);
+  });
+}
+
+test("cards show the Suggested badge and status color, and the active tab matches", async ({ page }) => {
+  const statuses = ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELLED"];
+  const rows = statuses.map((status, index) => ({
+    ...bounty(index + 1),
+    createdByUser: { id: "fixture-creator", name: "Fixture Creator" },
+    isSuggestedTask: index === 0,
+    status,
+  }));
+  await openBoard(page, rows.length, { rows });
+  const strips = new Set<string>();
+
+  for (const [tab, label, hue] of [
+    ["Open", "To Do", "slate"],
+    ["In progress", "In Progress", "blue"],
+    ["In review", "In Review", "yellow"],
+    ["Done", "Done", "green"],
+    ["Cancelled", "Cancelled", "red"],
+  ]) {
+    await selectStatus(page, tab);
+    await expect(cards(page)).toHaveCount(1);
+    await expect(page.getByText("Suggested", { exact: true })).toHaveCount(tab === "Open" ? 1 : 0);
+    const strip = page.getByRole("img", { name: `Status: ${label}`, exact: true });
+    await expect(strip).toHaveClass(new RegExp(`bg-${hue}-500`));
+    strips.add(await strip.evaluate((el) => getComputedStyle(el).backgroundColor));
+    const button = page.getByRole("tablist", { name: "Bounty status" }).getByRole("button", { name: tab });
+    await expect(button).toHaveClass(new RegExp(`text-${hue}-500`));
+  }
+  // Five distinct computed colors, so every class was really generated.
+  expect(strips.size).toBe(statuses.length);
 });

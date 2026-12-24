@@ -1,5 +1,7 @@
 "use client";
 
+import { isSuggestedTask as isSuggested } from "@/lib/bounty-filters";
+import { STATUS_COLORS } from "@/lib/bounty-status-colors";
 import { Bounty } from "@/lib/types";
 import {
   Card,
@@ -104,17 +106,9 @@ export function BountyCard({
     !userApplication &&
     !isAssignedToCurrentUser;
 
-  const isSuggestedTask = bounty.createdByUser?.role === "HUNTER";
+  const isSuggestedTask = isSuggested(bounty);
 
   const hasApplied = !!userApplication;
-
-  const statusColors = {
-    TO_DO: "bg-slate-500/10 text-slate-500 border-slate-500/20",
-    IN_PROGRESS: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-    IN_REVIEW: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
-    DONE: "bg-green-500/10 text-green-500 border-green-500/20",
-    CANCELLED: "bg-red-500/10 text-red-500 border-red-500/20",
-  };
 
   const difficultyColors: Record<string, string> = {
     EASY: "text-green-500",
@@ -523,7 +517,7 @@ export function BountyCard({
               </span>
               <Badge
                 variant="outline"
-                className={`${statusColors[bounty.status]} text-[10px] h-5`}
+                className={`${STATUS_COLORS[bounty.status]} text-[10px] h-5`}
               >
                 {formatStatus(bounty.status)}
               </Badge>
@@ -684,7 +678,7 @@ export function BountyCard({
               </h3>
             </div>
           </div>
-          <Badge variant="outline" className={statusColors[bounty.status]}>
+          <Badge variant="outline" className={STATUS_COLORS[bounty.status]}>
             {formatStatus(bounty.status)}
           </Badge>
         </CardHeader>

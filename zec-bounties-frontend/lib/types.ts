@@ -168,6 +168,7 @@ export interface Bounty {
   // locked out of the payable set server-side until it settles.
   paymentInFlight?: boolean;
   createdByUser?: User; // Populated user data
+  isSuggestedTask?: boolean; // Created by a hunter; set by the list routes
   assigneeUser?: User; // Populated user data
   applications?: BountyApplication[];
   categoryId?: string;

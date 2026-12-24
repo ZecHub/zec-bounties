@@ -44,6 +44,7 @@ const {
   USER_SELECT_FULL,
   USER_SELECT_WITH_ROLE,
   bountyUserSelects,
+  isSuggestedTask,
   USER_SELECT_BASIC,
   USER_SELECT_MINIMAL,
   USER_SELECT_EXPORT,
@@ -521,7 +522,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
     const resolvedIsApproved =
       req.user.role === "ADMIN" || (team !== null && !isHunter);
 
-    const bounty = await createBountyWithQuota(
+    const created = await createBountyWithQuota(
       req.user,
       {
         data: {
@@ -565,6 +566,9 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
           (req.user.role === "TEAM" && !teamId),
       },
     );
+
+    // Same flag the list routes send, so new cards filter without a refetch.
+    const bounty = { ...created, isSuggestedTask: isHunter };
 
     const recipients = await getBroadcastRecipients(bounty);
 
@@ -821,8 +825,10 @@ const listBounties =
         profileVisibility: true,
       };
 
+      // role only feeds isSuggestedTask below; redactUser strips it.
       const publicCreatedBySelect = {
         ...createdByUserSelect,
+        role: true,
         profileVisibility: true,
       };
 
@@ -867,6 +873,7 @@ const listBounties =
 
       const data = bounties.map((b) => ({
         ...b,
+        isSuggestedTask: isSuggestedTask(b),
         assigneeUser: redactUser(b.assigneeUser),
         createdByUser: redactUser(b.createdByUser),
         assignees: Array.isArray(b.assignees)
@@ -3622,8 +3629,10 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
       bountyUserSelects({ isAuthed, isAdmin });
 
     const publicUserSelect = { ...userSelect, profileVisibility: true };
+    // role only feeds isSuggestedTask below; redactUser strips it.
     const publicCreatedBySelect = {
       ...createdByUserSelect,
+      role: true,
       profileVisibility: true,
     };
 
@@ -3645,6 +3654,7 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const redacted = {
       ...bounty,
+      isSuggestedTask: isSuggestedTask(bounty),
       assigneeUser: redactUser(bounty.assigneeUser),
       createdByUser: redactUser(bounty.createdByUser),
       assignees: Array.isArray(bounty.assignees)
