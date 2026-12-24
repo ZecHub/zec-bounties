@@ -601,6 +601,24 @@ router.get("/has-zcash-params", authenticate, async (req, res) => {
   }
 });
 
+// The exact shapes the two update routes accept; also used to validate the
+// address a passkey is asked to sign for.
+const PAYOUT_ADDRESS_FORMAT = {
+  z_address: /^[A-Za-z0-9]{8,512}$/,
+  UA_address: /^u1[a-z0-9]{10,510}$/,
+};
+
+// Sends a failed step-up back as the refusal it is, so the client can prompt
+// for the passkey. Returns false when the error is not one of those.
+function stepUpRefusal(res, err) {
+  if (!err || !err.status || err.status >= 500) return false;
+  res.status(err.status).json({
+    error: err.message,
+    ...(err.code && { code: err.code }),
+  });
+  return true;
+}
+
 // The update data for a new payout address. OFAC also lists crypto addresses,
 // so an OFAC check covers the address it was made for: when the address
 // actually changes, the user goes back to pending until an admin re-checks.
@@ -663,6 +681,13 @@ router.patch("/update-zaddress", authenticate, async (req, res) => {
       return res.status(400).json({ error: "z_address is required" });
     }
 
+    await walletKeys.requireStepUpIfEnrolled(
+      prisma,
+      req.user.id,
+      walletKeys.contexts.address("z_address", z_address.trim()),
+      req.body.stepUp,
+    );
+
     const isValid = await verifyZaddress(
       z_address.trim(),
       getSystemWalletParams(),
@@ -697,6 +722,7 @@ router.patch("/update-zaddress", authenticate, async (req, res) => {
       user: updatedUser,
     });
   } catch (error) {
+    if (stepUpRefusal(res, error)) return;
     console.error("Error updating z_address:", error);
     res.status(500).json({ error: "Failed to update z_address" });
   }
@@ -841,6 +867,12 @@ router.post("/recovery/passkey/challenge", authenticate, async (req, res) => {
       if (typeof keyId !== "string" || !keyId || keyId.length > 100)
         return res.status(400).json({ error: "keyId required" });
       context = walletKeys.contexts.revoke(keyId);
+    } else if (purpose === "address") {
+      const { field, address } = req.body;
+      const format = PAYOUT_ADDRESS_FORMAT[field];
+      if (!format || typeof address !== "string" || !format.test(address))
+        return res.status(400).json({ error: "Invalid address" });
+      context = walletKeys.contexts.address(field, address);
     } else {
       return res.status(400).json({ error: "Unknown purpose" });
     }
@@ -1098,6 +1130,13 @@ router.patch("/update-ua-address", authenticate, async (req, res) => {
       });
     }
 
+    await walletKeys.requireStepUpIfEnrolled(
+      prisma,
+      req.user.id,
+      walletKeys.contexts.address("UA_address", UA_address.trim()),
+      req.body.stepUp,
+    );
+
     const isValid = await verifyUaddress(
       UA_address.trim(),
       getSystemWalletParams(),
@@ -1134,6 +1173,7 @@ router.patch("/update-ua-address", authenticate, async (req, res) => {
       user: updatedUser,
     });
   } catch (error) {
+    if (stepUpRefusal(res, error)) return;
     console.error("Error updating UA_address:", error);
     res.status(500).json({
       error: "Failed to update UA_address",
