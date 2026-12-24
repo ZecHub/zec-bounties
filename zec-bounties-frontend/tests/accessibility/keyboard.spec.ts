@@ -327,6 +327,31 @@ test.describe("keyboard accessibility", () => {
     await mockAuthenticatedBackend(page, user);
   });
 
+  test("Hero keeps keyboard focus on the visible action and pauses autoplay", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto("/home");
+    const hero = page.getByRole("region", { name: "Featured opportunities" });
+    const firstDot = hero.getByRole("button", { name: "Go to slide 1" });
+    await firstDot.focus();
+    await page.keyboard.press("Shift+Tab");
+
+    const action = hero.locator("a:focus");
+    await expect(action).toHaveText("Browse bounties");
+    await expect(action).toBeInViewport();
+    await expect(hero.locator("a button")).toHaveCount(0);
+    await expect.poll(() => hero.evaluate((el) => el.scrollLeft)).toBe(0);
+
+    // Leaving with the pointer must not unpause while keyboard focus remains.
+    await hero.hover();
+    await page.mouse.move(0, 0);
+    await page.clock.fastForward(7000);
+    await expect(action).toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(firstDot).toBeFocused();
+  });
+
   test("Create Bounty errors are announced and focus moves to the first invalid field", async ({
     page,
   }) => {
