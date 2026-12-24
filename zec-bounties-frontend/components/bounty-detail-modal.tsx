@@ -447,6 +447,13 @@ export function BountyDetailModal({
       };
     }
     if (!isAssignedToCurrentUser && !hasApplied) {
+      if (isSuggestedTask && bounty.createdBy !== currentUser?.id) {
+        return {
+          type: "info",
+          title: "Suggested task",
+          message: "This is a suggested task and isn't open to applications.",
+        };
+      }
       if (!currentUser) {
         return {
           type: "info",
@@ -475,13 +482,6 @@ export function BountyDetailModal({
           title: "Private bounty",
           message:
             "This bounty belongs to a private team. Favorite the team to join its community and apply.",
-        };
-      }
-      if (isSuggestedTask) {
-        return {
-          type: "info",
-          title: "Suggested task",
-          message: "This is a suggested task and isn't open to applications.",
         };
       }
       if (bounty.chain === "MAIN" && !currentUser.UA_address) {

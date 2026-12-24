@@ -88,3 +88,75 @@ test("bounties /:id flags a suggested task without sending the role", async () =
   assert.equal(bounty.isSuggestedTask, true);
   assert.equal("role" in bounty.createdByUser, false);
 });
+
+// Evaluates the subset of Prisma `where` that the list route uses.
+function matches(row, where) {
+  return Object.entries(where).every(([key, want]) => {
+    if (key === "AND") return want.every((w) => matches(row, w));
+    if (key === "OR") return want.some((w) => matches(row, w));
+    const have = row[key] ?? null;
+    if (want === null || typeof want !== "object") return have === want;
+    if ("some" in want) return (have ?? []).some((r) => matches(r, want.some));
+    if ("not" in want) return have !== null && have !== want.not;
+    return have !== null && matches(have, want);
+  });
+}
+
+test("open suggestions are listed for everyone, other private bounties are not", async () => {
+  const hunter = { id: "h", role: "HUNTER" };
+  const base = {
+    chain: "MAIN",
+    status: "TO_DO",
+    isPrivate: true,
+    createdBy: "h",
+    createdByUser: hunter,
+    assignee: "h",
+  };
+  const publicTeam = { teamId: "t1", team: { isPrivate: false } };
+  const pending = { suggestionReviewStatus: "PENDING" };
+  const db = {
+    suggestion: base,
+    teamSuggestion: { ...base, ...publicTeam, ...pending, isPrivate: false },
+    privateTeamSuggestion: {
+      ...base, ...pending, teamId: "t2", team: { isPrivate: true },
+    },
+    startedPrivate: { ...base, status: "IN_PROGRESS" },
+    declined: { ...base, status: "CANCELLED" },
+    privateAdminBounty: { ...base, createdBy: "a", createdByUser: { id: "a", role: "ADMIN" }, assignee: "a" },
+  };
+  for (const path of ["/", "/open"]) {
+    for (const user of [undefined, { id: "viewer", role: "HUNTER" }, { id: "t", role: "TEAM" }]) {
+      await list("bounties", path, user);
+      const seen = Object.keys(db).filter((k) => matches(db[k], lastQuery.where));
+      assert.deepEqual(seen, ["suggestion", "teamSuggestion"]);
+    }
+  }
+});
+
+test("a pending review note is only sent to the creator and reviewers", async () => {
+  const original = rows[0];
+  rows[0] = {
+    ...original,
+    status: "TO_DO",
+    isPrivate: true,
+    teamId: null,
+    createdBy: "h",
+    suggestionReviewStatus: "PENDING",
+    suggestionReviewReason: "Please lower the amount",
+  };
+  try {
+    for (const path of ["/open", "/:id"]) {
+      for (const [user, expected] of [
+        [undefined, null],
+        [{ id: "viewer", role: "HUNTER" }, null],
+        [{ id: "h", role: "HUNTER" }, "Please lower the amount"],
+        [{ id: "boss", role: "ADMIN" }, "Please lower the amount"],
+      ]) {
+        const [bounty] = await list("bounties", path, user);
+        assert.equal(bounty.suggestionReviewReason, expected);
+      }
+    }
+  } finally {
+    rows[0] = original;
+  }
+});

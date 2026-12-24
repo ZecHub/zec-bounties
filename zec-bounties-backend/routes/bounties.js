@@ -632,6 +632,22 @@ function redactBountyListRows(bounties, { isAdmin }) {
 
 const OPEN_ALL_CAP = 1000;
 
+// A hunter's suggestion is saved private until it is approved, and approval
+// moves it straight to IN_PROGRESS. So everyone may see it while it is still
+// TO_DO, or it would never appear among open bounties. Suggestions to private
+// teams stay hidden.
+const OPEN_SUGGESTION_WHERE = {
+  status: "TO_DO",
+  createdByUser: { role: "HUNTER" },
+  OR: [{ teamId: null }, { team: { isPrivate: false } }],
+};
+
+// A reviewer's note on a pending suggestion is for its creator and reviewers.
+const hidePendingReviewReason = (bounty) =>
+  bounty.suggestionReviewStatus === "PENDING"
+    ? { ...bounty, suggestionReviewReason: null }
+    : bounty;
+
 // Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
 // through the same chain, visibility and audience filters.
 const listBounties =
@@ -694,6 +710,9 @@ const listBounties =
                 isPrivate: false,
                 OR: [{ teamId: null }, { team: { isPrivate: false } }],
               },
+
+              // Suggestions still waiting for approval.
+              OPEN_SUGGESTION_WHERE,
 
               // Creators can see their own individually private bounties.
               ...(userId
@@ -775,6 +794,7 @@ const listBounties =
               { suggestionReviewStatus: null },
               { suggestionReviewStatus: { not: "PENDING" } },
               ...(userId ? [{ createdBy: userId }] : []),
+              OPEN_SUGGESTION_WHERE,
             ],
           };
 
@@ -808,7 +828,7 @@ const listBounties =
           status: forcedStatus ?? "",
           viewer: isAdmin ? "admin" : (userId ?? "anon"),
           user: userTerm || "",
-          scope: adminScope ? "platform" : "feed",
+          scope: adminScope ? "platform" : "feed+suggestions",
         },
       )}`;
 
@@ -872,7 +892,7 @@ const listBounties =
       const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
 
       const data = bounties.map((b) => ({
-        ...b,
+        ...(isAdmin || b.createdBy === userId ? b : hidePendingReviewReason(b)),
         isSuggestedTask: isSuggestedTask(b),
         assigneeUser: redactUser(b.assigneeUser),
         createdByUser: redactUser(b.createdByUser),
@@ -3647,13 +3667,23 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     });
 
     if (!bounty) return res.status(404).json({ error: "Bounty not found" });
-    if (!(await canViewPrivateBounty(bounty, req.user))) {
+    // Same rule as OPEN_SUGGESTION_WHERE; a private row with a team belongs to
+    // a private team, so only teamless suggestions qualify here.
+    const isOpenSuggestion =
+      bounty.status === "TO_DO" && !bounty.teamId && isSuggestedTask(bounty);
+    if (
+      !isOpenSuggestion &&
+      !(await canViewPrivateBounty(bounty, req.user))
+    ) {
       return res.status(404).json({ error: "Bounty not found" });
     }
+    const hidesReviewReason =
+      bounty.suggestionReviewStatus === "PENDING" &&
+      !(req.user && (await canManageBounty(bounty, req.user)));
 
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const redacted = {
-      ...bounty,
+      ...(hidesReviewReason ? hidePendingReviewReason(bounty) : bounty),
       isSuggestedTask: isSuggestedTask(bounty),
       assigneeUser: redactUser(bounty.assigneeUser),
       createdByUser: redactUser(bounty.createdByUser),

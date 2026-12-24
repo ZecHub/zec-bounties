@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { AdminBountyModal } from "@/components/admin-bounty-modal";
+import { isSuggestedTask } from "@/lib/bounty-filters";
 import { BountyDetailModal } from "@/components/bounty-detail-modal";
 import { RepoFilter } from "@/components/repo-filter";
 import { bountyRepo, type RepoId } from "@/lib/repos";
@@ -142,7 +143,7 @@ export default function MarketplacePage() {
     );
     return allBounties.filter((b) => {
       if (b.createdBy === currentUser.id) return false;
-      if (b.createdByUser?.role === "HUNTER") return false; // suggested tasks
+      if (isSuggestedTask(b)) return false;
       if (b.teamId != null && myTeamIds.has(b.teamId)) return false;
       const isCommunityMember =
         currentUser.role === "HUNTER" &&
