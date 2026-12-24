@@ -73,6 +73,7 @@ export default function TeamsPage() {
     teams,
     teamsLoading,
     fetchTeams,
+    teamBountyVersion,
     bounties,
     zcashParams,
     setDefaultWallet,
@@ -85,22 +86,27 @@ export default function TeamsPage() {
 
   useEffect(() => {
     if (currentUser) fetchTeams();
-  }, [currentUser?.id]);
+  }, [currentUser?.id, teamBountyVersion]);
 
   const stats = useMemo(() => {
-    const teamIds = new Set(teams.map((t) => t.id));
+    const activeByTeam = new Map<string, number>();
     const memberIds = new Set<string>();
+    let totalActive = 0;
     for (const t of teams) {
       for (const m of t.members) memberIds.add(m.userId);
+      // Older API responses and newly created teams can lack the count.
+      const active =
+        t.activeBountyCount ??
+        bounties.filter(
+          (b) =>
+            b.teamId === t.id &&
+            (b.status === "IN_PROGRESS" || b.status === "IN_REVIEW"),
+        ).length;
+      activeByTeam.set(t.id, active);
+      totalActive += active;
     }
-    const totalActive = bounties.filter(
-      (b) =>
-        !!b.teamId &&
-        teamIds.has(b.teamId) &&
-        (b.status === "IN_PROGRESS" || b.status === "IN_REVIEW"),
-    ).length;
     const withWallet = teams.filter((t) => !!t.wallet).length;
-    return { totalMembers: memberIds.size, totalActive, withWallet };
+    return { totalMembers: memberIds.size, totalActive, activeByTeam, withWallet };
   }, [teams, bounties]);
 
   // Make the team's wallet the active one before entering the team console,
@@ -238,10 +244,7 @@ export default function TeamsPage() {
         ) : (
           <div className="grid grid-cols-1 gap-5 imd:grid-cols-4">
             {teams.map((team) => {
-              const teamBounties = bounties.filter((b) => b.teamId === team.id);
-              const activeBounties = teamBounties.filter(
-                (b) => b.status === "IN_PROGRESS" || b.status === "IN_REVIEW",
-              ).length;
+              const activeBounties = stats.activeByTeam.get(team.id);
               const role = getUserRole(team, currentUser.id, false);
 
               return (

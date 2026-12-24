@@ -738,8 +738,9 @@ router.get("/", authenticate, async (req, res) => {
   try {
     console.log("teams fetch — user:", req.user.id, req.user.role);
 
+    const isAdmin = req.user.role === "ADMIN";
     const where =
-      req.user.role === "ADMIN"
+      isAdmin
         ? {}
         : {
             members: {
@@ -749,9 +750,22 @@ router.get("/", authenticate, async (req, res) => {
             },
           };
 
+    // Match the default team feed without limiting counts to a board page.
+    const activeWhere = {
+      status: { in: ["IN_PROGRESS", "IN_REVIEW"] },
+      ...(!isAdmin && {
+        ...(process.env.NODE_ENV === "production" && { chain: "MAIN" }),
+        OR: [
+          { suggestionReviewStatus: null },
+          { suggestionReviewStatus: { not: "PENDING" } },
+        ],
+      }),
+    };
+
     const teams = await prisma.team.findMany({
       where,
       include: {
+        _count: { select: { bounties: { where: activeWhere } } },
         members: {
           include: {
             user: {
@@ -771,7 +785,12 @@ router.get("/", authenticate, async (req, res) => {
       },
     });
 
-    res.json(teams.map(serializeTeam));
+    res.json(
+      teams.map(({ _count, ...team }) => ({
+        ...serializeTeam(team),
+        activeBountyCount: _count.bounties,
+      })),
+    );
   } catch (err) {
     console.error(err);
 
