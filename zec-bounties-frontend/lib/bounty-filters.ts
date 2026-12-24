@@ -14,6 +14,7 @@ export interface BountyBoardFilters {
   deadline: string;
   status: BountyBoardStatus;
   sort: BountyBoardSort;
+  showSuggested: boolean; // Open tab only
 }
 
 export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
@@ -26,6 +27,7 @@ export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
   deadline: "",
   status: "",
   sort: "newest",
+  showSuggested: true,
 };
 
 const VALID_STATUSES = new Set<BountyBoardStatus>([
@@ -83,6 +85,7 @@ export function readBountyBoardFilters(
       requestedSort && VALID_SORTS.has(requestedSort)
         ? requestedSort
         : "newest",
+    showSuggested: params.get("suggested") !== "hide",
   };
 }
 
@@ -103,6 +106,7 @@ export function writeBountyBoardFilters(
     due: filters.deadline,
     status: filters.status,
     sort: filters.sort === "newest" ? "" : filters.sort,
+    suggested: filters.showSuggested ? "" : "hide",
   };
 
   for (const [key, value] of Object.entries(values)) {
@@ -146,6 +150,11 @@ function searchableText(bounty: Bounty): string {
     .toLocaleLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+
+/** A bounty created by a hunter. The role is a fallback for older payloads. */
+export function isSuggestedTask(bounty: Bounty): boolean {
+  return bounty.isSuggestedTask ?? bounty.createdByUser?.role === "HUNTER";
 }
 
 function createdAt(bounty: Bounty): number {

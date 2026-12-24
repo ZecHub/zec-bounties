@@ -43,7 +43,7 @@ const {
   validateBountyCreate,
   validateCategory,
 } = require("../helpers/validateBounty");
-const { bountyUserSelects } = require("../utils/userSelects");
+const { bountyUserSelects, isSuggestedTask } = require("../utils/userSelects");
 const { notifyNewBounty } = require("../utils/discord/discordNotify");
 // Discord bot state notice, sent when a payment is confirmed
 const { notifyBountyState } = require("../utils/discord/discordAssignWebhook");
@@ -1105,8 +1105,10 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
       bountyUserSelects({ isAuthed, isAdmin });
 
     const publicUserSelect = { ...assigneeUserSelect, profileVisibility: true };
+    // role only feeds isSuggestedTask below; redactUser strips it.
     const publicCreatedBySelect = {
       ...createdByUserSelect,
+      role: true,
       profileVisibility: true,
     };
 
@@ -1129,6 +1131,7 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const data = bounties.map((b) => ({
       ...b,
+      isSuggestedTask: isSuggestedTask(b),
       assigneeUser: redactUser(b.assigneeUser),
       createdByUser: redactUser(b.createdByUser),
       assignees: Array.isArray(b.assignees)
