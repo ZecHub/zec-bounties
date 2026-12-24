@@ -27,10 +27,13 @@ export default function AdminLeaderboardPage() {
     fetchLeaderboard({ timeRange, chain: "MAIN", limit: 25 });
   }, [timeRange]);
 
-  const isMe = (entry: (typeof leaderboard)[number]) =>
+  // The API returns rows already sorted, so the rank is the position.
+  const ranked = leaderboard.map((entry, i) => ({ ...entry, rank: i + 1 }));
+
+  const isMe = (entry: (typeof ranked)[number]) =>
     currentUser?.id === entry.id;
 
-  const myEntry = leaderboard.find(isMe);
+  const myEntry = ranked.find(isMe);
 
   // `zec` is the raw ZEC amount; alternates with USD when a price is available.
   const formatEarned = (zec: number | null) =>
@@ -38,7 +41,7 @@ export default function AdminLeaderboardPage() {
       ? "—"
       : `${zec.toLocaleString(undefined, { maximumFractionDigits: 4 })} ZEC`;
 
-  const displayNameFor = (entry: (typeof leaderboard)[number]) =>
+  const displayNameFor = (entry: (typeof ranked)[number]) =>
     entry.nickname || entry.name;
 
   // First 4 characters (Array.from keeps emoji/surrogate pairs intact).
@@ -92,7 +95,7 @@ export default function AdminLeaderboardPage() {
                 <span className="font-bold text-primary">#{myEntry.rank}</span>{" "}
                 <span className="hidden md:inline">
                   {" "}
-                  with {myEntry.points == null ? "—" : myEntry.points.toLocaleString()} pts
+                  with {myEntry.completed.toLocaleString()} completed
                 </span>
               </p>
             ) : currentUser ? (
@@ -118,7 +121,7 @@ export default function AdminLeaderboardPage() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-                {leaderboard.slice(0, 3).map((entry) => {
+                {ranked.slice(0, 3).map((entry) => {
                   const mine = isMe(entry);
                   return (
                     <Card
@@ -190,11 +193,10 @@ export default function AdminLeaderboardPage() {
                           <BadgeIcons
                             completed={entry.completed ?? 0}
                             badges={entry.badges}
-                            role={entry.role}
                           />
                         </div>
                         <div className="text-2xl font-black text-primary">
-                          {formatEarned(entry.earned)}
+                          {formatEarned(entry.totalEarned)}
                         </div>
                         <p className="text-[10px] uppercase tracking-tighter text-muted-foreground">
                           Total Earnings
@@ -211,7 +213,7 @@ export default function AdminLeaderboardPage() {
                     <Trophy className="h-5 w-5 text-primary" /> Active Standings
                   </CardTitle>
                   <CardDescription className="flex items-center gap-1 flex-wrap">
-                    Rankings based on total earnings and bounties completed
+                    Rankings based on bounties completed, then total earnings
                     <span className="inline-flex items-center gap-1 ml-2 text-xs">
                       <Lock className="h-3 w-3" /> Other hunters' identities are
                       private
@@ -220,7 +222,7 @@ export default function AdminLeaderboardPage() {
                 </CardHeader>
                 <CardContent className="p-0">
                   <div className="divide-y">
-                    {leaderboard.map((entry) => {
+                    {ranked.map((entry) => {
                       const mine = isMe(entry);
                       return (
                         <div
@@ -277,7 +279,6 @@ export default function AdminLeaderboardPage() {
                                 <BadgeIcons
                                   completed={entry.completed ?? 0}
                                   badges={entry.badges}
-                                  role={entry.role}
                                 />
                               </span>
                               <span className="flex items-center gap-1">
@@ -288,7 +289,7 @@ export default function AdminLeaderboardPage() {
                           </div>
                           <div className="text-right shrink-0">
                             <p className="font-bold tabular-nums">
-                              {formatEarned(entry.earned)}
+                              {formatEarned(entry.totalEarned)}
                             </p>
                             <p className="text-[10px] text-muted-foreground font-mono">
                               TOTAL EARNED
