@@ -49,16 +49,21 @@ export type StepUpPurpose =
   | { purpose: "recover"; accountName: string }
   | { purpose: "request" }
   | { purpose: "enroll" }
-  | { purpose: "revoke"; keyId: string };
+  | { purpose: "revoke"; keyId: string }
+  | { purpose: "address"; field: PayoutAddressField; address: string };
+
+export type PayoutAddressField = "z_address" | "UA_address";
 
 const contextOf = (p: StepUpPurpose) =>
   p.purpose === "recover"
     ? `recover:${p.accountName}`
     : p.purpose === "revoke"
       ? `revoke:${p.keyId}`
-      : p.purpose === "request"
-        ? "request-otp"
-        : "enroll";
+      : p.purpose === "address"
+        ? `address:${p.field}:${p.address}`
+        : p.purpose === "request"
+          ? "request-otp"
+          : "enroll";
 
 // Asks the server for a challenge, checks it really is the hash of a message for
 // THIS action (so a hostile or buggy server cannot get a signature for another
@@ -82,6 +87,21 @@ export async function signRecoveryStepUp(
 
   const assertion = await startAuthentication({ optionsJSON: options });
   return { challengeId, assertion };
+}
+
+// Changing a payout address needs a signature for that exact address once the
+// account has a recovery passkey. No passkey yet: returns undefined and the
+// change goes through as before (the owner still gets the email alert).
+export async function signAddressStepUp(
+  field: PayoutAddressField,
+  address: string,
+): Promise<{ challengeId: string; assertion: unknown } | undefined> {
+  try {
+    return await signRecoveryStepUp({ purpose: "address", field, address });
+  } catch (e) {
+    if (e instanceof PasskeyRequiredError) return undefined;
+    throw e;
+  }
 }
 
 export const listRecoveryPasskeys = async (): Promise<RecoveryPasskey[]> =>

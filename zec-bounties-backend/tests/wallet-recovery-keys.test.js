@@ -296,3 +296,55 @@ test("a user cannot remove someone else's key", async () => {
     (e) => e.status === 404,
   );
 });
+
+// ── step-up for changing a payout address ──
+const ZNEW = "zs1" + "p".repeat(75);
+const ZOTHER = "zs1" + "r".repeat(75);
+
+test("address step-up: with no active key there is nothing to check", async () => {
+  const { prisma, mod } = setup({ keys: [] });
+  const gated = await mod.requireStepUpIfEnrolled(
+    prisma, "u1", mod.contexts.address("z_address", ZNEW), undefined,
+  );
+  assert.equal(gated, false);
+});
+
+test("address step-up: an active key means a missing signature is refused", async () => {
+  const { prisma, mod } = setup({ keys: [activeKey()] });
+  await assert.rejects(
+    () => mod.requireStepUpIfEnrolled(prisma, "u1", mod.contexts.address("z_address", ZNEW), undefined),
+    (e) => e.status === 403 && e.code === "STEP_UP_REQUIRED",
+  );
+});
+
+test("address step-up: a valid signature for that exact address passes", async () => {
+  const { prisma, mod } = setup({ keys: [activeKey()] });
+  const ctx = mod.contexts.address("z_address", ZNEW);
+  const { challengeId } = await mod.issueChallenge(prisma, "u1", ctx);
+  const gated = await mod.requireStepUpIfEnrolled(prisma, "u1", ctx, {
+    challengeId, assertion: assertionFor(),
+  });
+  assert.equal(gated, true);
+});
+
+test("address step-up: a signature for one address cannot move payouts to another", async () => {
+  const { prisma, mod, calls } = setup({ keys: [activeKey()] });
+  const { challengeId } = await mod.issueChallenge(
+    prisma, "u1", mod.contexts.address("z_address", ZNEW),
+  );
+  await assert.rejects(
+    () => mod.requireStepUpIfEnrolled(prisma, "u1", mod.contexts.address("z_address", ZOTHER), {
+      challengeId, assertion: assertionFor(),
+    }),
+    (e) => e.status === 400,
+  );
+  assert.equal(calls.verify.length, 0);
+  // Nor can a signature for the shielded field cover the unified one.
+  const second = await mod.issueChallenge(prisma, "u1", mod.contexts.address("z_address", ZNEW));
+  await assert.rejects(
+    () => mod.requireStepUpIfEnrolled(prisma, "u1", mod.contexts.address("UA_address", ZNEW), {
+      challengeId: second.challengeId, assertion: assertionFor(),
+    }),
+    (e) => e.status === 400,
+  );
+});
