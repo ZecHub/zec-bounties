@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { holidayNow } from "@/lib/holiday-clock";
 
 /* ------------------------------------------------------------------ */
 /* Season                                                              */
@@ -9,11 +10,9 @@ import { useEffect, useState } from "react";
 /** Set to false to force the regular loader all year. */
 const ENABLE_CHRISTMAS_LOADER = true;
 
-/** Dec 1 – Jan 6 (local time). Adjust to taste. */
-export function isChristmasSeason(date = new Date()): boolean {
-  const m = date.getMonth(); // 0 = Jan
-  const d = date.getDate();
-  return m === 11 || (m === 0 && d <= 6);
+/** Dec 1 – Dec 31 (local time): Christmas hands over to New Year at midnight. */
+export function isChristmasSeason(date = holidayNow()): boolean {
+  return date.getMonth() === 11;
 }
 
 const GOLD = "#f4b728";

@@ -7,3 +7,4 @@ export { SyncStatusMenu } from "./sync-status-menu";
 export { RescanButton } from "./rescan-button";
 export { WalletBalanceGroup } from "./wallet-balance-group";
 export { RoleToggleButton } from "./role-toggle-button";
+export { ZecPrice } from "./zec-price";

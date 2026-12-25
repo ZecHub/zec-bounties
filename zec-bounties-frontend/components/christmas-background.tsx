@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useChristmasSeason } from "@/components/layout/navbar-christmas";
 
 /**
  * Christmas background: falling snowflakes + drifting Zcash coins.
@@ -86,6 +87,7 @@ export function ChristmasBackground({
   coinCount?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const christmas = useChristmasSeason();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -320,7 +322,9 @@ export function ChristmasBackground({
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [snowCount, coinCount]);
+  }, [snowCount, coinCount, christmas]);
+
+  if (!christmas) return null;
 
   return (
     <canvas
