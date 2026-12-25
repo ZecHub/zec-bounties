@@ -1695,7 +1695,7 @@ function OverviewTab({
                       href={link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="..."
+                      className="flex items-center gap-1.5 text-xs text-primary hover:underline break-all pl-[42px] ml-[14px]"
                     >
                       <ExternalLink className="w-3 h-3 flex-shrink-0" />
                       {link}
