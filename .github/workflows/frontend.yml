@@ -79,6 +79,10 @@ jobs:
         if: steps.changes.outputs.skip != 'true'
         run: node --test tests/team-status-menu.test.cjs
 
+      - name: Run team recovery gate test
+        if: steps.changes.outputs.skip != 'true'
+        run: node --test tests/team-recovery-gate.test.cjs
+
       - name: Run bounty edit form test
         if: steps.changes.outputs.skip != 'true' || steps.changes.outputs.only-edit-form == 'true'
         run: node --test tests/bounty-edit-validation.test.cjs
@@ -94,10 +98,6 @@ jobs:
       - name: Run profile link test
         if: steps.changes.outputs.skip != 'true'
         run: node --test tests/profile-href.test.cjs
-
-      - name: Run team recovery gate test
-        if: steps.changes.outputs.skip != 'true'
-        run: node --test tests/team-recovery-gate.test.cjs
 
       - name: Type check
         if: steps.changes.outputs.skip != 'true'
