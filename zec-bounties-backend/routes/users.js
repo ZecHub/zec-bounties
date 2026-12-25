@@ -103,7 +103,7 @@ async function loadChainStats(userId, chain, includePrivate) {
     }),
     prisma.bounty.findMany({
       where: recentCompletedWhere(userId, chain, includePrivate),
-      orderBy: { paidAt: "desc" },
+      orderBy: [{ completedAt: "desc" }, { id: "desc" }],
       take: 5,
       select: {
         id: true,
