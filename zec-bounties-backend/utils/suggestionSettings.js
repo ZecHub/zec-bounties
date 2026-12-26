@@ -21,9 +21,11 @@ async function loadSettings() {
     ? map.suggestionMode
     : DEFAULT_MODE;
   const stored = parseInt(map.suggestionThreshold, 10);
-  const threshold = Number.isNaN(stored)
-    ? DEFAULT_THRESHOLD
-    : Math.max(0, stored);
+  // Saving "closed" or "open" stores 0 as a placeholder, not as a choice.
+  const threshold =
+    Number.isNaN(stored) || (mode !== "threshold" && stored === 0)
+      ? DEFAULT_THRESHOLD
+      : Math.max(0, stored);
 
   cache = { mode, threshold };
   cacheAt = now;

@@ -43,4 +43,13 @@ describe("suggestionSettings", { skip: !hasDb }, () => {
 
     await setSuggestionSettings({ mode: "threshold", threshold: 5 });
   });
+
+  it("shows the default threshold after saving closed, which stores 0", async () => {
+    await setSuggestionSettings({ mode: "closed", threshold: 0 });
+    const s = await getSuggestionSettings();
+    assert.equal(s.mode, "closed");
+    assert.equal(s.threshold, 5);
+
+    await setSuggestionSettings({ mode: "threshold", threshold: 5 });
+  });
 });
