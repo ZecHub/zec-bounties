@@ -7,9 +7,9 @@ export const metadata: Metadata = {
     "Team role — members, shared wallet, media, verification, and posting bounties.",
 };
 
-export default function TeamsDocsPage() {
+function Introduction() {
   return (
-    <div className="space-y-8">
+    <>
       <div>
         <h1 className="text-3xl font-extrabold tracking-tight">Teams</h1>
         <p className="mt-3 text-muted-foreground text-lg">
@@ -25,30 +25,43 @@ export default function TeamsDocsPage() {
           profile.
         </p>
       </section>
+    </>
+  );
+}
 
-      <section className="space-y-3">
-        <h2 className="text-xl font-semibold">After you seal as Team</h2>
-        <ol className="list-decimal pl-5 space-y-2 text-sm text-muted-foreground">
-          <li>
-            Open{" "}
-            <Link href="/teams" className="text-primary hover:underline">
-              /teams
-            </Link>
-          </li>
-          <li>
-            Create a team (name, description, Twitter and Discord are required)
-          </li>
-          <li>
-            Invite members as OWNER, ADMIN, or MEMBER
-          </li>
-          <li>Optionally attach a funded team wallet for payouts</li>
-          <li>
-            Upload a logo and banner from Settings (PNG, JPEG, WEBP, or SVG;
-            logo 5 MB, banner 15 MB)
-          </li>
-        </ol>
-      </section>
+function TeamSetup() {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-semibold">After you seal as Team</h2>
+      <ol className="list-decimal pl-5 space-y-2 text-sm text-muted-foreground">
+        <li>
+          Open{" "}
+          <Link href="/teams" className="text-primary hover:underline">
+            /teams
+          </Link>
+        </li>
+        <li>
+          Create a team with its name, description, Twitter link and Discord
+          link. You become its <strong>Owner</strong>.
+        </li>
+        <li>
+          In <strong>Team Leaders</strong>, choose <strong>Invite leader</strong>.
+          Select someone who chose the <strong>Team</strong> account type and
+          invite them as an <strong>Admin</strong> or <strong>Member</strong>.
+        </li>
+        <li>Optionally attach a funded team wallet for payouts</li>
+        <li>
+          Upload a logo and banner from Settings (PNG, JPEG, WEBP, or SVG;
+          logo 5 MB, banner 15 MB)
+        </li>
+      </ol>
+    </section>
+  );
+}
 
+function RolesAndVerification() {
+  return (
+    <>
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Team roles</h2>
         <ul className="list-disc pl-5 space-y-2 text-sm text-muted-foreground">
@@ -71,11 +84,23 @@ export default function TeamsDocsPage() {
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Verification</h2>
         <p className="text-sm text-muted-foreground">
-          A team is verified after three different platform admins stamp it.
-          Creating a team does not verify it.
+          New teams show <strong>Pending verification</strong>. The team’s{" "}
+          <strong>Overview</strong> tab shows progress toward the three approvals,
+          each from a different platform admin. After the third approval, the
+          status changes to <strong>Verified</strong> and the team owner or an
+          admin can select <strong>New bounty</strong> in the team console.
         </p>
       </section>
+    </>
+  );
+}
 
+export default function TeamsDocsPage() {
+  return (
+    <div className="space-y-8">
+      <Introduction />
+      <TeamSetup />
+      <RolesAndVerification />
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Bounties and payouts</h2>
         <p className="text-sm text-muted-foreground">
