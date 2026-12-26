@@ -3717,6 +3717,7 @@ router.put("/:id", authenticate, async (req, res) => {
         dateCreated: true,
         title: true,
         description: true,
+        categoryId: true,
         bountyAmount: true,
         timeToComplete: true,
         isApproved: true,
@@ -3904,6 +3905,9 @@ router.put("/:id", authenticate, async (req, res) => {
       data: {
         ...(req.body.title && { title: req.body.title }),
         ...(req.body.description && { description: req.body.description }),
+        ...(req.body.categoryId !== undefined && {
+          categoryId: req.body.categoryId || null,
+        }),
         ...(req.body.bountyAmount !== undefined && {
           bountyAmount: Number(req.body.bountyAmount),
         }),
@@ -3945,6 +3949,8 @@ router.put("/:id", authenticate, async (req, res) => {
       },
     });
 
+    const categoryChanged =
+      req.body.categoryId !== undefined && updated.categoryId !== existing.categoryId;
     await broadcastBountyEvent(
       "bounty_updated",
       updated,
@@ -3967,6 +3973,7 @@ router.put("/:id", authenticate, async (req, res) => {
       ].filter((k) =>
         k === "chain" ? chainChanged : req.body[k] !== undefined,
       );
+      if (categoryChanged) edited.push("categoryId");
       const entries = [];
       if (approvalChanged)
         entries.push({ type: req.body.isApproved ? "APPROVED" : "UNAPPROVED" });
@@ -4008,6 +4015,9 @@ router.put("/:id", authenticate, async (req, res) => {
         req.body.description !== existing.description
       ) {
         changes.push(`Description updated`);
+      }
+      if (categoryChanged) {
+        changes.push(updated.categoryId ? "Category updated" : "Category removed");
       }
       if (
         bountyAmount !== undefined &&
