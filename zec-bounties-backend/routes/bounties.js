@@ -604,11 +604,22 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   }
 });
 
+// A reviewer's note on a pending suggestion is for its creator and reviewers.
+const hidePendingReviewReason = (bounty) =>
+  bounty.suggestionReviewStatus === "PENDING"
+    ? { ...bounty, suggestionReviewReason: null }
+    : bounty;
+
 function buildBountyListInclude({ isAuthed, isAdmin }) {
   const { user: assigneeSelect, createdByUser: createdBySelect } =
     bountyUserSelects({ isAuthed, isAdmin });
   const publicUserSelect = { ...assigneeSelect, profileVisibility: true };
-  const publicCreatedBySelect = { ...createdBySelect, profileVisibility: true };
+  // role only feeds isSuggestedTask below; redactUser strips it.
+  const publicCreatedBySelect = {
+    ...createdBySelect,
+    role: true,
+    profileVisibility: true,
+  };
 
   return {
     assignees: { include: { user: { select: publicUserSelect } } },
@@ -618,10 +629,11 @@ function buildBountyListInclude({ isAuthed, isAdmin }) {
   };
 }
 
-function redactBountyListRows(bounties, { isAdmin }) {
+function redactBountyListRows(bounties, { isAdmin, userId = null }) {
   const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
   return bounties.map((b) => ({
-    ...b,
+    ...(isAdmin || b.createdBy === userId ? b : hidePendingReviewReason(b)),
+    isSuggestedTask: isSuggestedTask(b),
     assigneeUser: redactUser(b.assigneeUser),
     createdByUser: redactUser(b.createdByUser),
     assignees: Array.isArray(b.assignees)
@@ -641,12 +653,6 @@ const OPEN_SUGGESTION_WHERE = {
   createdByUser: { role: "HUNTER" },
   OR: [{ teamId: null }, { team: { isPrivate: false } }],
 };
-
-// A reviewer's note on a pending suggestion is for its creator and reviewers.
-const hidePendingReviewReason = (bounty) =>
-  bounty.suggestionReviewStatus === "PENDING"
-    ? { ...bounty, suggestionReviewReason: null }
-    : bounty;
 
 // Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
 // through the same chain, visibility and audience filters.
@@ -835,23 +841,6 @@ const listBounties =
       const cached = await getCache(cacheKey);
       if (cached) return res.json(cached);
 
-      const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
-        bountyUserSelects({ isAuthed, isAdmin });
-
-      // Include profileVisibility so private profile fields can be
-      // redacted before returning or caching the response.
-      const publicUserSelect = {
-        ...assigneeUserSelect,
-        profileVisibility: true,
-      };
-
-      // role only feeds isSuggestedTask below; redactUser strips it.
-      const publicCreatedBySelect = {
-        ...createdByUserSelect,
-        role: true,
-        profileVisibility: true,
-      };
-
       // ------------------------------------------------------------
       // Fetch the requested page and matching total in parallel
       // ------------------------------------------------------------
@@ -861,26 +850,7 @@ const listBounties =
           skip: (page - 1) * limit,
           take: limit,
           orderBy: { dateCreated: "desc" },
-          include: {
-            assignees: {
-              include: {
-                user: { select: publicUserSelect },
-              },
-            },
-            assigneeUser: {
-              select: publicUserSelect,
-            },
-            createdByUser: {
-              select: publicCreatedBySelect,
-            },
-            team: {
-              select: {
-                id: true,
-                name: true,
-                logo: true,
-              },
-            },
-          },
+          include: buildBountyListInclude({ isAuthed, isAdmin }),
         }),
 
         prisma.bounty.count({ where }),
@@ -889,20 +859,7 @@ const listBounties =
       // ------------------------------------------------------------
       // Redact user profiles
       // ------------------------------------------------------------
-      const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
-
-      const data = bounties.map((b) => ({
-        ...(isAdmin || b.createdBy === userId ? b : hidePendingReviewReason(b)),
-        isSuggestedTask: isSuggestedTask(b),
-        assigneeUser: redactUser(b.assigneeUser),
-        createdByUser: redactUser(b.createdByUser),
-        assignees: Array.isArray(b.assignees)
-          ? b.assignees.map((a) => ({
-              ...a,
-              user: redactUser(a.user),
-            }))
-          : b.assignees,
-      }));
+      const data = redactBountyListRows(bounties, { isAdmin, userId });
 
       const result = { data, total, page, limit };
 
@@ -977,7 +934,7 @@ router.get("/applicable", authenticate, async (req, res) => {
     ]);
 
     res.json({
-      data: redactBountyListRows(bounties, { isAdmin }),
+      data: redactBountyListRows(bounties, { isAdmin, userId: user.id }),
       total,
       page,
       limit,
