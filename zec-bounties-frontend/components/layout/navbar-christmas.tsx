@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { isChristmasSeason } from "@/components/loader";
+import { holidayNow } from "@/lib/holiday-clock";
 
 /** Set to false to switch all navbar Christmas decorations off. */
 const ENABLE_NAVBAR_CHRISTMAS = true;
@@ -14,7 +15,14 @@ const BULB_COUNT = 44;
 export function useChristmasSeason(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
-    setOn(ENABLE_NAVBAR_CHRISTMAS && isChristmasSeason());
+    const update = () => setOn(ENABLE_NAVBAR_CHRISTMAS && isChristmasSeason());
+    update();
+    // On New Year's Eve, drop the decorations at midnight without a reload
+    const now = holidayNow();
+    const left = new Date(now.getFullYear() + 1, 0, 1).getTime() - now.getTime();
+    if (left > 86_400_000) return;
+    const id = setTimeout(update, left + 50);
+    return () => clearTimeout(id);
   }, []);
   return on;
 }

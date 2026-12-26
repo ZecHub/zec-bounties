@@ -21,6 +21,8 @@ model User {
   email                String?              @unique
   emailNotifications   Boolean             @default(true)
   password             String?
+  // Bumped to end every session this user has (see POST /auth/logout-all).
+  tokenVersion         Int                 @default(0)
   nickname             String?             @unique
   role                 UserRole            @default(CLIENT)
   createdAt            DateTime            @default(now())

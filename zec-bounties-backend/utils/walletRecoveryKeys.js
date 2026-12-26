@@ -28,6 +28,9 @@ const contexts = {
   enroll: () => "enroll",
   requestOtp: () => "request-otp",
   revoke: (keyId) => `revoke:${keyId}`,
+  // Changing where payouts go. The address is part of what is signed, so a
+  // signature for one address can never be reused for another.
+  address: (field, address) => `address:${field}:${address}`,
 };
 
 function messageFor({ userId, context, nonce }) {
@@ -185,6 +188,28 @@ async function consumeAssertion(
   return { keyId: keyRow.id };
 }
 
+// Passkey gate for an action that is only protected once the owner has set up
+// a recovery passkey. No active key: nothing to check (the caller still sends
+// its email alert). An active key: the request must carry a fresh signature for
+// exactly this action, so a stolen session token alone is not enough.
+async function requireStepUpIfEnrolled(prisma, userId, context, stepUp) {
+  if (!(await hasActiveKey(prisma, userId))) return false;
+  if (!stepUp || typeof stepUp !== "object")
+    throw httpError(
+      403,
+      "Confirm with your passkey to change your payout address",
+      "STEP_UP_REQUIRED",
+    );
+  await consumeAssertion(
+    prisma,
+    userId,
+    context,
+    stepUp.challengeId,
+    stepUp.assertion,
+  );
+  return true;
+}
+
 // ── Enrolment / revocation ──
 async function beginEnrollment(db, user) {
   const existing = await db.walletRecoveryKey.findMany({
@@ -315,6 +340,7 @@ module.exports = {
   listKeys,
   issueChallenge,
   consumeAssertion,
+  requireStepUpIfEnrolled,
   beginEnrollment,
   finishEnrollment,
   revokeKey,

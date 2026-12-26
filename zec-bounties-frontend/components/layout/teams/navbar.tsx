@@ -49,6 +49,7 @@ import {
   useRescanCooldown,
   confirmedTotal,
   fmt,
+  ZecPrice,
 } from "@/components/layout/nav-parts";
 import {
   NavbarChristmasDecor,
@@ -181,7 +182,9 @@ export function TeamNavbar({
               href={currentUser ? "/teams" : "/"}
               className="transition-colors hover:text-primary"
             >
-              <span className="hidden sm:inline">ZEC Bounties</span>
+              <span className="hidden whitespace-nowrap font-mono text-sm sm:inline sam:text-base imd:text-xl">
+                ZEC Bounties
+              </span>
             </Link>
           </div>
 
@@ -213,6 +216,7 @@ export function TeamNavbar({
 
           {/* Desktop Right Side */}
           <div className="hidden xl:flex items-center gap-3 ml-auto">
+            <ZecPrice />
             <div className="relative max-w-sm">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -318,6 +322,7 @@ export function TeamNavbar({
 
           {/* Mobile Right Side */}
           <div className="flex xl:hidden items-center gap-1 ml-auto">
+            <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"
               size="icon"
@@ -343,6 +348,7 @@ export function TeamNavbar({
                   <SheetTitle>Menu</SheetTitle>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
+                  <ZecPrice className="imd:hidden" />
                   <div className="relative">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input

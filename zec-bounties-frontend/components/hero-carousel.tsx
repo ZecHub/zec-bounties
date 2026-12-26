@@ -6,8 +6,17 @@ import { RxDiscordLogo } from "react-icons/rx";
 import { discordInviteUrl } from "@/lib/configENV";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Ban, Compass, Gift, Plus, Trophy } from "lucide-react";
+import { Ban, Compass, Gift, PartyPopper, Plus, Trophy } from "lucide-react";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
+import { useChristmasSeason } from "@/components/layout/navbar-christmas";
+import {
+  NewYearCountdown,
+  NewYearFact,
+  useNewYearPhase,
+} from "@/components/new-year-slide";
+import { replayNewYear } from "@/components/new-year-celebration";
+import { newYearTarget } from "@/lib/new-year";
+import { holidayNow } from "@/lib/holiday-clock";
 
 interface Slide {
   id: string;
@@ -15,7 +24,7 @@ interface Slide {
   title: string;
   description: string;
   gradient: string;
-  theme?: "christmas";
+  theme?: "christmas" | "newyear";
   cta: {
     label: string;
     href?: string;
@@ -29,9 +38,6 @@ const AUTOPLAY_INTERVAL = 6000;
 const DRAG_START_THRESHOLD = 6;
 const SWIPE_THRESHOLD = 120;
 const SWIPE_MAX_FRACTION = 0.35;
-
-/** Flip to false after the holidays to drop the Christmas slide. */
-const SHOW_CHRISTMAS = true;
 
 const GOLD = "#f4b728";
 const ZEC_GLYPH_PATH =
@@ -164,7 +170,7 @@ function ZecBauble({ className = "" }: { className?: string }) {
 function useDaysToChristmas() {
   const [days, setDays] = useState<number | null>(null);
   useEffect(() => {
-    const now = new Date();
+    const now = holidayNow();
     let target = new Date(now.getFullYear(), 11, 25);
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (today.getTime() > target.getTime()) {
@@ -181,6 +187,8 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
   const taskCreationBlocked = useTaskCreationBlocked();
   const router = useRouter();
   const daysToChristmas = useDaysToChristmas();
+  const showChristmas = useChristmasSeason();
+  const newYear = useNewYearPhase();
   const [isPaused, setIsPaused] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -272,16 +280,44 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
     },
   };
 
-  const slides: Slide[] = SHOW_CHRISTMAS
-    ? [christmasSlide, ...baseSlides]
-    : baseSlides;
+  const newYearSlide = (): Slide => {
+    const year = newYearTarget(holidayNow());
+    const celebrating = newYear === "celebrate";
+    return {
+      id: "newyear",
+      eyebrow: celebrating ? "Happy New Year, Zcashers" : "New Year countdown",
+      title: celebrating ? `Welcome to ${year}!` : `Counting down to ${year}`,
+      description: celebrating
+        ? "Thank you for building with us. Start the year with a fresh bounty."
+        : "Wherever you are, we're counting to your midnight. Be here for the fireworks.",
+      gradient: "from-[#0b1026] via-[#1e1b4b] to-[#3b0764]",
+      theme: "newyear",
+      cta: celebrating
+        ? {
+            label: "Replay the fireworks",
+            onClick: replayNewYear,
+            icon: <PartyPopper className="h-4 w-4" />,
+          }
+        : {
+            label: "Browse bounties",
+            href: "#bounties",
+            icon: <Trophy className="h-4 w-4" />,
+          },
+    };
+  };
+
+  const slides: Slide[] = [
+    ...(newYear !== "off" ? [newYearSlide()] : []),
+    ...(showChristmas ? [christmasSlide] : []),
+    ...baseSlides,
+  ];
 
   const count = slides.length;
   // [last clone, ...real slides, first clone]
   const extended = [slides[count - 1], ...slides, slides[0]];
   const active = ((pos % count) + count) % count; // for the dots
   const onClone = pos < 0 || pos >= count; // waiting for the snap
-  const activeIsChristmas = slides[active]?.theme === "christmas";
+  const activeIsFestive = slides[active]?.theme !== undefined;
 
   const next = useCallback(() => {
     if (onClone) return;
@@ -309,6 +345,12 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
       setPos(pos < 0 ? count - 1 : 0);
     }
   };
+
+  // Seasonal slides come and go; restart so pos never points past the end
+  useEffect(() => {
+    setAnimate(false);
+    setPos(0);
+  }, [count]);
 
   // Re-enable the transition shortly after a snap
   useEffect(() => {
@@ -400,7 +442,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
       onClickCapture={handleClickCapture}
       onDragStart={(e) => e.preventDefault()}
     >
-      {SHOW_CHRISTMAS && <ChristmasStyles />}
+      {showChristmas && <ChristmasStyles />}
 
       {/* Sliding track — includes one clone slide at each end */}
       <div
@@ -417,7 +459,8 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
       >
         {extended.map((slide, i) => {
           const xmas = slide.theme === "christmas";
-          const ctaClass = xmas
+          const festive = slide.theme !== undefined;
+          const ctaClass = festive
             ? "rounded-full bg-[#f4b728] font-semibold text-black shadow-lg shadow-[#f4b728]/30 hover:bg-[#f7c54f]"
             : "rounded-full shadow-lg shadow-primary/20";
 
@@ -451,7 +494,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                 <div className="max-w-xl space-y-3">
                   <span
                     className={`inline-block rounded-full border px-3 py-1 text-xs font-semibold ${
-                      xmas
+                      festive
                         ? "border-[#f4b728]/40 bg-[#f4b728]/15 text-[#f4b728]"
                         : "border-primary/20 bg-primary/10 text-primary"
                     }`}
@@ -460,19 +503,19 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                   </span>
                   <h2
                     className={`text-2xl font-extrabold tracking-tight imd:text-4xl ${
-                      xmas ? "text-white" : "imd:text-3xl"
+                      festive ? "text-white" : "imd:text-3xl"
                     }`}
                   >
                     {slide.title}
                   </h2>
                   <p
                     className={`text-sm imd:text-lg ${
-                      xmas ? "text-white/80" : "text-muted-foreground"
+                      festive ? "text-white/80" : "text-muted-foreground"
                     }`}
                   >
                     {slide.description}
                   </p>
-                  {xmas && daysToChristmas !== null && (
+                  {xmas && daysToChristmas !== null && daysToChristmas <= 24 && (
                     <span className="inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15">
                       <span className="text-sm">🎄</span>
                       {daysToChristmas === 0
@@ -482,9 +525,17 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                           } until Christmas`}
                     </span>
                   )}
+                  {slide.theme === "newyear" && <NewYearCountdown />}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-3 pb-2 imd:pb-0">
+                <div
+                  className={`flex shrink-0 gap-3 pb-2 imd:pb-0 ${
+                    slide.theme === "newyear"
+                      ? "flex-col items-start imd:items-end"
+                      : "items-center"
+                  }`}
+                >
+                  {slide.theme === "newyear" && <NewYearFact />}
                   {slide.cta.href && !slide.cta.onClick ? (
                     slide.cta.external ? (
                       <a
@@ -510,12 +561,12 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                     <Button
                       onClick={() => handleCtaClick(slide)}
                       title={
-                        slide.cta.onClick && taskCreationBlocked
+                        slide.id === "create" && taskCreationBlocked
                           ? "An admin has disabled task creation for your account"
                           : undefined
                       }
                       className={`${ctaClass} ${
-                        slide.cta.onClick && taskCreationBlocked
+                        slide.id === "create" && taskCreationBlocked
                           ? "opacity-50"
                           : ""
                       }`}
@@ -541,10 +592,10 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
             aria-label={`Go to slide ${i + 1}`}
             className={`h-1.5 rounded-full transition-all ${
               i === active
-                ? activeIsChristmas
+                ? activeIsFestive
                   ? "w-6 bg-[#f4b728]"
                   : "w-6 bg-primary"
-                : activeIsChristmas
+                : activeIsFestive
                   ? "w-1.5 bg-white/40 hover:bg-white/70"
                   : "w-1.5 bg-primary/25 hover:bg-primary/40"
             }`}

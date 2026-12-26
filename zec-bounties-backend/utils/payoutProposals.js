@@ -16,6 +16,13 @@ const PAYOUT_THRESHOLD = Number(process.env.PAYOUT_THRESHOLD || 3);
 const PAYOUT_DELAY_MS =
   Number(process.env.PAYOUT_DELAY_MINUTES ?? 30) * 60 * 1000;
 
+// OFAC screening applies to the person being paid. With OFAC_ENFORCE=1 a payout
+// to anyone an admin has not marked as checked is refused. Off by default so
+// switching it on is a deliberate step, after the existing recipients have
+// been reviewed in the admin console.
+const ofacBlocked = (user) =>
+  process.env.OFAC_ENFORCE === "1" && !!user && user.ofacVerified !== true;
+
 const toZat = (amount) => BigInt(Math.round(Number(amount) * 1e8));
 
 const addressFor = (user, chain) =>
@@ -207,6 +214,11 @@ async function loadDecidedProposals(db, bounties, userId) {
       );
     });
 
+    if (items.some((i) => ofacBlocked(byId.get(i.bountyId)?.assigneeUser))) {
+      reject(p, "A recipient has not passed the OFAC check");
+      continue;
+    }
+
     const matches =
       items.length > 0 &&
       eligibleNow.includes(p.executorId) &&
@@ -303,6 +315,7 @@ module.exports = {
   PAYOUT_DELAY_MS,
   toZat,
   addressFor,
+  ofacBlocked,
   itemFor,
   getEligibleApprovers,
   isApprover,

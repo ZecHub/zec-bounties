@@ -35,6 +35,7 @@ import { bountyUpdatedAt, mergeBounty } from "./bounty-merge";
 import { signPayoutVote } from "./payout-passkeys";
 import {
   PasskeyRequiredError,
+  signAddressStepUp,
   signRecoveryStepUp,
 } from "./wallet-recovery-passkeys";
 import { signRecoveryApproval } from "./recovery-passkeys";
@@ -4069,10 +4070,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) return;
 
     try {
+      const stepUp = await signAddressStepUp("z_address", z_address);
       const res = await fetch(`${backendUrl}/auth/update-zaddress`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ z_address }),
+        body: JSON.stringify({ z_address, stepUp }),
       });
 
       if (!res.ok) {
@@ -4153,10 +4155,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const uaAddressUpdate = async (UA_address: string) => {
     if (!currentUser) return;
     try {
+      const stepUp = await signAddressStepUp("UA_address", UA_address);
       const res = await fetch(`${backendUrl}/auth/update-ua-address`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ UA_address }),
+        body: JSON.stringify({ UA_address, stepUp }),
       });
       if (!res.ok) {
         const err = await res.json();

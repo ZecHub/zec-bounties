@@ -44,6 +44,7 @@ const {
   USER_SELECT_FULL,
   USER_SELECT_WITH_ROLE,
   bountyUserSelects,
+  isSuggestedTask,
   USER_SELECT_BASIC,
   USER_SELECT_MINIMAL,
   USER_SELECT_EXPORT,
@@ -521,7 +522,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
     const resolvedIsApproved =
       req.user.role === "ADMIN" || (team !== null && !isHunter);
 
-    const bounty = await createBountyWithQuota(
+    const created = await createBountyWithQuota(
       req.user,
       {
         data: {
@@ -566,6 +567,9 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
       },
     );
 
+    // Same flag the list routes send, so new cards filter without a refetch.
+    const bounty = { ...created, isSuggestedTask: isHunter };
+
     const recipients = await getBroadcastRecipients(bounty);
 
     logActivity(null, {
@@ -600,11 +604,22 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   }
 });
 
+// A reviewer's note on a pending suggestion is for its creator and reviewers.
+const hidePendingReviewReason = (bounty) =>
+  bounty.suggestionReviewStatus === "PENDING"
+    ? { ...bounty, suggestionReviewReason: null }
+    : bounty;
+
 function buildBountyListInclude({ isAuthed, isAdmin }) {
   const { user: assigneeSelect, createdByUser: createdBySelect } =
     bountyUserSelects({ isAuthed, isAdmin });
   const publicUserSelect = { ...assigneeSelect, profileVisibility: true };
-  const publicCreatedBySelect = { ...createdBySelect, profileVisibility: true };
+  // role only feeds isSuggestedTask below; redactUser strips it.
+  const publicCreatedBySelect = {
+    ...createdBySelect,
+    role: true,
+    profileVisibility: true,
+  };
 
   return {
     assignees: { include: { user: { select: publicUserSelect } } },
@@ -614,10 +629,11 @@ function buildBountyListInclude({ isAuthed, isAdmin }) {
   };
 }
 
-function redactBountyListRows(bounties, { isAdmin }) {
+function redactBountyListRows(bounties, { isAdmin, userId = null }) {
   const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
   return bounties.map((b) => ({
-    ...b,
+    ...(isAdmin || b.createdBy === userId ? b : hidePendingReviewReason(b)),
+    isSuggestedTask: isSuggestedTask(b),
     assigneeUser: redactUser(b.assigneeUser),
     createdByUser: redactUser(b.createdByUser),
     assignees: Array.isArray(b.assignees)
@@ -627,6 +643,16 @@ function redactBountyListRows(bounties, { isAdmin }) {
 }
 
 const OPEN_ALL_CAP = 1000;
+
+// A hunter's suggestion is saved private until it is approved, and approval
+// moves it straight to IN_PROGRESS. So everyone may see it while it is still
+// TO_DO, or it would never appear among open bounties. Suggestions to private
+// teams stay hidden.
+const OPEN_SUGGESTION_WHERE = {
+  status: "TO_DO",
+  createdByUser: { role: "HUNTER" },
+  OR: [{ teamId: null }, { team: { isPrivate: false } }],
+};
 
 // Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
 // through the same chain, visibility and audience filters.
@@ -690,6 +716,9 @@ const listBounties =
                 isPrivate: false,
                 OR: [{ teamId: null }, { team: { isPrivate: false } }],
               },
+
+              // Suggestions still waiting for approval.
+              OPEN_SUGGESTION_WHERE,
 
               // Creators can see their own individually private bounties.
               ...(userId
@@ -771,6 +800,7 @@ const listBounties =
               { suggestionReviewStatus: null },
               { suggestionReviewStatus: { not: "PENDING" } },
               ...(userId ? [{ createdBy: userId }] : []),
+              OPEN_SUGGESTION_WHERE,
             ],
           };
 
@@ -804,7 +834,7 @@ const listBounties =
           status: forcedStatus ?? "",
           viewer: isAdmin ? "admin" : (userId ?? "anon"),
           user: userTerm || "",
-          scope: adminScope ? "platform" : "feed",
+          scope: adminScope ? "platform" : "feed+suggestions",
         },
       )}`;
 
@@ -829,7 +859,7 @@ const listBounties =
       // ------------------------------------------------------------
       // Redact user profiles
       // ------------------------------------------------------------
-      const data = redactBountyListRows(bounties, { isAdmin });
+      const data = redactBountyListRows(bounties, { isAdmin, userId });
 
       const result = { data, total, page, limit };
 
@@ -904,7 +934,7 @@ router.get("/applicable", authenticate, async (req, res) => {
     ]);
 
     res.json({
-      data: redactBountyListRows(bounties, { isAdmin }),
+      data: redactBountyListRows(bounties, { isAdmin, userId: user.id }),
       total,
       page,
       limit,
@@ -1839,7 +1869,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
     console.error("Error submitting work:", error);
     res
       .status(500)
-      .json({ error: "Failed to submit work", details: error.message });
+      .json({ error: "Failed to submit work" });
   }
 });
 
@@ -1869,7 +1899,7 @@ router.get("/my-submissions", authenticate, async (req, res) => {
     res.json(submissions);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2540,7 +2570,7 @@ router.get("/users/full", authenticate, isAdmin, async (req, res) => {
     await setCache(cacheKey, users, TTL.USERS);
     res.json(users);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2607,10 +2637,14 @@ router.patch("/switch-role", authenticate, async (req, res) => {
         isManOfSteel: true,
         z_address: true,
         UA_address: true,
+        tokenVersion: true,
       },
     });
     await invalidateUserDirectory();
+    // The new token must carry the user's current tokenVersion; it is not
+    // part of the user the client sees.
     const token = signSessionToken(updated);
+    delete updated.tokenVersion;
     res.json({ user: updated, token });
   } catch (error) {
     console.error("Failed to switch role:", error);
@@ -2643,7 +2677,7 @@ router.get("/my-applications", authenticate, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2671,7 +2705,7 @@ router.get("/all-applications", authenticate, isAdmin, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2816,7 +2850,7 @@ router.get("/:bountyId/applications", authenticate, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -3031,7 +3065,7 @@ Your application was accepted and you've been assigned to "${bountyTitle}". You 
     console.error(err);
 
     res.status(500).json({
-      error: err.message,
+      error: err.status ? err.message : "Internal server error",
     });
   }
 });
@@ -3089,7 +3123,7 @@ router.delete(
       res.json({ message: "Application withdrawn successfully" });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: err.status ? err.message : "Internal server error" });
     }
   },
 );
@@ -3158,7 +3192,7 @@ router.post("/apply", authenticate, async (req, res) => {
     res.status(201).json(application);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -3572,8 +3606,10 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
       bountyUserSelects({ isAuthed, isAdmin });
 
     const publicUserSelect = { ...userSelect, profileVisibility: true };
+    // role only feeds isSuggestedTask below; redactUser strips it.
     const publicCreatedBySelect = {
       ...createdByUserSelect,
+      role: true,
       profileVisibility: true,
     };
 
@@ -3588,13 +3624,24 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     });
 
     if (!bounty) return res.status(404).json({ error: "Bounty not found" });
-    if (!(await canViewPrivateBounty(bounty, req.user))) {
+    // Same rule as OPEN_SUGGESTION_WHERE; a private row with a team belongs to
+    // a private team, so only teamless suggestions qualify here.
+    const isOpenSuggestion =
+      bounty.status === "TO_DO" && !bounty.teamId && isSuggestedTask(bounty);
+    if (
+      !isOpenSuggestion &&
+      !(await canViewPrivateBounty(bounty, req.user))
+    ) {
       return res.status(404).json({ error: "Bounty not found" });
     }
+    const hidesReviewReason =
+      bounty.suggestionReviewStatus === "PENDING" &&
+      !(req.user && (await canManageBounty(bounty, req.user)));
 
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const redacted = {
-      ...bounty,
+      ...(hidesReviewReason ? hidePendingReviewReason(bounty) : bounty),
+      isSuggestedTask: isSuggestedTask(bounty),
       assigneeUser: redactUser(bounty.assigneeUser),
       createdByUser: redactUser(bounty.createdByUser),
       assignees: Array.isArray(bounty.assignees)

@@ -43,7 +43,7 @@ const {
   validateBountyCreate,
   validateCategory,
 } = require("../helpers/validateBounty");
-const { bountyUserSelects } = require("../utils/userSelects");
+const { bountyUserSelects, isSuggestedTask } = require("../utils/userSelects");
 const { notifyNewBounty } = require("../utils/discord/discordNotify");
 // Discord bot state notice, sent when a payment is confirmed
 const { notifyBountyState } = require("../utils/discord/discordAssignWebhook");
@@ -1105,8 +1105,10 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
       bountyUserSelects({ isAuthed, isAdmin });
 
     const publicUserSelect = { ...assigneeUserSelect, profileVisibility: true };
+    // role only feeds isSuggestedTask below; redactUser strips it.
     const publicCreatedBySelect = {
       ...createdByUserSelect,
+      role: true,
       profileVisibility: true,
     };
 
@@ -1129,6 +1131,7 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const data = bounties.map((b) => ({
       ...b,
+      isSuggestedTask: isSuggestedTask(b),
       assigneeUser: redactUser(b.assigneeUser),
       createdByUser: redactUser(b.createdByUser),
       assignees: Array.isArray(b.assignees)
@@ -2627,7 +2630,9 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({
-      error: `Failed to import team wallet: ${err.message || "unknown error"}`,
+      error: err.status
+        ? `Failed to import team wallet: ${err.message}`
+        : "Failed to import team wallet",
     });
   }
 });
@@ -2909,7 +2914,13 @@ router.post(
         },
         include: {
           assigneeUser: {
-            select: { id: true, name: true, z_address: true, UA_address: true },
+            select: {
+              id: true,
+              name: true,
+              z_address: true,
+              UA_address: true,
+              ofacVerified: true,
+            },
           },
         },
       });
@@ -3145,7 +3156,7 @@ router.post(
       });
     } catch (error) {
       console.error("Error in team authorize-payment:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
     }
   },
 );
@@ -3186,7 +3197,7 @@ router.get(
       res.json({ records: records.map(serializeTxRecord) });
     } catch (error) {
       console.error("Error fetching team payment records:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
     }
   },
 );
@@ -3331,7 +3342,7 @@ router.post(
       if (outcome === "broadcast") notifyBountyState(prisma, record.bountyId);
     } catch (error) {
       console.error("Error resolving team payment record:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
     }
   },
 );
@@ -3364,7 +3375,9 @@ router.delete("/:teamId/wallet", authenticate, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({
-      error: `Failed to delete team wallet: ${err.message || "unknown error"}`,
+      error: err.status
+        ? `Failed to delete team wallet: ${err.message}`
+        : "Failed to delete team wallet",
     });
   }
 });
@@ -4033,6 +4046,8 @@ router.post(
     } catch (err) {
       console.error("Pinata team logo upload failed:", err);
 
+      // Refused file content is the uploader's to fix; anything else is ours.
+      if (err.status === 400) return res.status(400).json({ error: err.message });
       res.status(500).json({
         error: "Failed to upload team logo",
       });
@@ -4154,6 +4169,8 @@ router.post(
     } catch (err) {
       console.error("Pinata team banner upload failed:", err);
 
+      // Refused file content is the uploader's to fix; anything else is ours.
+      if (err.status === 400) return res.status(400).json({ error: err.message });
       res.status(500).json({
         error: "Failed to upload team banner",
       });
