@@ -88,6 +88,13 @@ const PAGE_SIZE = 20;
 const isAssignee = (b: Bounty, uid?: string) =>
   !!uid && (b.assignee === uid || !!b.assignees?.some((a) => a.userId === uid));
 
+/**
+ * Whether a bounty counts as this user's work. Everyone on the roster shares it
+ * while it is open; once DONE, `assignee` is the chosen winner and only they do.
+ */
+const isContribution = (b: Bounty, uid?: string) =>
+  b.status === "DONE" ? !!uid && b.assignee === uid : isAssignee(b, uid);
+
 /** Date a bounty counts toward in earnings. Falls back through whatever the API provides. */
 const earnedDate = (b: Bounty): Date | null => {
   const x = b as any;
@@ -112,7 +119,7 @@ const isEarned = (b: Bounty, uid?: string) =>
   b.status === "DONE" &&
   b.chain === "MAIN" &&
   (b.isPaid || !!b.exportedAt) &&
-  isAssignee(b, uid);
+  isContribution(b, uid);
 
 /* ───────────────────────── page ───────────────────────── */
 
@@ -146,15 +153,16 @@ export default function MyBountiesPage() {
 
   /* ── Partition: work I do vs. bounties I posted ── */
   const contributions = useMemo(
-    () => myBounties.filter((b) => isAssignee(b, uid)),
+    () => myBounties.filter((b) => isContribution(b, uid)),
     [myBounties, uid],
   );
   const created = useMemo(
-    () => myBounties.filter((b) => !isAssignee(b, uid)),
+    () =>
+      myBounties.filter((b) => b.createdBy === uid && !isContribution(b, uid)),
     [myBounties, uid],
   );
 
-  /* ── Earnings (mainnet, paid/exported, you were an assignee) ── */
+  /* ── Earnings (mainnet, paid/exported, you were the winner) ── */
   const earned = useMemo(
     () => myBounties.filter((b) => isEarned(b, uid)),
     [myBounties, uid],

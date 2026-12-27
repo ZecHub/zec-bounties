@@ -122,6 +122,7 @@ export function AdminNavbar({
   useEffect(() => {
     if (currentUser?.role === "ADMIN") {
       fetchBalance();
+      fetchSyncStatus();
     }
   }, [currentUser?.id, currentUser?.role]);
 

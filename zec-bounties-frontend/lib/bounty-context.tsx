@@ -32,6 +32,7 @@ import type {
 import { backendUrl, backendWebSpocketUrl } from "./configENV";
 import { displayName } from "./displayName";
 import { bountyUpdatedAt, mergeBounty } from "./bounty-merge";
+import { isSyncDone, SYNC_POLL_MS } from "./sync-progress";
 import { signPayoutVote } from "./payout-passkeys";
 import {
   PasskeyRequiredError,
@@ -2756,6 +2757,27 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       setPayoutRounds({});
     }
   }, [currentUser]);
+
+  // Keep an unfinished wallet sync on screen up to date until it completes.
+  useEffect(() => {
+    if (!syncStatus || isSyncDone(syncStatus)) return;
+    const timer = setTimeout(fetchSyncStatus, SYNC_POLL_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncStatus, syncStatusError]);
+
+  useEffect(() => {
+    const pending = Object.keys(teamSyncStatus).filter(
+      (id) => teamSyncStatus[id] && !isSyncDone(teamSyncStatus[id]),
+    );
+    if (pending.length === 0) return;
+    const timer = setTimeout(
+      () => pending.forEach((id) => fetchTeamSyncStatus(id)),
+      SYNC_POLL_MS,
+    );
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamSyncStatus, teamSyncStatusError]);
 
   // WebSocket connection
   useEffect(() => {
