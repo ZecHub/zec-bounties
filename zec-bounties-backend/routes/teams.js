@@ -496,14 +496,6 @@ async function getTeamDonationAddress(teamId) {
   }
 }
 
-async function isCommunityMember(teamId, userId) {
-  const fav = await prisma.teamFavorite.findUnique({
-    where: { userId_teamId: { userId, teamId } },
-    select: { userId: true },
-  });
-  return Boolean(fav);
-}
-
 // Platform ADMIN, or any leader of this team.
 
 async function requireTeamManager(req, res, next) {
@@ -1038,13 +1030,11 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
         return res.json({ data: [], total: 0, page, limit });
       }
 
+      // A private team's bounties are for its members only. Favouriting the
+      // team (community membership) is a public follow and must NOT unlock
+      // private bounties, so it does not grant access here.
       const member = await getTeamMember(teamId, userId);
-      const community =
-        !member &&
-        req.user.role === "HUNTER" &&
-        (await isCommunityMember(teamId, userId));
-
-      if (!member && !community) {
+      if (!member) {
         return res.json({ data: [], total: 0, page, limit });
       }
     }

@@ -212,14 +212,10 @@ async function canViewPrivateBounty(bounty, user) {
   });
   if (teamMember) return true;
 
-  // Community membership = favorited the team (hunters only)
-  if (user.role === "HUNTER") {
-    const fav = await prisma.teamFavorite.findUnique({
-      where: { userId_teamId: { userId: user.id, teamId: bounty.teamId } },
-      select: { userId: true },
-    });
-    return !!fav;
-  }
+  // Favouriting a team is a public "follow": POST /:teamId/favorite is open to
+  // anyone and does not check team privacy. It must NOT grant access to a
+  // private team's private bounties; only real membership (above) or an
+  // assignment does.
   return false;
 }
 
