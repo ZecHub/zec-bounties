@@ -124,6 +124,7 @@ export function TeamNavbar({
   useEffect(() => {
     if (!activeTeam || !hasTeamWallet) return;
     fetchTeamWalletBalance(activeTeam.id);
+    fetchTeamSyncStatus(activeTeam.id);
   }, [activeTeam?.id, hasTeamWallet]);
 
   const handleRefresh = async () => {
