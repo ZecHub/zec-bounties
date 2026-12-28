@@ -12,6 +12,7 @@ function loadModule(relativePath, dependencies, DateClass = Date) {
     exports: module.exports,
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "production" } },
@@ -36,6 +37,9 @@ function loadRoutes(prisma) {
   const effects = { broadcasts: [], invalidations: 0, discord: [] };
   const noOp = async () => {};
   const helpers = loadHelpers(prisma);
+  helpers.broadcastBountyEvent = async (...args) => {
+    effects.broadcasts.push(args);
+  };
   const cache = {
     getCache: async () => [],
     bumpVersion: async () => { effects.invalidations++; },

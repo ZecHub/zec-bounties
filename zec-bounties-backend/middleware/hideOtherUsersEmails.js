@@ -1,25 +1,22 @@
-// Many bounty and team routes select sensitive user fields — `email` and the
-// payout addresses `z_address` / `UA_address` — on nested user rows (creators,
-// assignees, applicants, team members, activity actors). Only admins, or the
-// user themselves, may see another user's; for everyone else the JSON response
-// drops these from every user object except the caller's own row. All three
-// keys exist only on the User model, so dropping them by key cannot remove
-// anything else. (Export name kept for import compatibility; it now strips the
-// payout addresses too — the fields the codebase elsewhere treats as
-// admin-only, e.g. USER_SELECT_FULL / websocket broadcast redaction.)
-const PRIVATE_USER_FIELDS = new Set([
-  "email",
-  "z_address",
-  "UA_address",
-  "discordUsername",
-  "discordGlobalName",
-]);
+const { PRIVATE_USER_FIELDS } = require("../utils/privacy");
+
+// Many bounty and team routes select private user fields (email, payout
+// addresses, Discord identity ...) on nested user rows: creators, assignees,
+// applicants, team members, activity actors. Only admins, or the user
+// themselves, may see another user's; for everyone else the JSON response
+// drops these from every user object except the caller's own row. The fields
+// come from the shared list in utils/privacy.js. (Export name kept for import
+// compatibility.)
+//
+// ofacVerified stays: team leaders need it for the export of completed bounties.
+const HIDDEN_FIELDS = new Set(PRIVATE_USER_FIELDS);
+HIDDEN_FIELDS.delete("ofacVerified");
 
 function withoutOtherUsersEmails(body, viewerId) {
   if (body === null || typeof body !== "object") return body;
   return JSON.parse(
     JSON.stringify(body, function (key, value) {
-      if (PRIVATE_USER_FIELDS.has(key) && (!viewerId || this.id !== viewerId)) {
+      if (HIDDEN_FIELDS.has(key) && (!viewerId || this.id !== viewerId)) {
         return undefined;
       }
       return value;
