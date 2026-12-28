@@ -1,17 +1,17 @@
 "use client";
 
 import { Clock } from "lucide-react";
-import type { Bounty } from "@/lib/types";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import type { Bounty } from "@/workspace/lib/types";
+import { Avatar, AvatarFallback, AvatarImage } from "@/workspace/components/ui/avatar";
+import { Badge } from "@/workspace/components/ui/badge";
 import {
   bountyCreatorName,
   bountyCreatorInitial,
   bountyCreatorAvatarSrc,
-} from "@/lib/displayName";
-import { BountyRepoMark } from "@/components/repo-filter";
-import { ZecIcon, ZCASH_YELLOW } from "@/components/zec-icon";
-import { categoryEmoji } from "@/lib/categoryEmoji";
+} from "@/workspace/lib/displayName";
+import { BountyRepoMark } from "@/workspace/components/repo-filter";
+import { ZecIcon, ZCASH_YELLOW } from "@/workspace/components/zec-icon";
+import { categoryEmoji } from "@/workspace/lib/categoryEmoji";
 import { formatDistanceToNowStrict, isPast } from "date-fns";
 
 const difficultyColors: Record<string, string> = {

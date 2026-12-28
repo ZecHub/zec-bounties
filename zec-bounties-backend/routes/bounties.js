@@ -45,6 +45,8 @@ const {
   USER_SELECT_WITH_ROLE,
   bountyUserSelects,
   isSuggestedTask,
+  postsSuggestion,
+  canJoinCommunity,
   USER_SELECT_BASIC,
   USER_SELECT_MINIMAL,
   USER_SELECT_EXPORT,
@@ -152,7 +154,14 @@ const HUNTER_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 async function canManageBounty(bounty, user) {
   if (user.role === "ADMIN") return true;
-  if (bounty.createdBy === user.id) return true;
+  // A team bounty belongs to the team, so a team account that posted one loses
+  // control of it on leaving. Only a hunter's own suggestion stays theirs.
+  if (
+    bounty.createdBy === user.id &&
+    (!bounty.teamId || user.role === "HUNTER")
+  ) {
+    return true;
+  }
   if (bounty.teamId) {
     const member = await prisma.teamMember.findUnique({
       where: { teamId_userId: { teamId: bounty.teamId, userId: user.id } },
@@ -162,7 +171,11 @@ async function canManageBounty(bounty, user) {
   return false;
 }
 
-// Leaders of a team may not earn on that team's bounties.
+const LEADER_PAYEE_ERROR =
+  "Team leaders can't be paid for their own team's bounties";
+
+// Leaders of a team may not earn on that team's bounties. The payout decisions
+// check this too, because an assignee can join the team after being assigned.
 async function isLeaderOfBountyTeam(bounty, userId, db = prisma) {
   if (!bounty.teamId) return false;
   const m = await db.teamMember.findUnique({
@@ -212,8 +225,8 @@ async function canViewPrivateBounty(bounty, user) {
   });
   if (teamMember) return true;
 
-  // Community membership = favorited the team (hunters only)
-  if (user.role === "HUNTER") {
+  // Community membership = favorited the team
+  if (canJoinCommunity(user.role)) {
     const fav = await prisma.teamFavorite.findUnique({
       where: { userId_teamId: { userId: user.id, teamId: bounty.teamId } },
       select: { userId: true },
@@ -354,6 +367,115 @@ function getCalendarWeekBounds(date = new Date()) {
   return { start, end };
 }
 
+// Emails everyone matching `where` who has email notifications on. Runs after
+// the response is sent, so it reports its own errors and never throws.
+async function emailUsers(where, { bountyId, subject, lines }) {
+  try {
+    const users = await prisma.user.findMany({
+      where: { ...where, emailNotifications: true },
+      select: { email: true, name: true, nickname: true },
+    });
+    const url =
+      process.env.FRONTEND_URL &&
+      `${process.env.FRONTEND_URL}/bounty/${bountyId}`;
+    const body = lines.filter(Boolean);
+    await Promise.all(
+      users
+        .filter((u) => u.email)
+        .map((u) => {
+          const greeting = `Hi ${u.nickname || u.name},`;
+          return sendMailIfEnabled({
+            to: u.email,
+            subject,
+            text: [greeting, ...body, url].filter(Boolean).join("\n\n"),
+            html:
+              [greeting, ...body]
+                .map((line) => `<p>${formatEmailText(line)}</p>`)
+                .join("") +
+              (url ? `<p><a href="${escapeHtml(url)}">View the bounty</a></p>` : ""),
+          });
+        }),
+    );
+  } catch (err) {
+    console.error("Bounty email failed:", err);
+  }
+}
+
+// Of these user ids, the ones who have email notifications on. If that can't
+// be checked, nobody is emailed.
+async function idsWithEmailOn(userIds) {
+  if (!userIds.length) return new Set();
+  try {
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds }, emailNotifications: true },
+      select: { id: true },
+    });
+    return new Set(users.map((u) => u.id));
+  } catch (err) {
+    console.error("Email settings lookup failed:", err);
+    return new Set();
+  }
+}
+
+// Tells admins someone suggested a task. Nobody else hears about it until it
+// is approved.
+const emailAdminsAboutSuggestion = (bounty) =>
+  emailUsers(
+    { role: "ADMIN" },
+    {
+      bountyId: bounty.id,
+      subject: `New task suggestion: ${bounty.title}`,
+      lines: [
+        `${bounty.createdByUser?.nickname || bounty.createdByUser?.name || "Someone"} suggested a task that needs review.`,
+        `${bounty.title} (${bounty.bountyAmount} ZEC)`,
+        bounty.description,
+      ],
+    },
+  );
+
+const STATUS_LABELS = {
+  TO_DO: "To do",
+  IN_PROGRESS: "In progress",
+  IN_REVIEW: "In review",
+  DONE: "Done",
+  CANCELLED: "Cancelled",
+};
+
+// Tells a bounty's assignees that its status changed. `before` is the row as it
+// was; `updated` needs assignees and createdByUser. A finished bounty goes only
+// to its winner, whoever made the change is left out, and a hunter whose
+// suggestion is declined is not emailed.
+function emailStatusChange(before, updated, actorId, reason) {
+  if (before.status === updated.status) return;
+  const ids =
+    updated.status === "DONE" && updated.assignee
+      ? [updated.assignee]
+      : (updated.assignees ?? []).map((a) => a.userId);
+  const recipients = ids.filter((id) => id !== actorId);
+  if (!recipients.length) return;
+
+  // A hunter's own suggestion being decided on for the first time
+  const suggestion =
+    before.status === "TO_DO" &&
+    !before.isApproved &&
+    recipients.includes(updated.createdBy);
+  if (suggestion && updated.status === "CANCELLED") return;
+  let subject = `Bounty update: ${updated.title}`;
+  let line = `"${updated.title}" moved from ${STATUS_LABELS[before.status]} to ${STATUS_LABELS[updated.status]}.`;
+  if (suggestion && updated.status === "IN_PROGRESS") {
+    subject = `Your task was approved: ${updated.title}`;
+    line = `Your suggested task "${updated.title}" was approved and is now in progress. You can start working on it.`;
+  }
+  return emailUsers(
+    { id: { in: recipients } },
+    {
+      bountyId: updated.id,
+      subject,
+      lines: [line, reason && `Note from the reviewer: ${reason}`],
+    },
+  );
+}
+
 // Emails and pushes a new bounty to its audience.
 // Called only once the bounty is approved: before that, nobody has reviewed the text that goes out.
 async function announceNewBounty(bounty, creatorId, recipients) {
@@ -426,8 +548,9 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   try {
     if (!requireOnboarded(req, res)) return;
 
-    // Hunter bounty suggestions are gated by the platform suggestion setting.
-    if (req.user.role === "HUNTER") {
+    // Suggestions are gated by the platform suggestion setting.
+    const isSuggestion = postsSuggestion(req.user.role, req.body.teamId);
+    if (isSuggestion) {
       const elig = await hasCompletedEnoughToPost(req.user.id);
       if (!elig.allowed) {
         const msg =
@@ -492,35 +615,41 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
         });
       }
 
-      if (!["ADMIN", "HUNTER"].includes(req.user.role)) {
-        const membership = await prisma.teamMember.findUnique({
-          where: {
-            teamId_userId: {
-              teamId,
-              userId: req.user.id,
-            },
-          },
+      // Team bounties are posted from the team's own page, whose route checks
+      // the assignee. Here a team account only posts for itself. A leader may
+      // not suggest to their own team either: the suggestion is assigned to its
+      // author, so they could approve and pay themselves.
+      if (
+        req.user.role === "TEAM" ||
+        (req.user.role !== "ADMIN" &&
+          (await isLeaderOfBountyTeam({ teamId }, req.user.id)))
+      ) {
+        return res.status(403).json({
+          error: "Post your team's bounties from the team page",
         });
+      }
 
-        if (!membership) {
-          return res
-            .status(403)
-            .json({ error: "You are not a member of this team" });
-        }
+      if (
+        req.user.role === "ADMIN" &&
+        assignee &&
+        assignee !== "none" &&
+        (await isLeaderOfBountyTeam({ teamId }, assignee))
+      ) {
+        return res.status(400).json({
+          error: "Team leaders can't be assigned to their own team's bounties",
+        });
       }
     }
 
-    const isHunter = req.user.role === "HUNTER";
-    const canAssignOthers = ["ADMIN", "TEAM"].includes(req.user.role);
 
-    const resolvedAssignee = isHunter
+    const resolvedAssignee = isSuggestion
       ? req.user.id
-      : canAssignOthers && assignee !== "none"
+      : req.user.role === "ADMIN" && assignee !== "none"
         ? assignee
         : null;
 
     const resolvedIsApproved =
-      req.user.role === "ADMIN" || (team !== null && !isHunter);
+      req.user.role === "ADMIN";
 
     const created = await createBountyWithQuota(
       req.user,
@@ -534,7 +663,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
           assignee: resolvedAssignee,
           isApproved: resolvedIsApproved,
           difficulty: difficulty || "EASY",
-          ...(isHunter &&
+          ...(isSuggestion &&
             teamId && {
               suggestionReviewStatus: "PENDING",
             }),
@@ -561,14 +690,12 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
         },
       },
       {
-        enforce:
-          hasWeeklyQuota(req.user.role) ||
-          (req.user.role === "TEAM" && !teamId),
+        enforce: hasWeeklyQuota(req.user.role) || isSuggestion,
       },
     );
 
     // Same flag the list routes send, so new cards filter without a refetch.
-    const bounty = { ...created, isSuggestedTask: isHunter };
+    const bounty = { ...created, isSuggestedTask: isSuggestion };
 
     const recipients = await getBroadcastRecipients(bounty);
 
@@ -578,7 +705,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
       type: "CREATED",
     }).catch(console.error);
 
-    sendRealtimeUpdate("new_bounties", bounty, req.user.id, recipients);
+    await broadcastBountyEvent("new_bounties", bounty, bounty.id, req.user.id);
 
     await bumpVersion("bounties");
 
@@ -589,6 +716,8 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
     if (bounty.isApproved) {
       if (!bounty.isPrivate) notifyNewBounty(bounty);
       announceNewBounty(bounty, req.user.id, recipients);
+    } else if (isSuggestion) {
+      emailAdminsAboutSuggestion(bounty);
     }
   } catch (err) {
     if (err instanceof WeeklyBountyQuotaError) {
@@ -638,8 +767,14 @@ const OPEN_ALL_CAP = 1000;
 // teams stay hidden.
 const OPEN_SUGGESTION_WHERE = {
   status: "TO_DO",
-  createdByUser: { role: "HUNTER" },
-  OR: [{ teamId: null }, { team: { isPrivate: false } }],
+  OR: [
+    {
+      createdByUser: { role: "HUNTER" },
+      OR: [{ teamId: null }, { team: { isPrivate: false } }],
+    },
+    // A team account posting for itself, not for a team
+    { createdByUser: { role: "TEAM" }, teamId: null, isApproved: false },
+  ],
 };
 
 // A reviewer's note on a pending suggestion is for its creator and reviewers.
@@ -743,8 +878,8 @@ const listBounties =
                       },
                     },
 
-                    // Preserve existing hunter access to favorited teams.
-                    ...(req.user?.role === "HUNTER"
+                    // Community members can see bounties of teams they follow.
+                    ...(canJoinCommunity(req.user?.role)
                       ? [
                           {
                             team: {
@@ -934,7 +1069,7 @@ router.get("/applicable", authenticate, async (req, res) => {
         where: { userId: user.id },
         select: { teamId: true },
       }),
-      user.role === "HUNTER"
+      canJoinCommunity(user.role)
         ? prisma.teamFavorite.findMany({
             where: { userId: user.id },
             select: { teamId: true },
@@ -961,7 +1096,17 @@ router.get("/applicable", authenticate, async (req, res) => {
     const where = {
       ...(chain !== "ALL" && { chain }),
       status: { notIn: ["DONE", "CANCELLED"] },
-      NOT: [{ createdBy: user.id }, { createdByUser: { role: "HUNTER" } }],
+      NOT: [
+        { createdBy: user.id },
+        { createdByUser: { role: "HUNTER" } },
+        // A team account posting for itself, not for a team
+        {
+          createdByUser: { role: "TEAM" },
+          teamId: null,
+          assignee: { not: null },
+          isApproved: false,
+        },
+      ],
       AND: and,
     };
 
@@ -1270,14 +1415,25 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
       console.log("[assignee notify] notifyUsers:", notifyUsers);
 
       if (notifyUsers === true) {
+        const emailOn = await idsWithEmailOn([
+          ...existingAssigneeIds,
+          ...newAssigneeIds,
+        ]);
+
         // Added: in the new list, weren't in the old list
         const added = assignees.filter(
-          (a) => !existingAssigneeIds.has(a.userId) && a.user?.email,
+          (a) =>
+            !existingAssigneeIds.has(a.userId) &&
+            a.user?.email &&
+            emailOn.has(a.userId),
         );
 
         // Removed: were in the old list, aren't in the new list
         const removed = existingAssignees.filter(
-          (a) => !newAssigneeIds.has(a.userId) && a.user?.email,
+          (a) =>
+            !newAssigneeIds.has(a.userId) &&
+            a.user?.email &&
+            emailOn.has(a.userId),
         );
 
         console.log(
@@ -1423,15 +1579,20 @@ router.get("/:id/assignees", authenticate, async (req, res) => {
     // Email and payout addresses are admin-only, same as the bounty read routes.
     // Cache key is scoped by viewer so an admin payload cannot be served to a hunter.
     const viewerIsAdmin = req.user?.role === "ADMIN";
-    const userSelect = viewerIsAdmin ? USER_SELECT_FULL : USER_SELECT_PUBLIC;
+    const userSelect = viewerIsAdmin
+      ? USER_SELECT_FULL
+      : { ...USER_SELECT_PUBLIC, profileVisibility: true };
     const cacheKey = `assignees:${viewerIsAdmin ? "admin" : "user"}:${req.params.id}`;
     const cached = await getCache(cacheKey);
     if (cached) return res.json(cached);
-    const assignees = await prisma.bountyAssignee.findMany({
+    const rows = await prisma.bountyAssignee.findMany({
       where: { bountyId: req.params.id },
       include: { user: { select: userSelect } },
       orderBy: { assignedAt: "asc" },
     });
+    const assignees = viewerIsAdmin
+      ? rows
+      : rows.map((row) => ({ ...row, user: redactPublicUser(row.user) }));
     await setCache(cacheKey, assignees, TTL.ASSIGNEES);
     res.json(assignees);
   } catch (error) {
@@ -1524,6 +1685,8 @@ router.patch("/:id/suggestion-review", authenticate, async (req, res) => {
         id: true,
         teamId: true,
         status: true,
+        isApproved: true,
+        createdBy: true,
         suggestionReviewStatus: true,
       },
     });
@@ -1535,6 +1698,11 @@ router.patch("/:id/suggestion-review", authenticate, async (req, res) => {
     }
     if (!(await canAdministerBounty(bounty, req.user))) {
       return res.status(403).json({ error: "Team admin access required" });
+    }
+    if (bounty.createdBy === req.user.id && req.user.role !== "ADMIN") {
+      return res
+        .status(403)
+        .json({ error: "You can't review your own suggestion" });
     }
     if (bounty.suggestionReviewStatus !== "PENDING") {
       return res.status(409).json({ error: "Suggestion is no longer pending" });
@@ -1609,6 +1777,12 @@ router.patch("/:id/suggestion-review", authenticate, async (req, res) => {
         console.error("Discord in-progress notify failed:", err.message),
       );
     }
+    emailStatusChange(
+      bounty,
+      updated,
+      req.user.id,
+      updated.suggestionReviewReason,
+    );
     return res.json(updated);
   } catch (error) {
     console.error("Failed to review bounty suggestion:", error);
@@ -1675,6 +1849,13 @@ router.patch("/:id/status", authenticate, async (req, res) => {
           .status(403)
           .json({ error: "You can't mark your own work as done" });
       }
+      if (
+        req.user.role !== "ADMIN" &&
+        paymentAssigneeId &&
+        (await isLeaderOfBountyTeam(bounty, paymentAssigneeId))
+      ) {
+        return res.status(403).json({ error: LEADER_PAYEE_ERROR });
+      }
     }
 
     const { updated, activityRow } = await prisma.$transaction(async (tx) => {
@@ -1729,6 +1910,7 @@ router.patch("/:id/status", authenticate, async (req, res) => {
       );
     }
     notifyBountyState(prisma, bountyId);
+    emailStatusChange(bounty, updated, req.user.id);
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Failed to update bounty status" });
@@ -2107,6 +2289,18 @@ router.patch(
 
               let newBountyStatus = submission.bounty.status;
 
+              if (
+                status === "approved" &&
+                req.user.role !== "ADMIN" &&
+                (await isLeaderOfBountyTeam(
+                  submission.bounty,
+                  submission.submittedBy,
+                  tx,
+                ))
+              ) {
+                return { statusCode: 403, error: LEADER_PAYEE_ERROR };
+              }
+
               if (status === "approved") {
                 // Approval makes the submitter the bounty's payee, so they must
                 // still be on the roster. A submission from someone since
@@ -2247,6 +2441,26 @@ router.patch(
 
       // Approving completes the bounty and rejecting drops the author; both change the bot's view
       notifyBountyState(prisma, updatedBounty.id);
+
+      if (updatedSubmission.submittedBy !== req.user.id) {
+        const outcome = {
+          approved: "approved. The bounty is now done",
+          rejected: "not accepted, and you are no longer assigned",
+          needs_revision: "sent back for changes",
+        }[updatedSubmission.status];
+        emailUsers(
+          { id: updatedSubmission.submittedBy },
+          {
+            bountyId: updatedBounty.id,
+            subject: `Submission reviewed: ${updatedBounty.title}`,
+            lines: [
+              `Your work on "${updatedBounty.title}" was ${outcome}.`,
+              updatedSubmission.reviewNotes &&
+                `Note from the reviewer: ${updatedSubmission.reviewNotes}`,
+            ],
+          },
+        );
+      }
     } catch (error) {
       console.error("Error reviewing submission:", error);
       res.status(500).json({ error: "Failed to review submission" });
@@ -2944,6 +3158,15 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
 
     if (
       status === "accepted" &&
+      (await isLeaderOfBountyTeam(application.bounty, application.applicantId))
+    ) {
+      return res.status(400).json({
+        error: "Team leaders can't be assigned to their own team's bounties",
+      });
+    }
+
+    if (
+      status === "accepted" &&
       (!["TO_DO", "IN_PROGRESS"].includes(application.bounty.status) ||
         application.bounty.isPaid ||
         application.bounty.paymentInFlight ||
@@ -3073,7 +3296,11 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
     res.json(result);
 
     // Fire-and-forget email notification.
-    if (status === "accepted" && result.applicantUser?.email) {
+    if (
+      status === "accepted" &&
+      result.applicantUser?.email &&
+      (await idsWithEmailOn([result.applicantUser.id])).size
+    ) {
       const recipient = result.applicantUser;
       const bountyTitle = application.bounty?.title ?? "a bounty";
 
@@ -3445,7 +3672,9 @@ router.get("/mine", authenticate, async (req, res) => {
 // ─── My bounty-creation quota ────────────────────────────────────────────────
 router.get("/mine/quota", authenticate, async (req, res) => {
   try {
-    if (!hasWeeklyQuota(req.user.role)) {
+    // For a team account this is about what it posts for itself.
+    const suggests = postsSuggestion(req.user.role, null);
+    if (!hasWeeklyQuota(req.user.role) && !suggests) {
       return res.json({
         limit: null,
         used: 0,
@@ -3453,8 +3682,13 @@ router.get("/mine/quota", authenticate, async (req, res) => {
         resetsAt: null,
       });
     }
-    const quota = await getWeeklyBountyQuota(req.user.id);
-    if (req.user.role === "HUNTER") {
+    const quota = await getWeeklyBountyQuota(
+      req.user.id,
+      undefined,
+      undefined,
+      req.user.role,
+    );
+    if (suggests) {
       const elig = await hasCompletedEnoughToPost(req.user.id);
       return res.json({
         ...quota,
@@ -3800,9 +4034,9 @@ router.put("/:id", authenticate, async (req, res) => {
     }
 
     // Only global admins may reassign a bounty's approval/status via this route
-    // HUNTERs: creator only, within 15 min of creation, no team-admin bypass.
+    // Suggestions: creator only, within 15 min of creation, no team-admin bypass.
     // Global admins and team OWNER/ADMIN are exempt.
-    if (req.user.role === "HUNTER") {
+    if (postsSuggestion(req.user.role, existing.teamId)) {
       if (existing.createdBy !== req.user.id) {
         return res
           .status(403)
@@ -3993,13 +4227,12 @@ router.put("/:id", authenticate, async (req, res) => {
       );
     }
     notifyBountyState(prisma, req.params.id);
+    // Always sent; notifyUsers (the edit form's checkbox) covers other edits.
+    emailStatusChange(existing, updated, req.user.id);
 
     if (notifyUsers === true) {
       const changes = [];
 
-      if (nextStatus !== existing.status) {
-        changes.push(`Status changed to ${nextStatus.replace("_", " ")}`);
-      }
       if (req.body.title && req.body.title !== existing.title) {
         changes.push(`Title updated to "${updated.title}"`);
       }
@@ -4025,9 +4258,12 @@ router.put("/:id", authenticate, async (req, res) => {
       }
 
       if (changes.length > 0) {
+        const emailOn = await idsWithEmailOn(
+          updated.assignees.map((a) => a.userId),
+        );
         const recipients = updated.assignees
           .map((a) => a.user)
-          .filter((u) => u?.email);
+          .filter((u) => u?.email && emailOn.has(u.id));
 
         if (recipients.length > 0) {
           Promise.all(

@@ -15,10 +15,21 @@ const anything = new Proxy(function () {}, {
 // Load bountyHelpers.js with a stubbed prisma client. No team members or
 // favorites exist, so the only recipients beyond the creator/admins are the
 // assignees the fix adds.
-function loadHelpers({ teamMembers = [], favorites = [] } = {}) {
+function loadHelpers({
+  teamMembers = [],
+  favorites = [],
+  creatorRole = "HUNTER",
+} = {}) {
   const db = {
-    user: { findMany: async () => [{ id: "admin" }] },
-    teamMember: { findMany: async () => teamMembers },
+    user: {
+      findMany: async () => [{ id: "admin" }],
+      findUnique: async () => ({ role: creatorRole }),
+    },
+    teamMember: {
+      findMany: async () => teamMembers,
+      findUnique: async ({ where }) =>
+        teamMembers.find((m) => m.userId === where.teamId_userId.userId) ?? null,
+    },
     teamFavorite: { findMany: async () => favorites },
   };
   const dependencies = {
@@ -119,4 +130,21 @@ test("application events include team members but not favorites", async () => {
   assert.ok(recipients.includes("creator"), recipients);
   assert.ok(recipients.includes("admin"), recipients);
   assert.ok(!recipients.includes("fan"), recipients);
+});
+
+test("a team account that left the team stops getting its application events", async () => {
+  const bounty = { createdBy: "creator", teamId: "team-1" };
+  const left = loadHelpers({
+    teamMembers: [{ userId: "member" }],
+    creatorRole: "TEAM",
+  });
+  assert.deepEqual([...(await left.getApplicationRecipients(bounty))].sort(), [
+    "admin",
+    "member",
+  ]);
+  const still = loadHelpers({
+    teamMembers: [{ userId: "creator" }],
+    creatorRole: "TEAM",
+  });
+  assert.ok((await still.getApplicationRecipients(bounty)).includes("creator"));
 });

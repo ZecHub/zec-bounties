@@ -94,7 +94,7 @@ test("the sender's user row is not loaded in full when saving a message", async 
   await connect().say("hi");
 
   assert.deepEqual(JSON.parse(JSON.stringify(saved[0].include)), {
-    user: { select: { name: true } },
+    user: { select: { id: true, name: true, profileVisibility: true } },
   });
 });
 

@@ -1,4 +1,5 @@
 import { backendUrl } from "@/lib/configENV";
+import { resolveInterfaceStyle } from "@/lib/interface-styles";
 
 // The callback page accepts a token only together with the state this tab
 // sent, so a link that carries someone else's token cannot sign a user in.
@@ -14,7 +15,12 @@ function makeLoginState(): string {
 export function startGithubLogin() {
   const state = makeLoginState();
   sessionStorage.setItem(STATE_KEY, state);
-  window.location.assign(`${backendUrl}/auth/github?state=${state}`);
+  const interfaceStyle = resolveInterfaceStyle(
+    localStorage.getItem("interfaceStyle"),
+  );
+  window.location.assign(
+    `${backendUrl}/auth/github?state=${encodeURIComponent(state)}&interfaceStyle=${interfaceStyle}`,
+  );
 }
 
 export function startDiscordLogin() {

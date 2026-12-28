@@ -20,7 +20,7 @@ function loadRoutes(team) {
   const effects = { emails: [], pushes: [], realtime: [], scoped: [] };
   const db = {
     team: { findUnique: async () => team },
-    teamMember: { findUnique: async () => ({ role: "ADMIN" }) },
+    teamMember: { findUnique: async () => null },
     bounty: {
       findUnique: async () => ({
         id: "b1",
@@ -112,6 +112,7 @@ function loadRoutes(team) {
     }),
     "../utils/bountyHelpers": helpers,
     "../utils/bountySuggestionReview": require("../utils/bountySuggestionReview"),
+    "../utils/userSelects": require("../utils/userSelects"),
   };
   const routes = {};
   const filename = path.join(__dirname, "../routes/bounties.js");
@@ -160,7 +161,8 @@ const findUniqueFrom =
       ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key]))
       : row;
 
-const creator = { id: "creator", role: "TEAM" };
+// Only admins post live team bounties through this route
+const creator = { id: "creator", role: "ADMIN" };
 const newBounty = {
   title: "Private task",
   description: "Only the team should see this.",
@@ -180,7 +182,10 @@ test("a new private team bounty is emailed and pushed only to its team", async (
   assert.equal(res.statusCode, 201);
   assert.deepEqual(routes.effects.emails, ["teammate@example.com"]);
   assert.deepEqual(routes.effects.pushes, ["teammate"]);
-  assert.deepEqual(routes.effects.realtime[0][3], ["creator", "teammate"]);
+  // broadcastBountyEvent works out the private audience itself.
+  assert.equal(routes.effects.scoped[0][0], "new_bounties");
+  assert.equal(routes.effects.scoped[0][2], "b1");
+  assert.deepEqual(routes.effects.realtime, []);
 });
 
 test("a new public team bounty is still announced", async () => {

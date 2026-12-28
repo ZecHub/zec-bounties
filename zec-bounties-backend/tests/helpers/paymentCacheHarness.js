@@ -11,6 +11,7 @@ function load(relativePath, dependencies) {
     require(name) {
       const key = name.replace(/\.js$/, "");
       if (Object.hasOwn(dependencies, key)) return dependencies[key];
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "production" } },

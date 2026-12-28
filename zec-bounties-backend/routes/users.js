@@ -8,6 +8,7 @@ const {
 const {
   delCache,
   bumpVersion,
+  deleteCacheByPattern,
   invalidateUserDirectory,
 } = require("../utils/cache");
 const { userIdentityWhere } = require("../utils/userIdentity");
@@ -637,6 +638,8 @@ router.patch("/me/profile", authenticate, async (req, res) => {
       // Bust leaderboard (and any other privacy-scoped) cache so redaction
       // reflects the new flags immediately.
       await bumpVersion("privacy").catch(() => {});
+      // The assignee lists have no privacy version in their key.
+      await deleteCacheByPattern("assignees:*").catch(() => {});
     }
 
     res.json({

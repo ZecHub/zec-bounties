@@ -30,7 +30,12 @@ import {
   WALLET_GUIDE_URL,
 } from "@/lib/address-utils";
 
-type ValidationState = "idle" | "checking" | "valid" | "invalid" | "transparent";
+type ValidationState =
+  | "idle"
+  | "checking"
+  | "valid"
+  | "invalid"
+  | "transparent";
 
 interface ZAddressCollectionModalProps {
   isOpen: boolean;
@@ -164,7 +169,9 @@ export function ZAddressCollectionModal({
     }
 
     if (validationState === "transparent") {
-      setError("Transparent addresses are not supported. Please enter a shielded Unified Address.");
+      setError(
+        "Transparent addresses are not supported. Please enter a shielded Unified Address.",
+      );
       return;
     }
 

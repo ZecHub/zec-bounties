@@ -1,56 +1,30 @@
-const { redactBroadcastPayload } = require("../utils/privacy");
+const {
+  redactBroadcastPayload,
+  redactPublicUser,
+} = require("../utils/privacy");
 
 const clients = new Map(); // userId -> { ws, userId, userName }
 
-// User fields that must never reach another user's socket. Every name here
-// exists only on the User model, so dropping it by key is safe at any depth
-// (createdByUser, assigneeUser, assignees[].user, full user rows, ...).
-// sendToUser() is exempt: it only ever delivers to the data's owner.
-const PRIVATE_USER_FIELDS = new Set([
-  "email",
-  "password",
-  "z_address",
-  "UA_address",
-  "githubId",
-  "discordUserId",
-  // Discord identity is gated behind the showDiscord flag on REST
-  // (routes/users.js); keep broadcasts consistent with that gate.
-  "discordUsername",
-  "discordGlobalName",
-  "discordConnectedAt",
-  "emailNotifications",
-  "pushNotifications",
-  "ofacVerified",
-  "profileVisibility",
-]);
-
+// Clone-and-strip, so the same object can still be returned on the HTTP
+// response. sendToUser() is exempt: it only ever delivers to the data's owner.
 function serializeForBroadcast(data) {
-  // Clone-and-strip first so the same object can still be returned on the
-  // HTTP response. The replacer stays as a second pass.
-  return JSON.stringify(redactBroadcastPayload(data), (key, value) =>
-    PRIVATE_USER_FIELDS.has(key) ? undefined : value,
-  );
+  return JSON.stringify(redactBroadcastPayload(data));
 }
 
-// Broadcast to all connected clients
-function broadcast(data, excludeWs) {
-  const message = serializeForBroadcast(data);
-  clients.forEach((client) => {
-    if (client.ws !== excludeWs && client.ws.readyState === 1) {
-      client.ws.send(message);
-    }
-  });
-}
-
-// Broadcast only to a specific set of userIds — used for private-bounty
-// events so the payload never reaches sockets outside that team's community.
-function broadcastToUsers(data, userIds, excludeWs) {
-  const message = serializeForBroadcast(data);
-  const idSet = new Set(userIds);
+// Sends to userIds, or to everyone when it is null.
+// publicView = { payload, fullAccessIds }: only fullAccessIds get `payload`
+// as given; everyone else gets publicView.payload instead.
+function broadcast(data, userIds, excludeWs, publicView) {
+  const full = serializeForBroadcast(data);
+  const limited = publicView
+    ? serializeForBroadcast({ ...data, payload: publicView.payload })
+    : full;
+  const recipients = userIds && new Set(userIds);
+  const fullAccess = new Set(publicView?.fullAccessIds);
   clients.forEach((client, userId) => {
-    if (!idSet.has(userId)) return;
+    if (recipients && !recipients.has(userId)) return;
     if (client.ws !== excludeWs && client.ws.readyState === 1) {
-      client.ws.send(message);
+      client.ws.send(fullAccess.has(userId) ? full : limited);
     }
   });
 }
@@ -92,14 +66,6 @@ function handleWebSocket(ws, prisma, user) {
     }),
   );
 
-  broadcast(
-    {
-      type: "system",
-      content: `${user.name} joined the chat`,
-    },
-    ws,
-  );
-
   console.log(`User ${user.name} connected. Total clients: ${clients.size}`);
 
   ws.on("message", async (data) => {
@@ -135,14 +101,16 @@ function handleWebSocket(ws, prisma, user) {
               content,
               userId: user.id,
             },
-            include: { user: { select: { name: true } } },
+            include: {
+              user: { select: { id: true, name: true, profileVisibility: true } },
+            },
           });
 
           const responseData = {
             type: "message",
             id: savedMessage.id,
             content: savedMessage.content,
-            userName: savedMessage.user.name,
+            userName: redactPublicUser(savedMessage.user).name,
             userId: savedMessage.userId,
             createdAt: savedMessage.createdAt,
           };
@@ -174,10 +142,6 @@ function handleWebSocket(ws, prisma, user) {
       console.log(
         `User ${user.name} disconnected. Total clients: ${clients.size}`,
       );
-      broadcast({
-        type: "system",
-        content: `${user.name} left the chat`,
-      });
     }
   });
 
@@ -189,34 +153,24 @@ function handleWebSocket(ws, prisma, user) {
   });
 }
 
-// Broadcast to all clients except the sender (for shared events like new bounties)
+// Sends to recipientUserIds, or to everyone when null, except the sender.
+// publicView is described on broadcast().
 function sendRealtimeUpdate(
   type,
   payload,
   excludeUserId = null,
   recipientUserIds = null,
+  publicView = null,
 ) {
   const excludeWs = excludeUserId ? getClientByUserId(excludeUserId) : null;
-  if (recipientUserIds) {
-    broadcastToUsers({ type, payload }, recipientUserIds, excludeWs);
-  } else {
-    broadcast({ type, payload }, excludeWs);
-  }
+  broadcast({ type, payload }, recipientUserIds, excludeWs, publicView);
 }
 
-// Profile fields other users may see when someone's account changes. Their
-// clients only use the event to refresh bounty and user lists.
-const PUBLIC_USER_UPDATE_FIELDS = ["id", "name", "nickname", "avatar", "role"];
-
-// The owner gets the full row; everyone else gets the public profile fields
-// so nickname and avatar changes still show up for them.
+// The owner gets the full row. Everyone else only learns that this user
+// changed: their clients refetch, and those routes apply the visibility flags.
 function sendUserUpdated(userId, user) {
   sendToUser(userId, "user_updated", user);
-  const publicUser = {};
-  for (const field of PUBLIC_USER_UPDATE_FIELDS) {
-    if (user[field] !== undefined) publicUser[field] = user[field];
-  }
-  sendRealtimeUpdate("user_updated", publicUser, userId);
+  sendRealtimeUpdate("user_updated", { id: userId }, userId);
 }
 
 module.exports = {

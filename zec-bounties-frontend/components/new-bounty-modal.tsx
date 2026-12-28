@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MarkdownEditor } from "@/components/ui/markdown";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -33,18 +33,12 @@ import {
   Users,
   Ban,
   Gauge,
-  Gift,
 } from "lucide-react";
 import { SiZcash } from "react-icons/si";
 import { toast } from "sonner";
 import { toDateInputValue, parseDateInputValue } from "@/lib/utils";
 import { REPOS } from "@/lib/repos";
 import { RepoMenuLabel } from "@/components/repo-filter";
-import { ModalChristmasDecor } from "@/components/modal-christmas";
-import {
-  SantaHat,
-  useChristmasSeason,
-} from "@/components/layout/navbar-christmas";
 
 interface CreateBountyFormProps {
   onSuccess?: () => void;
@@ -76,7 +70,6 @@ export function NewBountyModal({
     fetchCommunities,
     favoriteTeamIds,
   } = useBounty();
-  const christmas = useChristmasSeason();
 
   const [formData, setFormData] = useState<BountyFormData>({
     title: "",
@@ -111,8 +104,11 @@ export function NewBountyModal({
   }, [open, currentUser?.role]);
   const isAdmin = currentUser?.role === "ADMIN";
   const isHunter = currentUser?.role === "HUNTER";
+  // Team accounts follow the hunter rules here; team bounties are posted from
+  // the team's own page.
+  const isSuggestion = isHunter || currentUser?.role === "TEAM";
   const blocked = currentUser?.canCreateTasks === false;
-  const eligibility = isHunter ? bountyQuota?.postEligibility : null;
+  const eligibility = isSuggestion ? bountyQuota?.postEligibility : null;
   const notEligible = eligibility?.allowed === false;
   const atLimit =
     !isAdmin &&
@@ -138,9 +134,7 @@ export function NewBountyModal({
           ? "Bounty suggestions are currently closed."
           : `Complete ${eligibility.required} bounties first (${eligibility.completed}/${eligibility.required} done).`;
       toast.error(
-        eligibility.mode === "closed"
-          ? "Suggestions closed"
-          : "Not eligible to post yet",
+        eligibility.mode === "closed" ? "Suggestions closed" : "Not eligible to post yet",
         { description: desc },
       );
       return false;
@@ -204,8 +198,8 @@ export function NewBountyModal({
         ...formData,
         teamId: formData.teamId || undefined,
       });
-      toast.success(isHunter ? "Suggestion sent" : "Bounty created!", {
-        description: isHunter
+      toast.success(isSuggestion ? "Suggestion sent" : "Bounty created!", {
+        description: isSuggestion
           ? formData.teamId
             ? `"${formData.title}" was sent to the selected team for review.`
             : `"${formData.title}" was submitted for review.`
@@ -258,7 +252,6 @@ export function NewBountyModal({
           openerRef.current = null;
         }}
       >
-        {christmas && <ModalChristmasDecor spacer={false} />}
         <form
           onSubmit={handleSubmit}
           noValidate
@@ -267,21 +260,8 @@ export function NewBountyModal({
           <DialogHeader className="space-y-3 border-b border-border px-5 py-5 text-left sam:px-6 sam:py-6">
             <div className="space-y-1">
               <DialogTitle className="flex items-center gap-2.5 text-lg font-semibold tracking-tight sam:text-xl">
-                <span
-                  className={`relative flex h-8 w-8 items-center justify-center rounded-xl ${
-                    christmas
-                      ? "bg-red-500/10 text-red-500"
-                      : "bg-primary/10 text-primary"
-                  }`}
-                >
-                  {christmas && (
-                    <SantaHat className="!h-4 !w-5 !-left-1.5 !-top-2.5" />
-                  )}
-                  {christmas ? (
-                    <Gift className="h-4 w-4" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Plus className="h-4 w-4" />
                 </span>
                 Create New Bounty
               </DialogTitle>
@@ -601,21 +581,22 @@ export function NewBountyModal({
               <Label htmlFor="description" className="text-sm font-medium">
                 Description
               </Label>
-              <MarkdownEditor
+              <Textarea
                 id="description"
                 value={formData.description}
-                onChange={(value) => {
+                onChange={(e) => {
                   setFormData((prev) => ({
                     ...prev,
-                    description: value,
+                    description: e.target.value,
                   }));
                   clearFieldError("description");
                 }}
                 placeholder="Describe the bounty requirements, deliverables, and any specific instructions..."
                 rows={4}
-                textareaClassName="min-h-[120px] w-full min-w-0 resize-none rounded-xl [overflow-wrap:anywhere] break-words"
-                ariaInvalid={Boolean(fieldErrors.description)}
-                ariaDescribedBy={
+                className="min-h-[120px] w-full min-w-0 resize-none rounded-xl"
+                style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+                aria-invalid={Boolean(fieldErrors.description)}
+                aria-describedby={
                   fieldErrors.description ? "description-error" : undefined
                 }
                 required
@@ -642,11 +623,7 @@ export function NewBountyModal({
             <Button
               type="submit"
               disabled={isSubmitting || atLimit || blocked || notEligible}
-              className={`h-11 w-full rounded-xl px-6 w-auto ${
-                christmas
-                  ? "bg-gradient-to-r from-red-600 to-green-700 text-white hover:from-red-700 hover:to-green-800"
-                  : ""
-              }`}
+              className="h-11 w-full rounded-xl px-6 w-auto"
             >
               {isSubmitting ? (
                 <>

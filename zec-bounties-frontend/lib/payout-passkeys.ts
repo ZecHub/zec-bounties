@@ -32,7 +32,7 @@ export interface VoteMessage {
   expiresAt: string;
 }
 
-export async function api(path: string, init?: RequestInit) {
+async function api(path: string, init?: RequestInit) {
   const token = localStorage.getItem("authToken");
   const res = await fetch(`${backendUrl}/api${path}`, {
     ...init,
