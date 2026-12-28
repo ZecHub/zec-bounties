@@ -164,6 +164,8 @@ export default function MarketplacePage() {
   useEffect(() => {
     if (!fetchBounties) return;
     const t = setTimeout(() => {
+      // This cancels a full load in progress, so let it start again afterwards
+      defragLoadStarted.current = false;
       fetchBounties(true, serverUser ? { user: serverUser } : { user: "" });
     }, 250);
     return () => clearTimeout(t);
@@ -839,6 +841,11 @@ export default function MarketplacePage() {
                     onClick={() => openBounty(bounty)}
                   />
                 ))}
+              </div>
+            ) : bountiesLoading ? (
+              <div className="flex flex-col items-center justify-center py-20">
+                <Loader2 className="mb-4 h-8 w-8 animate-spin text-primary" />
+                <p className="text-muted-foreground">Loading bounties...</p>
               </div>
             ) : (
               <div className="text-center py-20 border rounded-xl bg-muted/20">
