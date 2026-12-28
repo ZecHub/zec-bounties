@@ -7,6 +7,7 @@ const {
 const { appendAudit } = require("./payoutAudit");
 
 const RECOVERY_THRESHOLD = 3;
+const TEAM_APPROVER_ROLES = ["OWNER", "ADMIN"];
 // Seed recovery hands back the raw 24-word wallet seed, so the control must
 // never be satisfiable by a single actor. RECOVERY_THRESHOLD is the TOTAL
 // number of signatures, the requester's own included (3 = you + 2 others).
@@ -70,13 +71,12 @@ function httpError(status, message) {
 
 // Only a team's leaders (OWNER and ADMIN) approve a seed recovery, the same
 // pool that approves payouts. A plain MEMBER does not.
-const RECOVERY_APPROVER_ROLES = ["OWNER", "ADMIN"];
 
 async function getEligibleApproverIds(db, teamId) {
   const members = await db.teamMember.findMany({
     where: {
       teamId,
-      role: { in: RECOVERY_APPROVER_ROLES },
+      role: { in: TEAM_APPROVER_ROLES },
       user: { role: { not: "ADMIN" } },
     },
     select: { userId: true },

@@ -79,7 +79,11 @@ async function getColleagueApprovers(db, user) {
   }
   // Team leaders share a pool with the other leaders of their own teams
   const mine = await db.teamMember.findMany({
-    where: { userId: user.id, role: { in: TEAM_APPROVER_ROLES } },
+    where: {
+      userId: user.id,
+      role: { in: TEAM_APPROVER_ROLES },
+      user: { role: { not: "ADMIN" } },
+    },
     select: { teamId: true },
   });
   if (mine.length) {
@@ -87,6 +91,7 @@ async function getColleagueApprovers(db, user) {
       where: {
         teamId: { in: mine.map((m) => m.teamId) },
         role: { in: TEAM_APPROVER_ROLES },
+        user: { role: { not: "ADMIN" } },
       },
       select: { userId: true },
     });
