@@ -13,6 +13,11 @@ const PRIVATE_USER_FIELDS = new Set([
   "UA_address",
   "githubId",
   "discordUserId",
+  // Discord identity is gated behind the showDiscord flag on REST
+  // (routes/users.js); keep broadcasts consistent with that gate.
+  "discordUsername",
+  "discordGlobalName",
+  "discordConnectedAt",
   "emailNotifications",
   "pushNotifications",
   "ofacVerified",
