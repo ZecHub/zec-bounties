@@ -26,7 +26,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
 import { AdminBountyModal } from "@/components/admin-bounty-modal";
+import { NewBountyModal } from "@/components/new-bounty-modal";
 import { isSuggestedTask } from "@/lib/bounty-filters";
 import { BountyDetailModal } from "@/components/bounty-detail-modal";
 import { RepoFilter } from "@/components/repo-filter";
@@ -133,7 +135,8 @@ export default function MarketplacePage() {
   >([]);
   const [peopleLoading, setPeopleLoading] = useState(false);
 
-  // Only show bounties the current user could actually apply to.
+  // Only show bounties the current user could actually apply to, plus the ones
+  // they suggested themselves.
   const bounties = useMemo(() => {
     if (!currentUser) return allBounties;
     const myTeamIds = new Set(
@@ -142,11 +145,11 @@ export default function MarketplacePage() {
         .map((t) => t.id),
     );
     return allBounties.filter((b) => {
-      if (b.createdBy === currentUser.id) return false;
+      if (b.createdBy === currentUser.id) return isSuggestedTask(b);
       if (isSuggestedTask(b)) return false;
       if (b.teamId != null && myTeamIds.has(b.teamId)) return false;
       const isCommunityMember =
-        currentUser.role === "HUNTER" &&
+        currentUser.role !== "ADMIN" &&
         b.teamId != null &&
         favoriteTeamIds.has(b.teamId);
       const canViewPrivate =
@@ -204,7 +207,7 @@ export default function MarketplacePage() {
   const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
   const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
   const statusLabel = statusView === "all" ? "All" : activeStatus.label;
-  const [isAdminBountyModalOpen, setIsAdminBountyModalOpen] = useState(false);
+  const [isNewBountyModalOpen, setIsNewBountyModalOpen] = useState(false);
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [defragListOpen, setDefragListOpen] = useState(false);
@@ -405,6 +408,25 @@ export default function MarketplacePage() {
     });
   }, [searchParams, allBounties, fetchBountyById]);
 
+  const isAdmin = currentUser?.role === "ADMIN";
+
+  // Same address rule as the hunter pages. The modal itself explains the
+  // completed-bounties and weekly limits.
+  const handleNewBounty = () => {
+    if (!isAdmin && !currentUser?.UA_address) {
+      toast.warning("Unified Address required", {
+        description: "Add a UA to your profile before creating a bounty.",
+        action: {
+          label: "Go to profile",
+          onClick: () => router.push("/teams/profile"),
+        },
+        duration: 5000,
+      });
+      return;
+    }
+    setIsNewBountyModalOpen(true);
+  };
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       <TeamNavbar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
@@ -420,17 +442,26 @@ export default function MarketplacePage() {
           <div className="flex gap-3">
             <Button
               className="rounded-full shadow-lg shadow-primary/20"
-              onClick={() => setIsAdminBountyModalOpen(true)}
+              onClick={handleNewBounty}
             >
               <Plus className="mr-2 h-4 w-4" /> New Bounty
             </Button>
           </div>
         </div>
 
-        <AdminBountyModal
-          open={isAdminBountyModalOpen}
-          onOpenChange={setIsAdminBountyModalOpen}
-        />
+        {isAdmin ? (
+          <AdminBountyModal
+            open={isNewBountyModalOpen}
+            onOpenChange={setIsNewBountyModalOpen}
+          />
+        ) : (
+          <NewBountyModal
+            open={isNewBountyModalOpen}
+            onOpenChange={setIsNewBountyModalOpen}
+            onSuccess={() => setIsNewBountyModalOpen(false)}
+            onCancel={() => setIsNewBountyModalOpen(false)}
+          />
+        )}
 
         <BountyDetailModal
           bounty={selectedBounty}

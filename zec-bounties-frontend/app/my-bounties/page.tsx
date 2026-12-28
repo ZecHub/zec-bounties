@@ -11,14 +11,15 @@ import {
   List,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Navbar } from "@/components/layout/navbar";
+import { TeamNavbar } from "@/components/layout/teams/navbar";
 import { Button } from "@/components/ui/button";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import { NewBountyModal } from "@/components/new-bounty-modal";
 import { useBounty } from "@/lib/bounty-context";
 import { BountyDetailModal } from "@/components/bounty-detail-modal";
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Bounty } from "@/lib/types";
 import type { BountyStatus } from "@/lib/types";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
@@ -136,6 +137,15 @@ export default function MyBountiesPage() {
 
   const uid = currentUser?.id;
 
+  // Team accounts see this page inside their console, at /teams/my-bounties
+  const isTeam = currentUser?.role === "TEAM";
+  const pathname = usePathname();
+  useEffect(() => {
+    if (isTeam && pathname === "/my-bounties") {
+      router.replace("/teams/my-bounties");
+    }
+  }, [isTeam, pathname, router]);
+
   const [tab, setTab] = useState<Tab>("contributions");
   const [statusFilter, setStatusFilter] = useState<BountyStatus | "ALL">("ALL");
   const [query, setQuery] = useState("");
@@ -158,8 +168,14 @@ export default function MyBountiesPage() {
   );
   const created = useMemo(
     () =>
-      myBounties.filter((b) => b.createdBy === uid && !isContribution(b, uid)),
-    [myBounties, uid],
+      myBounties.filter(
+        (b) =>
+          b.createdBy === uid &&
+          !isContribution(b, uid) &&
+          // Bounties posted for a team are managed on that team's page
+          !(isTeam && b.teamId),
+      ),
+    [myBounties, uid, isTeam],
   );
 
   /* ── Earnings (mainnet, paid/exported, you were the winner) ── */
@@ -257,7 +273,7 @@ export default function MyBountiesPage() {
   const handleNewBounty = () => {
     if (taskCreationBlocked) {
       toast.error("Task creation disabled", {
-        description: "An admin has blocked your account from creating tasks.",
+        description: newBountyTitle,
       });
       return;
     }
@@ -266,7 +282,7 @@ export default function MyBountiesPage() {
         description: "Add a UA to your profile before creating a bounty.",
         action: {
           label: "Go to profile",
-          onClick: () => router.push("/profile"),
+          onClick: () => router.push(isTeam ? "/teams/profile" : "/profile"),
         },
         duration: 5000,
       });
@@ -319,7 +335,17 @@ export default function MyBountiesPage() {
   return (
     <ProtectedRoute blockAdmin>
       <main className="min-h-screen bg-background">
-        <Navbar />
+        {isTeam ? (
+          <TeamNavbar
+            searchQuery={query}
+            onSearchChange={(value) => {
+              setQuery(value);
+              setPage(1);
+            }}
+          />
+        ) : (
+          <Navbar />
+        )}
         <BountyDetailModal
           bounty={selectedBounty}
           open={isDetailModalOpen}
@@ -340,7 +366,7 @@ export default function MyBountiesPage() {
 
         <div className="max-w-7xl mx-auto px-3 sam:px-4 imd:px-6 lg:px-8 py-5 imd:py-8">
           {/* ── Header ── */}
-          <div className="flex items-end justify-between gap-3 mb-6 imd:mb-8">
+          <div className="flex flex-wrap imd:flex-nowrap items-end justify-between gap-3 mb-6 imd:mb-8">
             <div>
               <h1 className="text-2xl sam:text-3xl font-extrabold mb-1">
                 My contributions
@@ -352,7 +378,8 @@ export default function MyBountiesPage() {
             </div>
             <Button
               title={newBountyTitle}
-              className={`hidden imd:flex gap-2 rounded-full shrink-0 ${
+              // Phones have the bottom bar's button, except in the team console
+              className={`${isTeam ? "flex" : "hidden imd:flex"} gap-2 rounded-full shrink-0 ${
                 taskCreationBlocked ? "opacity-50" : ""
               }`}
               onClick={handleNewBounty}

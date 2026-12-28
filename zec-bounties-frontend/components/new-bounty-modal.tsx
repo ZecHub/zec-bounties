@@ -111,8 +111,11 @@ export function NewBountyModal({
   }, [open, currentUser?.role]);
   const isAdmin = currentUser?.role === "ADMIN";
   const isHunter = currentUser?.role === "HUNTER";
+  // Team accounts follow the hunter rules here; team bounties are posted from
+  // the team's own page.
+  const isSuggestion = isHunter || currentUser?.role === "TEAM";
   const blocked = currentUser?.canCreateTasks === false;
-  const eligibility = isHunter ? bountyQuota?.postEligibility : null;
+  const eligibility = isSuggestion ? bountyQuota?.postEligibility : null;
   const notEligible = eligibility?.allowed === false;
   const atLimit =
     !isAdmin &&
@@ -204,8 +207,8 @@ export function NewBountyModal({
         ...formData,
         teamId: formData.teamId || undefined,
       });
-      toast.success(isHunter ? "Suggestion sent" : "Bounty created!", {
-        description: isHunter
+      toast.success(isSuggestion ? "Suggestion sent" : "Bounty created!", {
+        description: isSuggestion
           ? formData.teamId
             ? `"${formData.title}" was sent to the selected team for review.`
             : `"${formData.title}" was submitted for review.`

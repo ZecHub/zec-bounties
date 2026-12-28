@@ -12,6 +12,7 @@ import {
   LogIn,
   Building2,
   ListTodo,
+  ClipboardList,
   CircleUserRound,
   Shield,
   LogOut,
@@ -206,6 +207,14 @@ export function TeamNavbar({
               >
                 Bounties
               </Link>
+              {currentUser.role === "TEAM" && (
+                <Link
+                  href="/teams/my-bounties"
+                  className="transition-colors hover:text-primary"
+                >
+                  My Bounties
+                </Link>
+              )}
               <Link
                 href="/teams/profile"
                 className="transition-colors hover:text-primary"
@@ -396,8 +405,18 @@ export function TeamNavbar({
                           onClick={() => setMobileMenuOpen(false)}
                         >
                           <ListTodo className="h-4 w-4" />
-                          My Bounties
+                          Bounties
                         </Link>
+                        {currentUser.role === "TEAM" && (
+                          <Link
+                            href="/teams/my-bounties"
+                            className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent transition-colors"
+                            onClick={() => setMobileMenuOpen(false)}
+                          >
+                            <ClipboardList className="h-4 w-4" />
+                            My Bounties
+                          </Link>
+                        )}
                         <Link
                           href="/teams/profile"
                           className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent transition-colors"
