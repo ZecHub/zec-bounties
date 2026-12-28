@@ -19,6 +19,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { backendUrl } from "@/lib/configENV";
 import {
   startGithubLogin,
+  startDiscordLogin,
   getGithubOAuthErrorMessage,
 } from "@/lib/githubLogin";
 
@@ -132,6 +133,10 @@ export function LoginForm() {
               href={`${backendUrl}/auth/discord`}
               data-skip-external-guard="true"
               className="block"
+              onClick={(e) => {
+                e.preventDefault();
+                startDiscordLogin();
+              }}
             >
               <Button
                 type="button"

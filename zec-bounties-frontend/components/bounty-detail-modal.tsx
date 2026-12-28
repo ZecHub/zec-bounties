@@ -1,5 +1,6 @@
 "use client";
 
+import { isSuggestedTask as isSuggested } from "@/lib/bounty-filters";
 import { getErrorMessage } from "@/lib/errors";
 import { Bounty, WorkSubmission, User, Notice } from "@/lib/types";
 import {
@@ -229,7 +230,7 @@ export function BountyDetailModal({
     (bounty.assignees?.some((a) => a.userId === currentUser.id) ||
       bounty.assignee === currentUser.id);
 
-  const isSuggestedTask = bounty.createdByUser?.role === "HUNTER";
+  const isSuggestedTask = isSuggested(bounty);
 
   const isTeamMember =
     !!currentUser &&
@@ -246,7 +247,7 @@ export function BountyDetailModal({
     "design-and-videos";
 
   const isCommunityMember =
-    currentUser?.role === "HUNTER" &&
+    (currentUser?.role === "HUNTER" || currentUser?.role === "TEAM") &&
     bounty.teamId != null &&
     favoriteTeamIds.has(bounty.teamId);
 
@@ -283,7 +284,8 @@ export function BountyDetailModal({
   const bountyEditMsRemaining =
     EDIT_WINDOW_MS - (now - new Date(bounty.dateCreated).getTime());
   const canEditBounty =
-    currentUser?.role === "HUNTER" &&
+    (currentUser?.role === "HUNTER" ||
+      (currentUser?.role === "TEAM" && isSuggestedTask)) &&
     bounty.createdBy === currentUser.id &&
     bountyEditMsRemaining > 0;
 
@@ -446,6 +448,13 @@ export function BountyDetailModal({
       };
     }
     if (!isAssignedToCurrentUser && !hasApplied) {
+      if (isSuggestedTask && bounty.createdBy !== currentUser?.id) {
+        return {
+          type: "info",
+          title: "Suggested task",
+          message: "This is a suggested task and isn't open to applications.",
+        };
+      }
       if (!currentUser) {
         return {
           type: "info",
@@ -476,20 +485,16 @@ export function BountyDetailModal({
             "This bounty belongs to a private team. Favorite the team to join its community and apply.",
         };
       }
-      if (isSuggestedTask) {
-        return {
-          type: "info",
-          title: "Suggested task",
-          message: "This is a suggested task and isn't open to applications.",
-        };
-      }
       if (bounty.chain === "MAIN" && !currentUser.UA_address) {
         return {
           type: "warning",
           title: "Unified Address required",
           message:
             "This bounty pays out on mainnet. You need a Unified Address (UA) set on your profile before you can apply.",
-          action: { label: "Set your UA", href: "/profile" },
+          action: {
+            label: "Set your UA",
+            href: currentUser.role === "TEAM" ? "/teams/profile" : "/profile",
+          },
         };
       }
       if (bounty.status === "DONE" || bounty.status === "CANCELLED") {

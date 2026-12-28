@@ -71,7 +71,7 @@ export default function ApiDocsPage() {
         </p>
       </div>
 
-      <section className="grid gap-3 sm:grid-cols-2">
+      <section className="grid gap-3 imd:grid-cols-2">
         <div className="rounded-lg border bg-card p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Production
@@ -165,10 +165,10 @@ curl -sS -X POST "https://zechub.zone/api/bounties/apply" \\
             ["GET", "/api/bounties/categories", "No auth."],
             ["GET", "/api/teams/:teamId/overview", "Optional auth."],
           ].map((row) => (
-            <div key={row[1]} className="flex flex-col gap-1 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+            <div key={row[1]} className="flex flex-col gap-1 px-3 py-2.5 imd:flex-row imd:items-center imd:gap-3">
               <Method name={row[0]} />
-              <code className="font-mono text-xs">{row[1]}</code>
-              <span className="text-sm text-muted-foreground sm:ml-auto">{row[2]}</span>
+              <code className="min-w-0 break-all font-mono text-xs">{row[1]}</code>
+              <span className="text-sm text-muted-foreground imd:ml-auto">{row[2]}</span>
             </div>
           ))}
         </div>
@@ -227,10 +227,10 @@ curl -sS -X POST "https://zechub.zone/api/bounties/apply" \\
             ["GET", "/api/kpis/top-contributors", "KPI board. rankBy=completed|earned"],
             ["POST", "/api/notifications/push/subscribe", "Register a push endpoint"],
           ].map((row) => (
-            <div key={row[1]} className="flex flex-col gap-1 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+            <div key={row[1]} className="flex flex-col gap-1 px-3 py-2.5 imd:flex-row imd:items-center imd:gap-3">
               <Method name={row[0]} />
-              <code className="font-mono text-xs">{row[1]}</code>
-              <span className="text-sm text-muted-foreground sm:ml-auto">{row[2]}</span>
+              <code className="min-w-0 break-all font-mono text-xs">{row[1]}</code>
+              <span className="text-sm text-muted-foreground imd:ml-auto">{row[2]}</span>
             </div>
           ))}
         </div>

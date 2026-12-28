@@ -104,8 +104,11 @@ body:has([data-app-loader]) footer[data-site-footer] {
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  /* Loaded in layout.tsx */
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-mono:
+    var(--font-heading), ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -163,6 +166,12 @@ body:has([data-app-loader]) footer[data-site-footer] {
   }
   body {
     @apply bg-background text-foreground selection:bg-primary selection:text-primary-foreground;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-mono;
   }
 }
 

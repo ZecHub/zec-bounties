@@ -7,12 +7,21 @@ const { itemsOf, verifyVoteAssertion } = require("./payoutPasskeys");
 const { appendAudit } = require("./payoutAudit");
 const { sendMailIfEnabled, sendPushToOptedIn } = require("./bountyHelpers");
 
+// Team roles that hold payout control. A plain MEMBER does not.
+const TEAM_APPROVER_ROLES = ["OWNER", "ADMIN"];
+
 // Matching votes needed before a round is DECIDED.
 const PAYOUT_THRESHOLD = Number(process.env.PAYOUT_THRESHOLD || 3);
 // After DECIDED the executor can't send until this passes; any approver can cancel meanwhile.
 const PAYOUT_DELAY_MS =
   Number(process.env.PAYOUT_DELAY_MINUTES ?? 30) * 60 * 1000;
-const TEAM_APPROVER_ROLES = ["OWNER", "ADMIN"];
+
+// OFAC screening applies to the person being paid. With OFAC_ENFORCE=1 a payout
+// to anyone an admin has not marked as checked is refused. Off by default so
+// switching it on is a deliberate step, after the existing recipients have
+// been reviewed in the admin console.
+const ofacBlocked = (user) =>
+  process.env.OFAC_ENFORCE === "1" && !!user && user.ofacVerified !== true;
 
 const toZat = (amount) => BigInt(Math.round(Number(amount) * 1e8));
 
@@ -210,6 +219,11 @@ async function loadDecidedProposals(db, bounties, userId) {
       );
     });
 
+    if (items.some((i) => ofacBlocked(byId.get(i.bountyId)?.assigneeUser))) {
+      reject(p, "A recipient has not passed the OFAC check");
+      continue;
+    }
+
     const matches =
       items.length > 0 &&
       eligibleNow.includes(p.executorId) &&
@@ -300,11 +314,13 @@ async function notifyApprovers(db, userIds, { subject, text, url = "/" }) {
 }
 
 module.exports = {
+  TEAM_APPROVER_ROLES,
   PAYOUT_THRESHOLD,
   thresholdFor,
   PAYOUT_DELAY_MS,
   toZat,
   addressFor,
+  ofacBlocked,
   itemFor,
   getEligibleApprovers,
   isApprover,

@@ -10,6 +10,7 @@ const { delCache, bumpVersion } = require("./cache");
 const sendMail = require("./sendMail");
 const notifyUser = require("./notifyUser");
 const { sendRealtimeUpdate } = require("../middleware/websocket");
+const { collectUserIds, publicBountyView } = require("./privacy");
 
 const IS_DEV = process.env.NODE_ENV !== "production";
 
@@ -90,13 +91,7 @@ async function getBroadcastRecipients(bounty) {
 }
 
 async function getApplicationRecipients(bounty) {
-  const recipients = new Set([bounty.createdBy]);
-
-  const admins = await prisma.user.findMany({
-    where: { role: "ADMIN" },
-    select: { id: true },
-  });
-  admins.forEach((admin) => recipients.add(admin.id));
+  const recipients = new Set(await creatorAndAdminIds(bounty));
 
   if (bounty.teamId) {
     const members = await prisma.teamMember.findMany({
@@ -109,11 +104,40 @@ async function getApplicationRecipients(bounty) {
   return [...recipients];
 }
 
+// Admins get a bounty event as is; everyone else gets what the bounty read
+// routes would show them. Throws if the lookup fails, so callers send nothing.
+async function bountyPublicView(payload) {
+  const users = await prisma.user.findMany({
+    where: { OR: [{ role: "ADMIN" }, { id: { in: [...collectUserIds(payload)] } }] },
+    select: { id: true, role: true, profileVisibility: true },
+  });
+  return {
+    payload: publicBountyView(
+      payload,
+      new Map(users.map((u) => [u.id, u.profileVisibility])),
+    ),
+    fullAccessIds: users.filter((u) => u.role === "ADMIN").map((u) => u.id),
+  };
+}
+
+// What people outside a team get when it changes: enough to refresh the team
+// name and logo on bounty cards. Members, wallet and settings stay inside.
+const publicTeamView = (team) => ({
+  id: team.id,
+  name: team.name,
+  logo: team.logo,
+  isVerified: team.isVerified,
+  members: [],
+  wallet: null,
+});
+
 // Sends a realtime event about one team to the people allowed to see it.
 // membersOnly — internal team business (members, roles, wallets, payments):
 //   team members and platform admins, whatever the team's privacy.
 // otherwise — directory-level changes: everyone for a public team; for a
 //   private team, the same audience as its private bounties.
+// A payload holding the team record itself reaches only members and admins in
+// full; anyone else gets publicTeamView().
 // Fails closed, like broadcastBountyEvent.
 async function broadcastTeamEvent(
   type,
@@ -129,8 +153,11 @@ async function broadcastTeamEvent(
     });
     if (!team) return;
 
+    const holdsTeamRecord = Array.isArray(payload?.members) && payload.id === teamId;
+
     let recipients = null;
-    if (membersOnly) {
+    let insiders = [];
+    if (membersOnly || holdsTeamRecord) {
       const [members, admins] = await Promise.all([
         prisma.teamMember.findMany({
           where: { teamId },
@@ -141,15 +168,26 @@ async function broadcastTeamEvent(
           select: { id: true },
         }),
       ]);
-      recipients = [
+      insiders = [
         ...members.map((m) => m.userId),
         ...admins.map((a) => a.id),
         ...extraUserIds,
       ];
+    }
+    if (membersOnly) {
+      recipients = insiders;
     } else if (team.isPrivate) {
       recipients = await getBroadcastRecipients({ isPrivate: true, teamId });
     }
-    sendRealtimeUpdate(type, payload, excludeUserId, recipients);
+    sendRealtimeUpdate(
+      type,
+      payload,
+      excludeUserId,
+      recipients,
+      !membersOnly && holdsTeamRecord
+        ? { payload: publicTeamView(payload), fullAccessIds: insiders }
+        : null,
+    );
   } catch (err) {
     console.error(`Realtime ${type} for team ${teamId} not sent:`, err);
   }
@@ -167,19 +205,35 @@ async function broadcastTeamEvent(
 async function getSubmissionRecipients(bountyId, submitterId) {
   const bounty = await prisma.bounty.findUnique({
     where: { id: bountyId },
-    select: { createdBy: true },
+    select: { createdBy: true, teamId: true },
   });
   if (!bounty) return [];
-  const admins = await prisma.user.findMany({
-    where: { role: "ADMIN" },
-    select: { id: true },
-  });
+  const ids = await creatorAndAdminIds(bounty);
+  return [...new Set([submitterId, ...ids].filter(Boolean))];
+}
+
+// Platform admins, plus the bounty's creator. A team bounty belongs to the
+// team: whoever posted it stops hearing about it when they leave. Hunters who
+// suggested a task to a team were never members, so they keep their access.
+async function creatorAndAdminIds({ createdBy, teamId }) {
+  const [admins, stillInTeam, creator] = await Promise.all([
+    prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } }),
+    teamId
+      ? prisma.teamMember.findUnique({
+          where: { teamId_userId: { teamId, userId: createdBy } },
+          select: { userId: true },
+        })
+      : true,
+    teamId
+      ? prisma.user.findUnique({
+          where: { id: createdBy },
+          select: { role: true },
+        })
+      : null,
+  ]);
   return [
-    ...new Set(
-      [bounty.createdBy, submitterId, ...admins.map((a) => a.id)].filter(
-        Boolean,
-      ),
-    ),
+    ...admins.map((a) => a.id),
+    ...(stillInTeam || creator?.role === "HUNTER" ? [createdBy] : []),
   ];
 }
 
@@ -199,7 +253,8 @@ function withoutSubmissionBodies(bounty) {
 
 // recipientsOverride scopes the event even for a public bounty. Used for
 // submission bodies, which REST does not give to every viewer of a public
-// bounty. Omit it for ordinary bounty events.
+// bounty. Omit it for ordinary bounty events, which then also follow each
+// person's visibility settings (see bountyPublicView).
 async function broadcastBountyEvent(
   type,
   payload,
@@ -219,11 +274,15 @@ async function broadcastBountyEvent(
       },
     });
     if (!bounty) return;
-    const recipients =
-      recipientsOverride !== undefined
-        ? recipientsOverride
-        : await getBroadcastRecipients(bounty);
-    sendRealtimeUpdate(type, payload, excludeUserId, recipients);
+    if (recipientsOverride !== undefined) {
+      sendRealtimeUpdate(type, payload, excludeUserId, recipientsOverride);
+      return;
+    }
+    const [recipients, publicView] = await Promise.all([
+      getBroadcastRecipients(bounty),
+      bountyPublicView(payload),
+    ]);
+    sendRealtimeUpdate(type, payload, excludeUserId, recipients, publicView);
   } catch (err) {
     console.error(`Realtime ${type} for bounty ${bountyId} not sent:`, err);
   }
@@ -312,14 +371,25 @@ function getCalendarWeekBounds(date = new Date()) {
   return { start, end };
 }
 
-async function getWeeklyBountyQuota(userId, db = prisma, date = new Date()) {
+// A team account's team bounties have no limit, so only the ones it posts for
+// itself count.
+async function getWeeklyBountyQuota(
+  userId,
+  db = prisma,
+  date = new Date(),
+  role = null,
+) {
   const isGold = await isGoldStarOrAbove(userId, db);
   const limit = isGold
     ? WEEKLY_BOUNTY_LIMIT_GOLD
     : WEEKLY_BOUNTY_LIMIT_STANDARD;
   const { start, end } = getCalendarWeekBounds(date);
   const used = await db.bounty.count({
-    where: { createdBy: userId, dateCreated: { gte: start, lt: end } },
+    where: {
+      createdBy: userId,
+      dateCreated: { gte: start, lt: end },
+      ...(role === "TEAM" && { teamId: null }),
+    },
   });
   return { limit, used, remaining: Math.max(0, limit - used), resetsAt: end };
 }
@@ -334,8 +404,12 @@ class WeeklyBountyQuotaError extends Error {
 // Both creation routes must count and insert in the same transaction. A plain
 // transaction at PostgreSQL's default Read Committed isolation still allows
 // simultaneous requests to consume the same last slot.
-async function createBountyWithQuota(user, args) {
-  if (!hasWeeklyQuota(user.role)) return prisma.bounty.create(args);
+async function createBountyWithQuota(
+  user,
+  args,
+  { enforce = hasWeeklyQuota(user.role) } = {},
+) {
+  if (!enforce) return prisma.bounty.create(args);
 
   for (let attempt = 0; ; attempt++) {
     try {
@@ -344,7 +418,12 @@ async function createBountyWithQuota(user, args) {
           // Use one timestamp for the quota window and inserted row, including
           // when a retry crosses Monday 00:00 UTC.
           const dateCreated = new Date();
-          const quota = await getWeeklyBountyQuota(user.id, tx, dateCreated);
+          const quota = await getWeeklyBountyQuota(
+            user.id,
+            tx,
+            dateCreated,
+            user.role,
+          );
           if (quota.remaining <= 0) throw new WeeklyBountyQuotaError(quota);
           return tx.bounty.create({
             ...args,
@@ -392,6 +471,23 @@ const requireTaskCreation = async (req, res, next) => {
   }
 };
 
+async function notifyAdmins(type, payload, excludeUserId) {
+  try {
+    const admins = await prisma.user.findMany({
+      where: { role: "ADMIN" },
+      select: { id: true },
+    });
+    sendRealtimeUpdate(
+      type,
+      payload,
+      excludeUserId,
+      admins.map((a) => a.id),
+    );
+  } catch (err) {
+    console.error(`Realtime ${type} not sent:`, err);
+  }
+}
+
 module.exports = {
   shouldSendEmails,
   sendMailIfEnabled,
@@ -411,4 +507,5 @@ module.exports = {
   WeeklyBountyQuotaError,
   requireTaskCreation,
   validateBountyChain,
+  notifyAdmins,
 };

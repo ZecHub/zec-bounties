@@ -115,6 +115,7 @@ function fixture(status = "IN_PROGRESS", submissionStatus = "pending") {
     "../utils/discord/discordAssignWebhook": { notifyBountyAssignees: async () => {}, notifyBountyState: async () => {} },
     "../utils/constants": {},
     "../utils/exportableBounty": require("../utils/exportableBounty"),
+    "../utils/urls": require("../utils/urls"),
     "../helpers/validateBounty": {},
     "../utils/bountySuggestionReview": require("../utils/bountySuggestionReview"),
     "../utils/userSelects": require("../utils/userSelects"),

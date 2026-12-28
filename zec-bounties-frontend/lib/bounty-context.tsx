@@ -32,7 +32,13 @@ import type {
 import { backendUrl, backendWebSpocketUrl } from "./configENV";
 import { displayName } from "./displayName";
 import { bountyUpdatedAt, mergeBounty } from "./bounty-merge";
+import { isSyncDone, SYNC_POLL_MS } from "./sync-progress";
 import { signPayoutVote } from "./payout-passkeys";
+import {
+  PasskeyRequiredError,
+  signAddressStepUp,
+  signRecoveryStepUp,
+} from "./wallet-recovery-passkeys";
 import { signRecoveryApproval } from "./recovery-passkeys";
 
 interface BountyCategory {
@@ -131,6 +137,8 @@ export interface RecoveryApproval {
     avatar?: string;
   }[];
   signedIds: string[];
+  /** Signatures that count toward the threshold (requester included). */
+  signedCount?: number;
 }
 
 // Moves the caller's vote locally so the UI updates before the server answers.
@@ -2750,6 +2758,27 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentUser]);
 
+  // Keep an unfinished wallet sync on screen up to date until it completes.
+  useEffect(() => {
+    if (!syncStatus || isSyncDone(syncStatus)) return;
+    const timer = setTimeout(fetchSyncStatus, SYNC_POLL_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncStatus, syncStatusError]);
+
+  useEffect(() => {
+    const pending = Object.keys(teamSyncStatus).filter(
+      (id) => teamSyncStatus[id] && !isSyncDone(teamSyncStatus[id]),
+    );
+    if (pending.length === 0) return;
+    const timer = setTimeout(
+      () => pending.forEach((id) => fetchTeamSyncStatus(id)),
+      SYNC_POLL_MS,
+    );
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamSyncStatus, teamSyncStatusError]);
+
   // WebSocket connection
   useEffect(() => {
     if (!currentUser) return;
@@ -4063,10 +4092,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) return;
 
     try {
+      const stepUp = await signAddressStepUp("z_address", z_address);
       const res = await fetch(`${backendUrl}/auth/update-zaddress`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ z_address }),
+        body: JSON.stringify({ z_address, stepUp }),
       });
 
       if (!res.ok) {
@@ -4147,10 +4177,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const uaAddressUpdate = async (UA_address: string) => {
     if (!currentUser) return;
     try {
+      const stepUp = await signAddressStepUp("UA_address", UA_address);
       const res = await fetch(`${backendUrl}/auth/update-ua-address`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ UA_address }),
+        body: JSON.stringify({ UA_address, stepUp }),
       });
       if (!res.ok) {
         const err = await res.json();
@@ -4409,12 +4440,20 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     message: string;
     email: string;
   }> => {
+    // The passkey must sign BEFORE a code is emailed.
+    const stepUp = await signRecoveryStepUp({ purpose: "request" });
     const res = await fetch(`${backendUrl}/auth/recovery/request-otp`, {
       method: "POST",
       headers: getAuthHeaders(),
+      body: JSON.stringify({
+        challengeId: stepUp.challengeId,
+        assertion: stepUp.assertion,
+      }),
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
+      if (err.code === "PASSKEY_REQUIRED")
+        throw new PasskeyRequiredError(err.error, err.pendingActivatesAt);
       throw new Error(err.error || "Failed to send OTP");
     }
     return res.json();
@@ -4424,10 +4463,20 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     otp: string,
     accountName: string,
   ): Promise<RecoveryData> => {
+    // The server wants a fresh passkey signature for this wallet as well as the code.
+    const stepUp = await signRecoveryStepUp({
+      purpose: "recover",
+      accountName,
+    });
     const res = await fetch(`${backendUrl}/auth/recovery/verify-otp`, {
       method: "POST",
       headers: getAuthHeaders(),
-      body: JSON.stringify({ otp, accountName }),
+      body: JSON.stringify({
+        otp,
+        accountName,
+        challengeId: stepUp.challengeId,
+        assertion: stepUp.assertion,
+      }),
     });
     if (!res.ok) {
       const err = await res.json();
@@ -4520,14 +4569,18 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           `Approve ${displayName(
             (users.find((u) => u.id === m.requester) ?? {}) as any,
           )} to view this team wallet's seed phrase?\n\n` +
-            `This needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}. ` +
+            `This needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}, including the person asking. ` +
             `Only approve if you expected this request.`,
         ),
     );
 
     setRecoveryApprovals((p) => ({
       ...p,
-      [teamId]: { ...prev, signedIds: [...prev.signedIds, currentUser.id] },
+      [teamId]: {
+        ...prev,
+        signedIds: [...prev.signedIds, currentUser.id],
+        signedCount: (prev.signedCount ?? prev.signedIds.length) + 1,
+      },
     }));
     try {
       const res = await fetch(

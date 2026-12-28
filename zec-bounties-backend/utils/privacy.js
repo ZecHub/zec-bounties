@@ -105,21 +105,48 @@ function redactLeaderboardRow(row, user, { forceFull = false } = {}) {
   };
 }
 
-// Fields that must never leave the server on a broadcast. sendToUser is
-// exempt (owner-only). Applied at every broadcast boundary so a FULL select
-// on an HTTP response cannot leak through the websocket payload.
-const BROADCAST_PRIVATE_FIELDS = new Set([
+// The one list of User columns nobody but their owner (or an admin, over REST)
+// may receive. The websocket layer and hideOtherUsersEmails both use it, and
+// tests/private-user-fields.test.js fails when a User column is in neither
+// list below, so a new column has to be sorted before it can ship.
+const PRIVATE_USER_FIELDS = new Set([
   "email",
   "password",
+  "tokenVersion",
   "z_address",
   "UA_address",
   "githubId",
   "discordUserId",
+  "discordUsername",
+  "discordGlobalName",
+  "discordConnectedAt",
   "emailNotifications",
   "pushNotifications",
   "ofacVerified",
+  "canCreateTasks",
+  "blockedAt",
+  "isRobin",
+  "isManOfSteel",
+  "bio",
+  "badges",
   "profileVisibility",
 ]);
+
+// Not dropped by name: other models use the same keys (Team.name,
+// TeamMember.role, Bounty.createdAt ...). name, nickname, avatar and role are
+// handled by redactPublicUser wherever a public audience is involved.
+const UNSTRIPPED_USER_FIELDS = new Set([
+  "id",
+  "name",
+  "nickname",
+  "avatar",
+  "role",
+  "createdAt",
+]);
+
+// Applied at every broadcast boundary so a FULL select on an HTTP response
+// cannot leak through the websocket payload. sendToUser is exempt (owner-only).
+const BROADCAST_PRIVATE_FIELDS = PRIVATE_USER_FIELDS;
 
 function redactBroadcastPayload(value) {
   if (Array.isArray(value)) return value.map(redactBroadcastPayload);
@@ -134,7 +161,55 @@ function redactBroadcastPayload(value) {
   return value;
 }
 
+// Keys that hold a user row: createdByUser, assigneeUser, assignees[].user ...
+const isUserKey = (key) => /^(user|actor)$|User$/.test(key);
+
+function collectUserIds(value, ids = new Set()) {
+  if (!value || typeof value !== "object" || value instanceof Date) return ids;
+  for (const [key, child] of Object.entries(value)) {
+    if (isUserKey(key) && child?.id) ids.add(child.id);
+    else collectUserIds(child, ids);
+  }
+  return ids;
+}
+
+function redactUserRows(value, visibilityById) {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactUserRows(item, visibilityById));
+  }
+  if (!value || typeof value !== "object" || value instanceof Date) return value;
+  const out = {};
+  for (const [key, child] of Object.entries(value)) {
+    out[key] =
+      isUserKey(key) && child?.id
+        ? redactPublicUser({
+            ...child,
+            profileVisibility: visibilityById.get(child.id),
+          })
+        : redactUserRows(child, visibilityById);
+  }
+  return out;
+}
+
+// A bounty event as the bounty read routes would show it to a non-admin: names
+// and avatars follow each person's visibility settings, the creator's role
+// becomes the isSuggestedTask flag, and a pending review reason is left out.
+function publicBountyView(payload, visibilityById) {
+  const out = redactUserRows(payload, visibilityById);
+  if (payload?.createdByUser?.role && out.isSuggestedTask === undefined) {
+    out.isSuggestedTask = payload.createdByUser.role === "HUNTER";
+  }
+  if (out?.suggestionReviewStatus === "PENDING") {
+    delete out.suggestionReviewReason;
+  }
+  return out;
+}
+
 module.exports = {
+  PRIVATE_USER_FIELDS,
+  UNSTRIPPED_USER_FIELDS,
+  collectUserIds,
+  publicBountyView,
   DEFAULT_VISIBILITY,
   mergeVisibility,
   redactPublicUser,

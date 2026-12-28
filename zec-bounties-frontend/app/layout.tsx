@@ -1,6 +1,6 @@
 import type React from "react";
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { BountyProvider } from "@/lib/bounty-context";
 import { ZAddressProvider } from "@/components/address/zaddress-integration-hook";
@@ -12,10 +12,17 @@ import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
 import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
 import { ChristmasBackground } from "@/components/christmas-background";
+import { DailyFactsDialog } from "@/components/daily-facts-dialog";
+import { NewYearCelebration } from "@/components/new-year-celebration";
 import { SiteFooter } from "@/components/layout/site-footer";
 
-const geistSans = Geist({ subsets: ["latin"], variable: "--font-sans" });
-const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
+// Same fonts as the ZecHub wiki: Inter for text, JetBrains Mono for headings
+const inter = Inter({ subsets: ["latin"], variable: "--font-body" });
+const headingFont = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-heading",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://bounties.zechub.wiki"),
@@ -94,16 +101,18 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
+        className={`${inter.variable} ${headingFont.variable} font-sans antialiased`}
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
             <ChristmasBackground />
+            <NewYearCelebration />
             <Suspense fallback={<div>Loading...</div>}>
               <BountyProvider>
                 {/* <ZAddressProvider> */}
                 <PushNotificationInit />
                 <ExternalLinkGuard />
+                <DailyFactsDialog />
                 <div className="flex min-h-screen flex-col">
                   <div className="flex-1">{children}</div>
                   <SiteFooter />
