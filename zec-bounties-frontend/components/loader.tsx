@@ -12,7 +12,7 @@ const ENABLE_CHRISTMAS_LOADER = true;
 
 /** Dec 1 – Dec 31 (local time): Christmas hands over to New Year at midnight. */
 export function isChristmasSeason(date = holidayNow()): boolean {
-  return date.getMonth() === 11;
+  return date.getMonth() === 11 && date.getDate() <= 26;
 }
 
 const GOLD = "#f4b728";

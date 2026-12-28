@@ -152,9 +152,16 @@ function searchableText(bounty: Bounty): string {
     .replace(/[\u0300-\u036f]/g, "");
 }
 
-/** A bounty created by a hunter. The role is a fallback for older payloads. */
+/**
+ * A bounty suggested by a hunter, or by a team account posting for itself.
+ * The role is a fallback for payloads without the flag; it matches the
+ * backend's isSuggestedTask.
+ */
 export function isSuggestedTask(bounty: Bounty): boolean {
-  return bounty.isSuggestedTask ?? bounty.createdByUser?.role === "HUNTER";
+  if (bounty.isSuggestedTask !== undefined) return bounty.isSuggestedTask;
+  const role = bounty.createdByUser?.role;
+  if (role !== "TEAM") return role === "HUNTER";
+  return !bounty.teamId && bounty.assignee === bounty.createdBy;
 }
 
 function createdAt(bounty: Bounty): number {
