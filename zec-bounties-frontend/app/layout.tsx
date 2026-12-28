@@ -12,6 +12,7 @@ import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
 import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
 import { ChristmasBackground } from "@/components/christmas-background";
+import { DailyFactsDialog } from "@/components/daily-facts-dialog";
 import { NewYearCelebration } from "@/components/new-year-celebration";
 import { SiteFooter } from "@/components/layout/site-footer";
 
@@ -111,6 +112,7 @@ export default function RootLayout({
                 {/* <ZAddressProvider> */}
                 <PushNotificationInit />
                 <ExternalLinkGuard />
+                <DailyFactsDialog />
                 <div className="flex min-h-screen flex-col">
                   <div className="flex-1">{children}</div>
                   <SiteFooter />

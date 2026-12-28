@@ -258,3 +258,39 @@ test("an exported, not yet paid bounty counts as earned once exportedAt is selec
   assert.equal(view.history[0].exportedAt.toISOString(), "2026-10-11T23:07:00.000Z");
   assert.equal(view.zecEarned, 0.05);
 });
+
+test("only the winner of a multi-assignee DONE bounty is credited", () => {
+  const done = datedBounty("done", "DONE", {
+    assignee: "winner",
+    isPaid: true,
+    completedAt: new Date("2026-10-10T12:00:00Z"),
+  });
+  const active = datedBounty("active", "IN_PROGRESS", { assignee: null });
+  const viewFor = (id, assigned, applications = []) =>
+    buildStaffView(
+      { id, name: id, nickname: id },
+      "MAIN",
+      [],
+      assigned,
+      [done, active],
+      applications,
+      { openOffset: 0, historyOffset: 0 },
+    );
+
+  const winner = viewFor("winner", [done]);
+  assert.equal(winner.statusCounts.DONE, 1);
+  assert.equal(winner.zecCompleted, 1);
+  assert.equal(winner.zecEarned, 1);
+
+  const other = viewFor("other", []);
+  assert.equal(other.statusCounts.DONE, 0);
+  assert.equal(other.zecCompleted, 0);
+  assert.equal(other.zecEarned, 0);
+  // Open work is still shared by the whole roster.
+  assert.deepEqual(other.open.map((row) => row.id), ["active"]);
+
+  // Someone who applied keeps the application row, without the credit.
+  const applicant = viewFor("other", [], [{ status: "accepted", bounty: done }]);
+  assert.deepEqual(applicant.history[0].relations, ["applied"]);
+  assert.equal(applicant.zecCompleted, 0);
+});

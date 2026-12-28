@@ -125,7 +125,6 @@ router.get("/sync-status", authenticate, isAdmin, async (req, res) => {
   const params = await defaultWalletParams(req.user.id);
   if (!params) return noWallet(res);
   const data = await executeZingoCliSync("sync status", params);
-  console.log("status", data);
 
   const syncStatusJson = data;
 

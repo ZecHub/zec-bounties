@@ -16,6 +16,7 @@ async function mockAuthenticatedBackend(page: Page, user = fixtureUser) {
   await page.addInitScript((user) => {
     localStorage.setItem("authToken", "a11y-fixture-token");
     localStorage.setItem("currentUser", JSON.stringify(user));
+    localStorage.setItem("dailyFactsSeen", new Date().toLocaleDateString("en-CA"));
   }, user);
 
   await page.route("**/auth/me", async (route) => {

@@ -10,8 +10,8 @@ import { Ban, Compass, Gift, PartyPopper, Plus, Trophy } from "lucide-react";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 import { useChristmasSeason } from "@/components/layout/navbar-christmas";
 import {
+  NewYearAroundTheWorld,
   NewYearCountdown,
-  NewYearFact,
   useNewYearPhase,
 } from "@/components/new-year-slide";
 import { replayNewYear } from "@/components/new-year-celebration";
@@ -511,6 +511,11 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                   <p
                     className={`text-sm imd:text-lg ${
                       festive ? "text-white/80" : "text-muted-foreground"
+                    } ${
+                      // the countdown takes this space on phones
+                      slide.theme === "newyear" && newYear === "countdown"
+                        ? "hidden imd:block"
+                        : ""
                     }`}
                   >
                     {slide.description}
@@ -525,7 +530,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                           } until Christmas`}
                     </span>
                   )}
-                  {slide.theme === "newyear" && <NewYearCountdown />}
+                  {slide.theme === "newyear" && <NewYearAroundTheWorld />}
                 </div>
 
                 <div
@@ -535,7 +540,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                       : "items-center"
                   }`}
                 >
-                  {slide.theme === "newyear" && <NewYearFact />}
+                  {slide.theme === "newyear" && <NewYearCountdown />}
                   {slide.cta.href && !slide.cta.onClick ? (
                     slide.cta.external ? (
                       <a

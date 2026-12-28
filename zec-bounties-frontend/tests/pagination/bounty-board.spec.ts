@@ -46,6 +46,10 @@ async function openBoard(
   const signedIn = options.signedIn ?? true;
   let socket: WebSocketRoute | undefined;
 
+  // Keep the daily facts pop-up from covering the board
+  await page.addInitScript(() =>
+    localStorage.setItem("dailyFactsSeen", new Date().toLocaleDateString("en-CA")),
+  );
   if (signedIn) await page.addInitScript((user) => {
     localStorage.setItem("authToken", "pagination-fixture-token");
     localStorage.setItem("currentUser", JSON.stringify(user));

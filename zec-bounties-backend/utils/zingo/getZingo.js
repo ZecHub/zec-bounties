@@ -35,13 +35,21 @@ function retire(key, zingo) {
 }
 
 // Drop processes nobody has used for ZINGO_IDLE_MS. Never touches one that
-// still has a command queued or running.
-function evictIdle(now = Date.now()) {
-  for (const [key, zingo] of pool) {
-    if (zingo.pending === 0 && now - zingo.lastUsed > idleMs()) {
-      retire(key, zingo);
-    }
-  }
+// still has a command queued or running, or whose wallet is still syncing:
+// the sync runs inside the process, so retiring it would stop the sync.
+async function evictIdle(now = Date.now()) {
+  const idle = [...pool].filter(
+    ([, zingo]) => zingo.pending === 0 && now - zingo.lastUsed > idleMs(),
+  );
+
+  await Promise.all(
+    idle.map(async ([key, zingo]) => {
+      const status = await zingo.sync("sync status", 30000).catch(() => null);
+      if (zingo.syncState(status) === "syncing") return;
+      // Someone may have started using it while we asked.
+      if (zingo.pending === 0) retire(key, zingo);
+    }),
+  );
 }
 
 // Make room for one more process: drop the least recently used idle one.

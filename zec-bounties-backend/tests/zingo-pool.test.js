@@ -22,6 +22,8 @@ function freshPool() {
       made.push(this);
     }
     async quit() { this.quits += 1; }
+    async sync() { return this.state; }
+    syncState(status) { return status || "done"; }
     destroy() { this.destroyed += 1; this.proc.killed = true; }
   }
   const origLoad = Module._load;
@@ -84,6 +86,20 @@ test("evictIdle drops only idle processes older than ZINGO_IDLE_MS", async () =>
   assert.equal(old.destroyed, 1);
   assert.equal(busy.destroyed, 0);
   assert.equal(fresh.destroyed, 0);
+});
+
+test("evictIdle keeps a wallet that is still syncing, drops a stalled one", async () => {
+  process.env.ZINGO_IDLE_MS = "1000";
+  const z = freshPool();
+  const syncing = z.getZingo(wallet(1));
+  const stalled = z.getZingo(wallet(2));
+  syncing.state = "syncing";
+  stalled.state = "stalled";
+  syncing.lastUsed = stalled.lastUsed = 0;
+  await z.evictIdle(10_000);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(syncing.destroyed, 0);
+  assert.equal(stalled.destroyed, 1);
 });
 
 test("a send still replaces its own wallet's process without growing the pool", () => {

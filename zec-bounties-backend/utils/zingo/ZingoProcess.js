@@ -13,6 +13,8 @@ const {
 // ---------------------------------------------------------------------------
 const DEBUG = process.env.ZINGO_DEBUG === "1";
 const LOG_MAX = Number(process.env.ZINGO_LOG_MAX) || 20000;
+// A sync with no new blocks or outputs for this long has stopped.
+const SYNC_STALL_MS = 2 * 60 * 1000;
 // Strips terminal colour codes from zingo-cli output. The escape character is the point.
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;]*m/g;
@@ -266,6 +268,10 @@ class ZingoProcess {
     // senders a fresh process.
     this.tainted = false;
     this.exited = false;
+
+    // Last sync progress seen, see syncState().
+    this.scanned = null;
+    this.progressAt = Date.now();
 
     this.proc.on("error", (err) => {
       log("process", `spawn/process error: ${err.message}`);
@@ -523,6 +529,63 @@ class ZingoProcess {
           clearTimeout(timer);
         }
       });
+    });
+  }
+
+  // "done", "syncing", or "stalled" when nothing new was scanned for
+  // SYNC_STALL_MS. Pass the latest `sync status` reply, or null if it failed.
+  syncState(status, now = Date.now()) {
+    if (
+      status?.percentage_total_blocks_scanned === 100 &&
+      status?.percentage_total_outputs_scanned === 100
+    ) {
+      return "done";
+    }
+
+    const scanned = status
+      ? [
+          status.sync_start_height,
+          status.total_blocks_scanned,
+          status.total_sapling_outputs_scanned,
+          status.total_orchard_outputs_scanned,
+          status.total_ironwood_outputs_scanned,
+        ].join()
+      : this.scanned;
+
+    if (scanned !== this.scanned) {
+      this.scanned = scanned;
+      this.progressAt = now;
+    }
+    return now - this.progressAt > SYNC_STALL_MS ? "stalled" : "syncing";
+  }
+
+  // zingo-cli launches one sync at startup and leaves it stopped if it fails.
+  // `sync run` starts it again, and changes nothing if it is still running.
+  syncRun(command = "sync run", timeout = 30000) {
+    return new Promise((resolve, reject) => {
+      let buffer = "";
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.proc.stdout.off("data", onData);
+      };
+
+      const onData = (chunk) => {
+        buffer += chunk.toString();
+        if (/sync task|error/i.test(buffer.replace(ANSI, ""))) {
+          cleanup();
+          log("syncRun", "resolved", buffer);
+          resolve();
+        }
+      };
+
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Zingo sync run timeout"));
+      }, timeout);
+
+      this.proc.stdout.on("data", onData);
+      this.proc.stdin.write(assertFixedCommand(command) + "\n");
     });
   }
 
@@ -1035,6 +1098,7 @@ for (const name of [
   "quit",
   "rescan",
   "sync",
+  "syncRun",
   "addresses",
   "balance",
   "parseAddress",

@@ -52,37 +52,37 @@ const ZCASH_FACTS: Record<string, Fact> = {
   "12-26": {
     emoji: "🎂",
     title: "An October baby",
-    text: "The Zcash network went live on 28 October 2016.",
+    text: "The Zcash network went live on October 28, 2016.",
   },
   "12-27": {
     emoji: "🪙",
     title: "Only 21 million",
-    text: "There will never be more than 21 million ZEC, the same cap as Bitcoin.",
+    text: "There will never be more than 21 million ZEC—the exact same supply cap as Bitcoin.",
   },
   "12-28": {
     emoji: "💌",
     title: "Secret notes",
-    text: "A shielded payment can carry an encrypted memo, so you can send a private message along with your ZEC.",
+    text: "Shielded ZEC payments can carry an encrypted memo, letting you send a private note with your money.",
   },
   "12-29": {
     emoji: "⚡",
     title: "Blink and it's a block",
-    text: "Zcash aims for a new block every 25 seconds. Before the NU7 upgrade in November 2026, it was 75.",
+    text: "Zcash targets a new block every 25 seconds—three times faster than its 75-second pace before November 2026's NU7 upgrade.",
   },
   "12-30": {
     emoji: "🕵️",
     title: "A guest in disguise",
-    text: "Edward Snowden was one of six people in Zcash's 2016 launch ceremony. He used the name John Dobbertin.",
+    text: "Edward Snowden was one of six people in Zcash's 2016 launch ceremony, joining under the alias John Dobbertin.",
   },
   "12-31": {
     emoji: "🛡️",
     title: "Proof without peeking",
-    text: "With zero-knowledge proofs, the network can check a shielded payment without seeing who paid whom, or how much.",
+    text: "Zero-knowledge proofs let the network verify a shielded payment without seeing the sender, recipient, or amount.",
   },
   "1-1": {
     emoji: "✨",
     title: "No ceremony needed",
-    text: "Halo 2 proofs let Zcash launch its Orchard shielded pool in 2022 without a trusted setup.",
+    text: "Halo 2 proofs let Zcash launch its Orchard shielded pool in 2022 with zero trusted setup.",
   },
 };
 
@@ -90,37 +90,37 @@ const ZECHUB_FACTS: Record<string, Fact> = {
   "12-26": {
     emoji: "🌱",
     title: "One simple idea",
-    text: "ZecHub began in 2022 to make Zcash easier to learn, and to let anyone in the community help.",
+    text: "ZecHub launched in 2022 to make Zcash easier to learn—and open for anyone to help build.",
   },
   "12-27": {
     emoji: "📓",
     title: "Humble beginnings",
-    text: "The first ZecHub wiki was a set of Notion pages. It got its own website in November 2023.",
+    text: "The first ZecHub wiki lived on a few Notion pages before launching its own site in November 2023.",
   },
   "12-28": {
     emoji: "🍴",
     title: "A friendly fork",
-    text: "ZecHub started out as a fork of EthHub, rebuilt for people who are new to Zcash.",
+    text: "ZecHub began as an open-source fork of EthHub, and grew into an independent, community-run hub for Zcash.",
   },
   "12-29": {
     emoji: "✍️",
     title: "You can edit this wiki",
-    text: "ZecHub's guides are open source on GitHub, so anyone can fix a typo or write a new page.",
+    text: "Every ZecHub guide is open source on GitHub, so anyone can fix a typo or contribute a new page.",
   },
   "12-30": {
     emoji: "🗳️",
     title: "Run by a DAO",
-    text: "Community members pitch ideas, and the ZecHub DAO votes on which ones to fund.",
+    text: "Community members pitch ideas, and the ZecHub DAO votes directly on which bounties and projects to fund.",
   },
   "12-31": {
     emoji: "🗺️",
     title: "Spend it tonight",
-    text: "ZecMap, on the ZecHub wiki, shows shops and ATMs that accept ZEC.",
+    text: "ZecMap, hosted on the ZecHub wiki, maps out real-world shops and ATMs that accept ZEC.",
   },
   "1-1": {
     emoji: "🤝",
     title: "Many hands",
-    text: "More than 70 people helped build the 2023 ZecHub wiki, earning ZEC along the way.",
+    text: "More than 70 contributors helped build the 2023 ZecHub wiki, earning ZEC for every merged guide.",
   },
 };
 
