@@ -1,0 +1,153 @@
+diff --git a/zec-bounties-frontend/app/workspace/home/page.tsx b/zec-bounties-frontend/app/workspace/home/page.tsx
+index 4a557f9..8366d5c 100644
+--- a/zec-bounties-frontend/app/workspace/home/page.tsx
++++ b/zec-bounties-frontend/app/workspace/home/page.tsx
+@@ -512,6 +512,12 @@ function HomeContent() {
+ 
+   const canLoadMore = sourceHasMore && !requiresCompleteResults;
+ 
++  const isFetchingResults =
++    sourceLoading ||
++    isLoadingMore ||
++    (requiresCompleteResults && hasMoreBounties && !filterLoadError) ||
++    (canLoadMore && shownBounties.length === 0);
++
+   // Pagination needs the full list to know "of N", so keep pulling pages
+   // in the background until the current source is exhausted.
+   useEffect(() => {
+@@ -899,7 +905,7 @@ function HomeContent() {
+                 </div>
+               )}
+ 
+-              {sourceLoading && sourceBounties.length === 0 ? (
++              {isFetchingResults && shownBounties.length === 0 ? (
+                 <div className="flex flex-col items-center justify-center py-12 sm:py-20">
+                   <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
+                   <p className="text-muted-foreground">Loading bounties...</p>
+diff --git a/zec-bounties-frontend/app/workspace/page.tsx b/zec-bounties-frontend/app/workspace/page.tsx
+index 7c0a3b2..8069575 100644
+--- a/zec-bounties-frontend/app/workspace/page.tsx
++++ b/zec-bounties-frontend/app/workspace/page.tsx
+@@ -367,6 +367,12 @@ export default function RootPage() {
+ 
+   const canLoadMore = sourceHasMore && !requiresCompleteResults;
+ 
++  const isFetchingResults =
++    sourceLoading ||
++    isLoadingMore ||
++    (requiresCompleteResults && hasMoreBounties && !filterLoadError) ||
++    (canLoadMore && shownBounties.length === 0);
++
+   useEffect(() => {
+     if (!requiresCompleteResults) {
+       filterLoadStarted.current = false;
+@@ -400,8 +406,16 @@ export default function RootPage() {
+     </div>
+   );
+ 
+-  // Keep the app shell available while bounty data loads; the list has its own loading state.
+-  if (isLoading) return fullScreenSpinner;
++  // While auth or bounties are loading, show spinner (but not during load-more)
++  if (
++    isLoading ||
++    (sourceLoading &&
++      sourceBounties.length === 0 &&
++      !hasActiveFilters &&
++      statusView === "open")
++  ) {
++    return fullScreenSpinner;
++  }
+ 
+   // Logged-in users are being redirected: keep the spinner up instead of a blank page
+   if (currentUser) return fullScreenSpinner;
+@@ -697,7 +711,7 @@ export default function RootPage() {
+               </div>
+             )}
+ 
+-            {sourceLoading && sourceBounties.length === 0 ? (
++            {isFetchingResults && shownBounties.length === 0 ? (
+               <div className="flex flex-col items-center justify-center py-12 sm:py-20">
+                 <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
+                 <p className="text-muted-foreground">Loading bounties...</p>
+diff --git a/zec-bounties-frontend/app/workspace/teams/bounties/page.tsx b/zec-bounties-frontend/app/workspace/teams/bounties/page.tsx
+index 1ffddfd..b8dfe76 100644
+--- a/zec-bounties-frontend/app/workspace/teams/bounties/page.tsx
++++ b/zec-bounties-frontend/app/workspace/teams/bounties/page.tsx
+@@ -164,6 +164,8 @@ export default function MarketplacePage() {
+   useEffect(() => {
+     if (!fetchBounties) return;
+     const t = setTimeout(() => {
++      // This cancels a full load in progress, so let it start again afterwards
++      defragLoadStarted.current = false;
+       fetchBounties(true, serverUser ? { user: serverUser } : { user: "" });
+     }, 250);
+     return () => clearTimeout(t);
+@@ -840,6 +842,11 @@ export default function MarketplacePage() {
+                   />
+                 ))}
+               </div>
++            ) : bountiesLoading ? (
++              <div className="flex flex-col items-center justify-center py-20">
++                <Loader2 className="mb-4 h-8 w-8 animate-spin text-primary" />
++                <p className="text-muted-foreground">Loading bounties...</p>
++              </div>
+             ) : (
+               <div className="text-center py-20 border rounded-xl bg-muted/20">
+                 <p className="text-muted-foreground">
+diff --git a/zec-bounties-frontend/lib/address-utils.ts b/zec-bounties-frontend/lib/address-utils.ts
+index e81800e..355b56a 100644
+--- a/zec-bounties-frontend/lib/address-utils.ts
++++ b/zec-bounties-frontend/lib/address-utils.ts
+@@ -67,6 +67,38 @@ export function getZcashAddressKind(address: string): ZcashAddressKind {
+   return "invalid";
+ }
+ 
++/**
++ * Extracts a Zcash address from a scanned QR payload. Handles raw addresses,
++ * `zcash:` payment URIs (with optional query string), and free-form text that
++ * embeds an address. Returns null when nothing address-like is found.
++ */
++export function extractZcashAddressFromQr(payload: string): string | null {
++  if (!payload) return null;
++  // Bound the attacker-controlled payload before doing any regex work.
++  if (payload.length > 4096) return null;
++
++  let text = payload.trim();
++  if (/^zcash:/i.test(text)) {
++    text = text.slice("zcash:".length);
++  }
++  // Drop payment-URI query/fragment (amount, memo, etc.)
++  text = text.split(/[?#]/)[0];
++
++  const candidates = [text, ...text.split(/[\s,;]+/)];
++  for (const candidate of candidates) {
++    const token = candidate.trim().replace(/^\/+/, "");
++    if (token && getZcashAddressKind(token) !== "invalid") {
++      return token;
++    }
++  }
++
++  const looksLike =
++    text.match(
++      /(utest[a-z0-9]{10,}|ztestsapling[a-z0-9]{10,}|u1[a-z0-9]{20,}|zs1[a-z0-9]{20,}|t[13][a-km-zA-HJ-NP-Z1-9]{20,})/i,
++    ) ?? null;
++  return looksLike ? looksLike[1] : null;
++}
++
+ export const TRANSPARENT_ADDRESS_WARNING =
+   "Notice: ZEC Bounties uses shielded payouts. Please provide a Unified Address (UA) from Zashi, YWallet, or Zingo for shielded transactions.";
+ 
+diff --git a/zec-bounties-frontend/workspace/components/payments/teams/authorize-payment-panel.tsx b/zec-bounties-frontend/workspace/components/payments/teams/authorize-payment-panel.tsx
+index 16bb38d..82488f6 100644
+--- a/zec-bounties-frontend/workspace/components/payments/teams/authorize-payment-panel.tsx
++++ b/zec-bounties-frontend/workspace/components/payments/teams/authorize-payment-panel.tsx
+@@ -313,6 +313,9 @@ export function TeamAuthorizePaymentPanel({
+       const description =
+         rest.join(": ") || error.message || "Failed to authorize payment";
+       toast.error(title || "Payment failed", { description, duration: 8000 });
++
++      setSelectedRoundIds(new Set());
++      fetchPayoutRounds(ids).catch(() => {});
+     } finally {
+       setIsProcessing(false);
+       setNymSending(false);

@@ -67,6 +67,38 @@ export function getZcashAddressKind(address: string): ZcashAddressKind {
   return "invalid";
 }
 
+/**
+ * Extracts a Zcash address from a scanned QR payload. Handles raw addresses,
+ * `zcash:` payment URIs (with optional query string), and free-form text that
+ * embeds an address. Returns null when nothing address-like is found.
+ */
+export function extractZcashAddressFromQr(payload: string): string | null {
+  if (!payload) return null;
+  // Bound the attacker-controlled payload before doing any regex work.
+  if (payload.length > 4096) return null;
+
+  let text = payload.trim();
+  if (/^zcash:/i.test(text)) {
+    text = text.slice("zcash:".length);
+  }
+  // Drop payment-URI query/fragment (amount, memo, etc.)
+  text = text.split(/[?#]/)[0];
+
+  const candidates = [text, ...text.split(/[\s,;]+/)];
+  for (const candidate of candidates) {
+    const token = candidate.trim().replace(/^\/+/, "");
+    if (token && getZcashAddressKind(token) !== "invalid") {
+      return token;
+    }
+  }
+
+  const looksLike =
+    text.match(
+      /(utest[a-z0-9]{10,}|ztestsapling[a-z0-9]{10,}|u1[a-z0-9]{20,}|zs1[a-z0-9]{20,}|t[13][a-km-zA-HJ-NP-Z1-9]{20,})/i,
+    ) ?? null;
+  return looksLike ? looksLike[1] : null;
+}
+
 export const TRANSPARENT_ADDRESS_WARNING =
   "Notice: ZEC Bounties uses shielded payouts. Please provide a Unified Address (UA) from Zashi, YWallet, or Zingo for shielded transactions.";
 
