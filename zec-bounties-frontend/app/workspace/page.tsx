@@ -5,6 +5,7 @@ import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Navbar } from "@/workspace/components/layout/navbar";
 import { RevisedBountyCard } from "@/workspace/components/revised-bounty-card";
 import { Button } from "@/workspace/components/ui/button";
+import { Checkbox } from "@/workspace/components/ui/checkbox";
 import {
   List,
   Grid3X3,
@@ -30,10 +31,12 @@ import {
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
   filterAndSortBounties,
+  isSuggestedTask,
   readBountyBoardFilters,
   writeBountyBoardFilters,
   type BountyBoardFilters,
 } from "@/workspace/lib/bounty-filters";
+import { STATUS_COLORS } from "@/workspace/lib/bounty-status-colors";
 import { HeroCarousel } from "@/workspace/components/hero-carousel";
 import { ZecIcon } from "@/workspace/components/zec-icon";
 import { LeaderboardSection } from "@/workspace/components/leaderboard-section";
@@ -226,9 +229,19 @@ export default function RootPage() {
   const useOpenFeed = statusView === "open" && !hasActiveFilters;
   const requiresCompleteResults = hasActiveFilters || statusView !== "open";
 
-  const sourceBounties = useOpenFeed ? openBounties : bounties;
+  const feedBounties = useOpenFeed ? openBounties : bounties;
   const sourceLoading = useOpenFeed ? openBountiesLoading : bountiesLoading;
   const sourceHasMore = useOpenFeed ? hasMoreOpenBounties : hasMoreBounties;
+
+  // Dropped before counting, so chips, totals and pages match what is shown.
+  const hideSuggested = statusView === "open" && !filters.showSuggested;
+  const sourceBounties = useMemo(
+    () =>
+      hideSuggested
+        ? feedBounties.filter((b) => !isSuggestedTask(b))
+        : feedBounties,
+    [feedBounties, hideSuggested],
+  );
 
   const categoryFilteredBounties = useMemo(
     () =>
@@ -634,12 +647,29 @@ export default function RootPage() {
                 <FilterChip
                   key={v.value}
                   active={statusView === v.value}
+                  activeClassName={
+                    v.status
+                      ? `font-semibold ${STATUS_COLORS[v.status]}`
+                      : undefined
+                  }
                   onClick={() => setStatusView(v.value)}
                 >
                   {v.label}
                 </FilterChip>
               ))}
             </div>
+
+            {statusView === "open" && (
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                <Checkbox
+                  checked={filters.showSuggested}
+                  onCheckedChange={(checked) =>
+                    updateFilter("showSuggested", checked === true)
+                  }
+                />
+                Show suggested tasks
+              </label>
+            )}
 
             {requiresCompleteResults && (
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">

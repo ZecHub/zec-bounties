@@ -173,7 +173,7 @@ export interface Bounty {
   applications?: BountyApplication[];
   categoryId?: string;
   category?: BountyCategory;
-  difficulty: "Easy" | "Medium" | "Hard";
+  difficulty: "EASY" | "MEDIUM" | "HARD";
   chain: "MAIN" | "TEST";
   assignees?: BountyAssignee[];
   teamId?: string | null;
@@ -214,6 +214,7 @@ export interface BountyFormData {
   timeToComplete: Date;
   category: string;
   chain?: "MAIN" | "TEST";
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
   teamId?: string;
   targetRepo?: string | null;
 }
@@ -260,6 +261,8 @@ export interface WorkSubmission {
   submitterUser?: User; // Populated user data
   reviewerUser?: User; // Populated user data
   bounty?: { id: string; title: string };
+  filedBy?: string | null; // admin who submitted on behalf of the hunter
+  editedAt?: string | null;
 }
 
 export interface BountyAssignee {

@@ -33,7 +33,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isReady) return;
-    const hasParams = zcashParams && zcashParams.length > 0;
+    const hasParams = zcashParams?.some((p) => !p.isTeam && !p.teamId);
     if (!hasParams) setShowImportModal(true);
     else setShowImportModal(false);
   }, [isReady, zcashParams]);
@@ -54,7 +54,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
     return null; // router.push already fired
   }
 
-  const hasParams = zcashParams && zcashParams.length > 0;
+  const hasParams = zcashParams?.some((p) => !p.isTeam && !p.teamId);
 
   if (!hasParams) {
     return (

@@ -6,6 +6,7 @@ import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Navbar } from "@/workspace/components/layout/navbar";
 import { BountyCard } from "@/workspace/components/bounty-card";
 import { Button } from "@/workspace/components/ui/button";
+import { Checkbox } from "@/workspace/components/ui/checkbox";
 import {
   LayoutGrid,
   List,
@@ -36,6 +37,7 @@ import type { BountyStatus } from "@/workspace/lib/types";
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
   filterAndSortBounties,
+  isSuggestedTask,
   readBountyBoardFilters,
   writeBountyBoardFilters,
   type BountyBoardFilters,
@@ -43,6 +45,7 @@ import {
 import { formatStatus } from "@/workspace/lib/utils";
 import { ProtectedRoute } from "@/workspace/components/auth/protected-route";
 import { FavoriteTeamsSidebar } from "@/workspace/components/favorite-teams-sidebar";
+import { STATUS_COLORS } from "@/workspace/lib/bounty-status-colors";
 import { HeroCarousel } from "@/workspace/components/hero-carousel";
 import { MobileNavShell } from "@/workspace/components/layout/mobile-nav-shell";
 import { useTaskCreationBlocked } from "@/workspace/hooks/use-task-creation-blocked";
@@ -289,7 +292,7 @@ function HomeContent() {
   const useOpenFeed =
     !activeTeamId && statusView === "open" && !hasActiveFilters;
 
-  const sourceBounties = activeTeamId
+  const feedBounties = activeTeamId
     ? (teamBounties[activeTeamId] ?? [])
     : useOpenFeed
       ? openBounties
@@ -304,6 +307,16 @@ function HomeContent() {
     : useOpenFeed
       ? hasMoreOpenBounties
       : hasMoreBounties;
+
+  // Dropped before counting, so chips, totals and pages match what is shown.
+  const hideSuggested = statusView === "open" && !filters.showSuggested;
+  const sourceBounties = useMemo(
+    () =>
+      hideSuggested
+        ? feedBounties.filter((b) => !isSuggestedTask(b))
+        : feedBounties,
+    [feedBounties, hideSuggested],
+  );
 
   const categoryFilteredBounties = useMemo(() => {
     return filterAndSortBounties(sourceBounties, {
@@ -836,12 +849,29 @@ function HomeContent() {
                   <FilterChip
                     key={v.value}
                     active={statusView === v.value}
+                    activeClassName={
+                      v.status
+                        ? `font-semibold ${STATUS_COLORS[v.status]}`
+                        : undefined
+                    }
                     onClick={() => setStatusView(v.value)}
                   >
                     {v.label}
                   </FilterChip>
                 ))}
               </div>
+
+              {statusView === "open" && (
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                  <Checkbox
+                    checked={filters.showSuggested}
+                    onCheckedChange={(checked) =>
+                      updateFilter("showSuggested", checked === true)
+                    }
+                  />
+                  Show suggested tasks
+                </label>
+              )}
 
               {requiresCompleteResults && (
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">

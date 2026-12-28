@@ -1,5 +1,6 @@
 "use client";
 
+import { isSuggestedTask as isSuggested } from "@/workspace/lib/bounty-filters";
 import { getErrorMessage } from "@/workspace/lib/errors";
 import { Bounty, WorkSubmission, User } from "@/workspace/lib/types";
 import {
@@ -46,6 +47,7 @@ import {
   bountyCreatorInitial,
   bountyCreatorAvatarSrc,
 } from "@/workspace/lib/displayName";
+import { parseLinks } from "@/workspace/lib/links";
 
 interface TeamBountyDetailModalProps {
   bounty: Bounty | null;
@@ -128,7 +130,7 @@ export function TeamBountyDetailModal({
     (bounty.assignees?.some((a) => a.userId === currentUser.id) ||
       bounty.assignee === currentUser.id);
 
-  const isSuggestedTask = bounty.createdByUser?.role === "HUNTER";
+  const isSuggestedTask = isSuggested(bounty);
 
   const isMissingUAForMainnet =
     bounty.chain === "MAIN" && !currentUser?.UA_address;
@@ -440,16 +442,19 @@ export function TeamBountyDetailModal({
                     {userWorkSubmission?.description}
                   </div>
 
-                  {userWorkSubmission?.deliverableUrl && (
-                    <a
-                      href={userWorkSubmission.deliverableUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 hover:underline break-all"
-                    >
-                      <ExternalLink className="w-3 h-3 flex-shrink-0" />
-                      {userWorkSubmission.deliverableUrl}
-                    </a>
+                  {parseLinks(userWorkSubmission?.deliverableUrl).map(
+                    (link) => (
+                      <a
+                        key={link}
+                        href={link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 hover:underline break-all"
+                      >
+                        <ExternalLink className="w-3 h-3 flex-shrink-0" />
+                        {link}
+                      </a>
+                    ),
                   )}
 
                   <p className="text-[11px] text-green-600 dark:text-green-400">
@@ -708,8 +713,7 @@ export function TeamBountyDetailModal({
                     // On a completed bounty, bounty.assignee is the submission
                     // the team selected.
                     const isWinner =
-                      bounty.status === "DONE" &&
-                      bounty.assignee === a.userId;
+                      bounty.status === "DONE" && bounty.assignee === a.userId;
                     return (
                       <div
                         key={a.userId}
@@ -786,7 +790,10 @@ export function TeamBountyDetailModal({
               <AlertDialogCancel disabled={isWithdrawing}>
                 Cancel
               </AlertDialogCancel>
-              <AlertDialogAction onClick={handleWithdraw} disabled={isWithdrawing}>
+              <AlertDialogAction
+                onClick={handleWithdraw}
+                disabled={isWithdrawing}
+              >
                 {isWithdrawing ? "Withdrawing…" : "Withdraw"}
               </AlertDialogAction>
             </AlertDialogFooter>

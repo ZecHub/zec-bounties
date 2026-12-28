@@ -9,6 +9,7 @@ import {
   Ban,
   Compass,
   Gift,
+  PartyPopper,
   Pause,
   Play,
   Plus,
@@ -19,6 +20,10 @@ import { COLOR_THEMES } from "@/lib/color-themes";
 import { discordInviteUrl } from "@/lib/configENV";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 import { useReaderChristmasSeason } from "@/components/christmas/reader-christmas";
+import { NewYearCountdown, useNewYearPhase } from "@/components/new-year-slide";
+import { replayNewYear } from "@/components/new-year-celebration";
+import { holidayNow } from "@/lib/holiday-clock";
+import { newYearTarget } from "@/lib/new-year";
 
 interface HeroCarouselProps {
   onNewBounty: () => void;
@@ -35,6 +40,7 @@ function getChristmasCountdown() {
   const christmas = new Date(now.getFullYear(), 11, 25);
   const days = Math.round((christmas.getTime() - today.getTime()) / 86_400_000);
 
+  if (days < 0) return "Merry Christmas!";
   if (days === 0) return "It's Christmas Day!";
   return `${days} ${days === 1 ? "day" : "days"} until Christmas`;
 }
@@ -44,6 +50,7 @@ export function HeroCarousel({
 }: HeroCarouselProps) {
   const taskCreationBlocked = useTaskCreationBlocked();
   const christmasActive = useReaderChristmasSeason();
+  const newYear = useNewYearPhase();
   const [active, setActive] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -99,9 +106,27 @@ export function HeroCarousel({
       "Pick up a bounty, ship something great, and get paid in shielded ZEC. The best gift is a fuller wallet and a stronger ecosystem.",
     cta: { label: "Browse bounties", href: "#opportunities", icon: Gift },
   } as const;
-  const slides = christmasActive
-    ? [christmasSlide, ...baseSlides]
-    : baseSlides;
+  const newYearSlide = () => {
+    const year = newYearTarget(holidayNow());
+    const celebrating = newYear === "celebrate";
+    return {
+      id: "newyear",
+      themeId: "ledger",
+      eyebrow: celebrating ? "Happy New Year, Zcashers" : "New Year countdown",
+      title: celebrating ? `Welcome to ${year}!` : `Counting down to ${year}`,
+      subtitle: celebrating
+        ? "Thank you for building with us. Start the year with a fresh bounty."
+        : "Wherever you are, we're counting to your midnight. Be here for the fireworks.",
+      cta: celebrating
+        ? { label: "Replay the fireworks", onClick: replayNewYear, icon: PartyPopper }
+        : { label: "Browse bounties", href: "#opportunities", icon: Trophy },
+    };
+  };
+  const slides = [
+    ...(newYear !== "off" ? [newYearSlide()] : []),
+    ...(christmasActive ? [christmasSlide] : []),
+    ...baseSlides,
+  ];
 
   useEffect(() => {
     setActive((current) => (current < slides.length ? current : 0));
@@ -217,12 +242,14 @@ export function HeroCarousel({
             style={{
               "--slide-accent": accent ?? "var(--ledger-gold)",
               borderColor:
-                slide.id === "christmas"
+                slide.id === "christmas" || slide.id === "newyear"
                   ? "rgba(255,255,255,0.22)"
                   : `color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 25%, transparent)`,
               backgroundImage:
                 slide.id === "christmas"
                   ? "linear-gradient(115deg, rgba(127,29,29,0.96), rgba(74,26,34,0.94) 50%, rgba(20,83,45,0.96))"
+                  : slide.id === "newyear"
+                    ? "linear-gradient(115deg, #0b1026, #1e1b4b 50%, #3b0764)"
                   : `radial-gradient(680px circle at 82% 0%, color-mix(in oklab, ${accent ?? "var(--ledger-gold)"} 16%, transparent), transparent 68%)`,
               opacity: activeSlide ? 1 : 0,
               pointerEvents: activeSlide ? "auto" : "none",
@@ -270,7 +297,21 @@ export function HeroCarousel({
               </p>
             </div>
             <div className="relative z-10 flex shrink-0 gap-2 imd:ml-6">
-              {"action" in slide.cta ? (
+              {slide.id === "newyear" && newYear === "countdown" ? (
+                // The countdown takes the button's place; the board is just below
+                <div className="w-[14.5rem] imd:w-auto">
+                  <NewYearCountdown />
+                </div>
+              ) : "onClick" in slide.cta ? (
+                <Button
+                  tabIndex={activeSlide ? 0 : -1}
+                  onClick={slide.cta.onClick}
+                  className="h-11 border border-ledger-gold/60 bg-ledger-gold text-ledger-bg hover:bg-ledger-gold/90 focus-visible:ring-ledger-gold"
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  {slide.cta.label}
+                </Button>
+              ) : "action" in slide.cta ? (
                 <Button
                   tabIndex={activeSlide ? 0 : -1}
                   onClick={onNewBounty}

@@ -80,6 +80,7 @@ import { RxDiscordLogo } from "react-icons/rx";
 import { FaXTwitter } from "react-icons/fa6";
 import { formatStatus } from "@/lib/utils";
 import { displayName } from "@/lib/displayName";
+import { parseLinks } from "@/lib/links";
 import { format } from "date-fns";
 import { TeamsEditBountyModal } from "@/components/teams/edit-bounty-modal";
 import { ReviewBountySuggestionModal } from "@/components/teams/review-bounty-suggestion-modal";
@@ -1507,17 +1508,18 @@ function OverviewTab({
                     {submission.description}
                   </p>
 
-                  {submission.deliverableUrl && (
+                  {parseLinks(submission.deliverableUrl).map((link) => (
                     <a
-                      href={submission.deliverableUrl}
+                      key={link}
+                      href={link}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-center gap-1.5 text-xs text-primary hover:underline break-all pl-[42px] ml-[14px]"
                     >
                       <ExternalLink className="w-3 h-3 flex-shrink-0" />
-                      {submission.deliverableUrl}
+                      {link}
                     </a>
-                  )}
+                  ))}
 
                   {submission.status === "pending" && (
                     <div className="border-t pt-3 space-y-2.5">
@@ -1880,16 +1882,17 @@ function TeamActivityFeed({
                     <p className="mt-1 text-xs text-muted-foreground">
                       {sub.description}
                     </p>
-                    {sub.deliverableUrl && (
+                    {parseLinks(sub.deliverableUrl).map((link) => (
                       <a
-                        href={sub.deliverableUrl}
+                        key={link}
+                        href={link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 inline-block break-all text-[11px] text-primary hover:underline"
+                        className="mt-1 block break-all text-[11px] text-primary hover:underline"
                       >
-                        {sub.deliverableUrl}
+                        {link}
                       </a>
-                    )}
+                    ))}
                   </div>
                   <Badge
                     variant="outline"

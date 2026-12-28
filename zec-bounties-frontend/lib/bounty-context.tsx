@@ -383,6 +383,7 @@ interface BountyContextType {
     submissionData: {
       description: string;
       deliverableUrl?: string;
+      onBehalfOf?: string;
     },
   ) => Promise<void>;
 
@@ -2216,6 +2217,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     submissionData: {
       description: string;
       deliverableUrl?: string;
+      onBehalfOf?: string;
     },
   ) => {
     if (!currentUser) throw new Error("User not authenticated");
@@ -2234,6 +2236,19 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
       const result = await res.json();
       applyBountyUpdate(result.bounty);
+
+      if (currentUser.role === "ADMIN") {
+        const created: WorkSubmission = result.workSubmission;
+        setAllSubmissions((prev) =>
+          prev.some((s) => s.id === created.id) ? prev : [created, ...prev],
+        );
+        setBountySubmissions((prev) => ({
+          ...prev,
+          [bountyId]: (prev[bountyId] || []).some((s) => s.id === created.id)
+            ? prev[bountyId]
+            : [created, ...(prev[bountyId] || [])],
+        }));
+      }
     } catch (error) {
       console.error("Failed to submit work:", error);
       throw error;
@@ -2788,6 +2803,17 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         const msg = JSON.parse(event.data);
 
         switch (msg.type) {
+          case "recovery_approval_updated":
+            setRecoveryApprovals((prev) => ({
+              ...prev,
+              [msg.payload.teamId]: ["OPEN", "APPROVED"].includes(
+                msg.payload.status,
+              )
+                ? msg.payload
+                : null,
+            }));
+            break;
+
           case "bounty_chat_message":
             window.dispatchEvent(
               new CustomEvent("bounty-chat-message", { detail: msg.payload }),
@@ -3639,6 +3665,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
               : data.assignee,
           categoryId: data.category,
           chain: data.chain,
+          difficulty: data.difficulty,
           targetRepo: data.targetRepo || null,
           ...(!useTeamRoute && { teamId: data.teamId ?? null }),
         }),
@@ -3718,6 +3745,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           ...(data.bountyAmount && { bountyAmount: data.bountyAmount }),
           ...(data.timeToComplete && { timeToComplete: data.timeToComplete }),
           ...(data.chain && { chain: data.chain }),
+          ...(data.difficulty !== undefined && {
+            difficulty: data.difficulty,
+          }),
           ...(data.targetRepo !== undefined && {
             targetRepo: data.targetRepo || null,
           }),
@@ -4421,6 +4451,14 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       throw new Error(json.error || "Failed to request approval");
   };
 
+  /** Who is asking, by name. The payload lists every approver, requester included. */
+  const requesterName = (round: RecoveryApproval, id: string) => {
+    const person =
+      round.approvers.find((a) => a.id === id) ?? users.find((u) => u.id === id);
+    const name = person?.nickname || person?.name;
+    return name || `an unrecognised account (${id})`;
+  };
+
   const approveRecoveryApproval = async (teamId: string) => {
     const prev = recoveryApprovals[teamId];
     if (!currentUser || !prev) throw new Error("No open approval round");
@@ -4430,10 +4468,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       prev.id,
       (m) =>
         window.confirm(
-          `Approve ${displayName({
-            id: m.requester,
-            name: m.requester,
-          } as User)} to view this team wallet's seed phrase?\n\nThis needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}, including the person asking. Only approve if you expected this request.`,
+          `Approve ${requesterName(prev, m.requester)} to view this team wallet's seed phrase?\n\nThis needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}, including the person asking. Only approve if you expected this request.`,
         ),
     );
     setRecoveryApprovals((p) => ({

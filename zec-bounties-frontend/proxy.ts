@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { resolveInterfaceStyle } from "@/lib/interface-styles";
 
 const WORKSPACE_PREFIX = "/workspace";
 
@@ -6,7 +7,8 @@ export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   if (
-    pathname.startsWith("/_next/") ||
+    // Framework and rewrite paths: /_next, /_backend, /_vercel
+    pathname.startsWith("/_") ||
     pathname === "/api" ||
     pathname.startsWith("/api/") ||
     pathname === "/workspace" ||
@@ -16,7 +18,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (request.cookies.get("interfaceStyle")?.value !== "classic") {
+  // Classic lives under /workspace; the address bar keeps the plain path
+  const style = resolveInterfaceStyle(
+    request.cookies.get("interfaceStyle")?.value,
+  );
+  if (style !== "classic") {
     return NextResponse.next();
   }
 

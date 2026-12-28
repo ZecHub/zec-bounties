@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ImgHTMLAttributes } from "react";
+import { holidayNow } from "@/lib/holiday-clock";
 
 const CHRISTMAS_LIGHT_COLORS = ["#ef4444", "#f4b728", "#22c55e", "#60a5fa"];
 const CHRISTMAS_LIGHT_COUNT = 28;
@@ -10,9 +11,9 @@ export function useReaderChristmasSeason() {
 
   useEffect(() => {
     const updateSeason = () => {
-      const now = new Date();
-      const month = now.getMonth();
-      setActive(month === 11 || (month === 0 && now.getDate() < 6));
+      // Same end date as isChristmasSeason in the Classic design
+      const now = holidayNow();
+      setActive(now.getMonth() === 11 && now.getDate() <= 26);
     };
 
     updateSeason();

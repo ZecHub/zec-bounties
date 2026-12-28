@@ -118,6 +118,7 @@ import { api } from "@/workspace/lib/payout-passkeys";
 import { Pagination, usePagination } from "@/workspace/components/pagination";
 import { ZecIcon } from "@/workspace/components/zec-icon";
 import { ZecAmount } from "@/workspace/components/zec-amount";
+import { parseLinks } from "@/workspace/lib/links";
 
 type Tab =
   | "Overview"
@@ -1689,17 +1690,18 @@ function OverviewTab({
                     {submission.description}
                   </p>
 
-                  {submission.deliverableUrl && (
+                  {parseLinks(submission.deliverableUrl).map((link) => (
                     <a
-                      href={submission.deliverableUrl}
+                      key={link}
+                      href={link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-xs text-primary hover:underline break-all pl-[42px] ml-[14px]"
+                      className="..."
                     >
                       <ExternalLink className="w-3 h-3 flex-shrink-0" />
-                      {submission.deliverableUrl}
+                      {link}
                     </a>
-                  )}
+                  ))}
 
                   {submission.status === "pending" && (
                     <div className="border-t pt-3 space-y-2.5">
@@ -2100,16 +2102,17 @@ function TeamActivityFeed({
                     <p className="mt-1 text-xs text-muted-foreground">
                       {sub.description}
                     </p>
-                    {sub.deliverableUrl && (
+                    {parseLinks(sub.deliverableUrl).map((link) => (
                       <a
-                        href={sub.deliverableUrl}
+                        key={link}
+                        href={link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 inline-block break-all text-[11px] text-primary hover:underline"
+                        className="mt-1 block break-all text-[11px] text-primary hover:underline"
                       >
-                        {sub.deliverableUrl}
+                        {link}
                       </a>
-                    )}
+                    ))}
                   </div>
                   <Badge
                     variant="outline"
@@ -2260,7 +2263,7 @@ function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
         <span className="font-medium">
           {approval.status === "APPROVED"
             ? "Approved, waiting for the requester"
-            : `${approval.signedIds.length} / ${approval.threshold} signed`}
+            : `${Math.min(approval.signedCount ?? approval.signedIds.length, approval.threshold)} / ${approval.threshold} signed`}
         </span>
         <span className="text-[11px] text-muted-foreground">
           Expires {format(new Date(approval.expiresAt), "HH:mm")}
