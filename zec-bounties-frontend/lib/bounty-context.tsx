@@ -46,6 +46,24 @@ interface BountyCategory {
   name: string;
 }
 
+export interface RecoveryApproval {
+  id: string;
+  teamId: string;
+  requesterId: string;
+  status: "OPEN" | "APPROVED" | "CONSUMED" | "CANCELLED" | "EXPIRED";
+  threshold: number;
+  expiresAt: string;
+  approvers: {
+    id: string;
+    name?: string;
+    nickname?: string;
+    avatar?: string;
+  }[];
+  signedIds: string[];
+  /** Signatures that count toward the threshold (requester included). */
+  signedCount?: number;
+}
+
 // interface ZcashParams {
 //   id: number;
 //   chain: string;
@@ -123,24 +141,6 @@ export interface PayoutRound {
   myVote: string | null;
 }
 
-export interface RecoveryApproval {
-  id: string;
-  teamId: string;
-  requesterId: string;
-  status: "OPEN" | "APPROVED" | "CONSUMED" | "CANCELLED" | "EXPIRED";
-  threshold: number;
-  expiresAt: string;
-  approvers: {
-    id: string;
-    name?: string;
-    nickname?: string;
-    avatar?: string;
-  }[];
-  signedIds: string[];
-  /** Signatures that count toward the threshold (requester included). */
-  signedCount?: number;
-}
-
 // Moves the caller's vote locally so the UI updates before the server answers.
 function withMyVote(round: PayoutRound, candidateId: string): PayoutRound {
   const counts = new Map(round.tally.map((t) => [t.candidateId, t.votes]));
@@ -212,7 +212,6 @@ interface BountyContextType {
       description?: string;
       bountyAmount?: number;
       timeToComplete?: Date;
-      difficulty?: Bounty["difficulty"];
     },
   ) => Promise<Bounty>;
   bountyQuota: {
@@ -268,20 +267,11 @@ interface BountyContextType {
   verifyUaddress: (z_address: string) => Promise<boolean | undefined>;
   fetchBounties: (
     reset?: boolean,
-    opts?: {
-      chain?: "MAIN" | "TEST" | "ALL";
-      teamId?: string;
-      user?: string;
-      applicable?: boolean;
-    },
-  ) => Promise<void>;
-  loadMoreBounties: () => Promise<void>;
+    opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
+  ) => Promise<boolean>;
+  loadMoreBounties: () => Promise<boolean>;
   loadAllBounties: () => Promise<boolean>;
   hasMoreBounties: boolean;
-  openBounties: Bounty[];
-  openBountiesLoading: boolean;
-  hasMoreOpenBounties: boolean;
-  loadMoreOpenBounties: () => Promise<void>;
   bountiesPage: number;
   myBounties: Bounty[];
   myBountiesLoading: boolean;
@@ -393,7 +383,6 @@ interface BountyContextType {
     submissionData: {
       description: string;
       deliverableUrl?: string;
-      onBehalfOf?: string;
     },
   ) => Promise<void>;
 
@@ -509,8 +498,8 @@ interface BountyContextType {
   fetchTeamBounties: (
     teamId: string,
     opts?: { reset?: boolean; chain?: "MAIN" | "TEST" | "ALL" },
-  ) => Promise<void>;
-  loadMoreTeamBounties: (teamId: string) => Promise<void>;
+  ) => Promise<boolean>;
+  loadMoreTeamBounties: (teamId: string) => Promise<boolean>;
   fetchTeamWalletBalance: (teamId: string) => Promise<any | null>;
   communities: Community[];
   communitiesLoading: boolean;
@@ -626,7 +615,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
   const [categories, setCategories] = useState<BountyCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
-  const BOUNTIES_PER_PAGE = 20;
+  const BOUNTIES_PER_PAGE = 10;
   const [bountiesPage, setBountiesPage] = useState(1);
   const [hasMoreBounties, setHasMoreBounties] = useState(true);
   const [totalBountyAmount, setTotalBountyAmount] = useState(0);
@@ -666,9 +655,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
   const [myBounties, setMyBounties] = useState<Bounty[]>([]);
   const [myBountiesLoading, setMyBountiesLoading] = useState(false);
-  const [recoveryApprovals, setRecoveryApprovals] = useState<
-    Record<string, RecoveryApproval | null>
-  >({});
 
   const fetchBountiesReqId = useRef(0);
   const fetchMyBountiesReqId = useRef(0);
@@ -707,7 +693,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       );
     setBounties(patch);
     setMyBounties(patch);
-    setOpenBounties(patch);
     patchTeamBounty(latest);
     // Admin totals cover unloaded pages, so keep using the authoritative stats.
     void fetchTotalStats();
@@ -771,12 +756,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
-
-  const [openBounties, setOpenBounties] = useState<Bounty[]>([]);
-  const [openBountiesLoading, setOpenBountiesLoading] = useState(true);
-  const [hasMoreOpenBounties, setHasMoreOpenBounties] = useState(true);
-  const openPageRef = useRef(1);
-  const openReqId = useRef(0);
+  const [recoveryApprovals, setRecoveryApprovals] = useState<
+    Record<string, RecoveryApproval | null>
+  >({});
 
   // Helper function to get auth headers
   const getAuthHeaders = () => {
@@ -892,27 +874,27 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     chain?: "MAIN" | "TEST" | "ALL";
     limit?: number;
   }) => {
-    const requestId = ++leaderboardReqId.current;
     setLeaderboardLoading(true);
     try {
       const query = new URLSearchParams();
       if (params?.timeRange) query.set("timeRange", params.timeRange);
       if (params?.chain) query.set("chain", params.chain);
+      if (params?.limit) query.set("limit", String(params.limit));
 
       const res = await fetch(
-        `${backendUrl}/api/kpis/top-contributors?${query.toString()}`,
-        { headers: getAuthHeaders() },
+        `${backendUrl}/api/leaderboard?${query.toString()}`,
+        { headers: getPublicHeaders() }, // public route, no auth required
       );
+
       if (!res.ok) throw new Error("Failed to fetch leaderboard");
 
-      const data: LeaderboardEntry[] = await res.json();
-      if (requestId !== leaderboardReqId.current) return; // stale response
-      setLeaderboard(params?.limit ? data.slice(0, params.limit) : data);
+      const data = await res.json();
+      setLeaderboard(data);
     } catch (error) {
       console.error("Failed to fetch leaderboard:", error);
-      if (requestId === leaderboardReqId.current) setLeaderboard([]);
+      setLeaderboard([]);
     } finally {
-      if (requestId === leaderboardReqId.current) setLeaderboardLoading(false);
+      setLeaderboardLoading(false);
     }
   };
 
@@ -1834,7 +1816,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const fetchTeamBounties = async (
     teamId: string,
     opts?: { reset?: boolean; chain?: "MAIN" | "TEST" | "ALL" },
-  ) => {
+  ): Promise<boolean> => {
     const reset = opts?.reset ?? true;
 
     setTeamBountiesLoading((prev) => ({ ...prev, [teamId]: true }));
@@ -1874,16 +1856,19 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       });
 
       teamBountiesPageRef.current[teamId] = page + 1;
+      return true;
     } catch (error) {
       console.error("Failed to fetch team bounties:", error);
+      return false;
     } finally {
       setTeamBountiesLoading((prev) => ({ ...prev, [teamId]: false }));
     }
   };
 
-  const loadMoreTeamBounties = async (teamId: string) => {
-    if (teamBountiesLoading[teamId] || !teamBountiesHasMore[teamId]) return;
-    await fetchTeamBounties(teamId, { reset: false });
+  const loadMoreTeamBounties = async (teamId: string): Promise<boolean> => {
+    if (teamBountiesLoading[teamId] || !teamBountiesHasMore[teamId])
+      return false;
+    return fetchTeamBounties(teamId, { reset: false });
   };
 
   // Used by the WS handlers below to keep a loaded team's cache in sync
@@ -2231,7 +2216,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     submissionData: {
       description: string;
       deliverableUrl?: string;
-      onBehalfOf?: string;
     },
   ) => {
     if (!currentUser) throw new Error("User not authenticated");
@@ -2250,19 +2234,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
       const result = await res.json();
       applyBountyUpdate(result.bounty);
-
-      if (currentUser.role === "ADMIN") {
-        const created: WorkSubmission = result.workSubmission;
-        setAllSubmissions((prev) =>
-          prev.some((s) => s.id === created.id) ? prev : [created, ...prev],
-        );
-        setBountySubmissions((prev) => ({
-          ...prev,
-          [bountyId]: (prev[bountyId] || []).some((s) => s.id === created.id)
-            ? prev[bountyId]
-            : [created, ...(prev[bountyId] || [])],
-        }));
-      }
     } catch (error) {
       console.error("Failed to submit work:", error);
       throw error;
@@ -2684,9 +2655,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     const initializeAuth = async () => {
       const savedToken = localStorage.getItem("authToken");
 
-      // Not awaited: auth must not wait on the bounty lists
-      void fetchOpenBounties();
-      void Promise.all([fetchBounties(), fetchCategories(), fetchTotalStats()]);
+      await Promise.all([
+        fetchBounties(),
+        fetchCategories(),
+        fetchTotalStats(),
+      ]);
 
       if (savedToken) {
         try {
@@ -2839,18 +2812,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             break;
 
           case "new_bounties":
-            if (msg.payload.status === "TO_DO")
-              setOpenBounties((prev) =>
-                prev.some((b) => b.id === msg.payload.id)
-                  ? prev
-                  : [msg.payload, ...prev],
-              );
-            if (!listApplicableRef.current)
-              setBounties((prev) =>
-                prev.some((b) => b.id === msg.payload.id)
-                  ? prev // already have it (e.g. creator's own optimistic add)
-                  : [msg.payload, ...prev],
-              );
+            setBounties((prev) =>
+              prev.some((b) => b.id === msg.payload.id)
+                ? prev // already have it (e.g. creator's own optimistic add)
+                : [msg.payload, ...prev],
+            );
             addTeamBounty(msg.payload);
             fetchTotalStats();
             break;
@@ -3296,17 +3262,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             }));
             setTeamActivityVersion((v) => v + 1);
             break;
-
-          case "recovery_approval_updated":
-            setRecoveryApprovals((prev) => ({
-              ...prev,
-              [msg.payload.teamId]: ["OPEN", "APPROVED"].includes(
-                msg.payload.status,
-              )
-                ? msg.payload
-                : null,
-            }));
-            break;
         }
       };
 
@@ -3341,28 +3296,12 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   // getPublicHeaders() here.
   const listUserRef = useRef("");
 
-  const leaderboardReqId = useRef(0);
-
-  // Sticky like listUserRef: loadMore/loadAll and background refetches must
-  // stay on the same list, or later pages come from the unfiltered endpoint.
-  const listApplicableRef = useRef(false);
-  const bountiesListUrl = () =>
-    `${backendUrl}/api/bounties${listApplicableRef.current ? "/applicable" : ""}`;
-
   const fetchBounties = async (
     reset = true,
-    opts?: {
-      chain?: "MAIN" | "TEST" | "ALL";
-      teamId?: string;
-      user?: string;
-      applicable?: boolean;
-    },
-  ) => {
+    opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
+  ): Promise<boolean> => {
     if (opts && "user" in opts) {
       listUserRef.current = String(opts.user || "").trim();
-    }
-    if (opts && "applicable" in opts) {
-      listApplicableRef.current = !!opts.applicable;
     }
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
@@ -3383,14 +3322,14 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (opts?.teamId) params.set("teamId", opts.teamId);
       if (listUserRef.current) params.set("user", listUserRef.current);
 
-      const res = await fetch(`${bountiesListUrl()}?${params}`, {
+      const res = await fetch(`/api/bounties?${params}`, {
         headers: getAuthHeaders(),
       });
 
       if (!res.ok) throw new Error("Failed to fetch bounties");
 
       const data = await res.json();
-      if (requestId !== fetchBountiesReqId.current) return;
+      if (requestId !== fetchBountiesReqId.current) return false;
       const incoming = reconcileFetchedBounties(
         Array.isArray(data) ? data : (data.data ?? []),
         updatesAtStart,
@@ -3415,17 +3354,19 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         incoming.length === BOUNTIES_PER_PAGE &&
           page * BOUNTIES_PER_PAGE < total,
       );
+      return true;
     } catch (error) {
       console.error("Failed to fetch bounties:", error);
+      return false;
     } finally {
       if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
     }
   };
 
   /** Appends the next page of bounties to the existing list */
-  const loadMoreBounties = async () => {
-    if (!hasMoreBounties || bountiesLoading) return;
-    await fetchBounties(false);
+  const loadMoreBounties = async (): Promise<boolean> => {
+    if (!hasMoreBounties || bountiesLoading) return false;
+    return fetchBounties(false);
   };
 
   /** Fetches every page (limit 50, backend cap) and replaces the list. */
@@ -3448,7 +3389,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           chain: resolvedChain,
         });
         if (listUserRef.current) params.set("user", listUserRef.current);
-        const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+        const res = await fetch(`/api/bounties?${params}`, {
           headers: getAuthHeaders(),
         });
         if (!res.ok) throw new Error("Failed to fetch bounties");
@@ -3485,52 +3426,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
     }
-  };
-
-  const fetchOpenBounties = async (reset = true) => {
-    const requestId = ++openReqId.current;
-    const updatesAtStart = new Map(bountyUpdates.current);
-    setOpenBountiesLoading(true);
-    try {
-      const page = reset ? 1 : openPageRef.current;
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: String(BOUNTIES_PER_PAGE),
-        chain: currentUser?.role === "ADMIN" ? "ALL" : "MAIN",
-      });
-      const res = await fetch(`${backendUrl}/api/bounties/open?${params}`, {
-        headers: getAuthHeaders(),
-      });
-      if (!res.ok) throw new Error("Failed to fetch open bounties");
-
-      const data = await res.json();
-      if (requestId !== openReqId.current) return;
-      const incoming = reconcileFetchedBounties(
-        data.data ?? [],
-        updatesAtStart,
-      );
-      const total: number = data.total ?? incoming.length;
-
-      setOpenBounties((prev) => {
-        if (reset) return incoming;
-        const seen = new Set(prev.map((b) => b.id));
-        return [...prev, ...incoming.filter((b) => !seen.has(b.id))];
-      });
-      openPageRef.current = page + 1;
-      setHasMoreOpenBounties(
-        incoming.length === BOUNTIES_PER_PAGE &&
-          page * BOUNTIES_PER_PAGE < total,
-      );
-    } catch (error) {
-      console.error("Failed to fetch open bounties:", error);
-    } finally {
-      if (requestId === openReqId.current) setOpenBountiesLoading(false);
-    }
-  };
-
-  const loadMoreOpenBounties = async () => {
-    if (!hasMoreOpenBounties || openBountiesLoading) return;
-    await fetchOpenBounties(false);
   };
 
   const fetchMyBounties = async () => {
@@ -3743,7 +3638,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
                 : currentUser.id
               : data.assignee,
           categoryId: data.category,
-          difficulty: data.difficulty,
           chain: data.chain,
           targetRepo: data.targetRepo || null,
           ...(!useTeamRoute && { teamId: data.teamId ?? null }),
@@ -3757,9 +3651,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
       const created = await res.json();
       setBounties((prev) => [created, ...prev]);
-
-      if (created.status === "TO_DO")
-        setOpenBounties((prev) => [created, ...prev]);
 
       // A team bounty won't be in the global public feed for non-admins
       // (private teams, or just not yet cached there) — make sure it shows
@@ -3788,7 +3679,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       description?: string;
       bountyAmount?: number;
       timeToComplete?: Date;
-      difficulty?: Bounty["difficulty"];
     },
   ): Promise<Bounty> => {
     const res = await fetch(
@@ -3827,9 +3717,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           ...(data.description && { description: data.description }),
           ...(data.bountyAmount && { bountyAmount: data.bountyAmount }),
           ...(data.timeToComplete && { timeToComplete: data.timeToComplete }),
-          ...(data.difficulty !== undefined && {
-            difficulty: data.difficulty,
-          }),
           ...(data.chain && { chain: data.chain }),
           ...(data.targetRepo !== undefined && {
             targetRepo: data.targetRepo || null,
@@ -3942,7 +3829,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) throw new Error("Failed to delete bounty");
 
       setBounties((prev) => prev.filter((bounty) => bounty.id !== id));
-      setOpenBounties((prev) => prev.filter((bounty) => bounty.id !== id));
       setTeamBounties((prev) =>
         Object.fromEntries(
           Object.entries(prev).map(([k, v]) => [
@@ -4002,7 +3888,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setZcashParams([]);
     setSyncStatus(null);
     setSyncStatusError(null);
-    listApplicableRef.current = false;
     fetchBounties();
     fetchCategories();
     fetchUsers();
@@ -4221,7 +4106,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   ): Promise<any[]> => {
     if (!currentUser || currentUser.role !== "ADMIN") return [];
     const params = new URLSearchParams(
-      Object.entries(filters).filter(([, v]) => v !== ""),
+      Object.entries(filters).filter(([, value]) => value !== ""),
     );
     const res = await fetch(
       `${backendUrl}/api/bounties/export-all?${params.toString()}`,
@@ -4427,15 +4312,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     [bounties, applications],
   );
 
-  const populatedOpenBounties = useMemo(
-    () =>
-      openBounties.map((bounty) => ({
-        ...bounty,
-        userApplication: applications.find((app) => app.bountyId === bounty.id),
-      })),
-    [openBounties, applications],
-  );
-
   const requestRecoveryOtp = async (): Promise<{
     message: string;
     email: string;
@@ -4498,11 +4374,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ approvalId }),
       },
     );
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || "Failed to send OTP");
-    }
-    return res.json();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Failed to send OTP");
+    return json;
   };
 
   const verifyTeamRecoveryOtp = async (
@@ -4518,27 +4392,20 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ otp, approvalId }),
       },
     );
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || "Verification failed");
-    }
-    const { data } = await res.json();
-    return data;
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Verification failed");
+    return json.data;
   };
 
   const fetchRecoveryApproval = async (teamId: string) => {
     if (!currentUser) return;
-    try {
-      const res = await fetch(
-        `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/current`,
-        { headers: getAuthHeaders() },
-      );
-      if (!res.ok) throw new Error("Failed to fetch recovery approval");
-      const data = await res.json();
-      setRecoveryApprovals((p) => ({ ...p, [teamId]: data.approval ?? null }));
-    } catch (error) {
-      console.error("Failed to fetch recovery approval:", error);
-    }
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/current`,
+      { headers: getAuthHeaders() },
+    );
+    if (!res.ok) throw new Error("Failed to fetch recovery approval");
+    const data = await res.json();
+    setRecoveryApprovals((p) => ({ ...p, [teamId]: data.approval ?? null }));
   };
 
   const requestRecoveryApproval = async (teamId: string) => {
@@ -4548,32 +4415,27 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       { method: "POST", headers: getAuthHeaders() },
     );
     const json = await res.json().catch(() => ({}));
-    if (json.approval) {
+    if (json.approval)
       setRecoveryApprovals((p) => ({ ...p, [teamId]: json.approval }));
-    }
-    if (!res.ok && !json.approval) {
+    if (!res.ok && !json.approval)
       throw new Error(json.error || "Failed to request approval");
-    }
   };
 
   const approveRecoveryApproval = async (teamId: string) => {
     const prev = recoveryApprovals[teamId];
     if (!currentUser || !prev) throw new Error("No open approval round");
     if (prev.signedIds.includes(currentUser.id)) return;
-
     const { challengeId, assertion } = await signRecoveryApproval(
       teamId,
       prev.id,
       (m) =>
         window.confirm(
-          `Approve ${displayName(
-            (users.find((u) => u.id === m.requester) ?? {}) as any,
-          )} to view this team wallet's seed phrase?\n\n` +
-            `This needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}, including the person asking. ` +
-            `Only approve if you expected this request.`,
+          `Approve ${displayName({
+            id: m.requester,
+            name: m.requester,
+          } as User)} to view this team wallet's seed phrase?\n\nThis needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}, including the person asking. Only approve if you expected this request.`,
         ),
     );
-
     setRecoveryApprovals((p) => ({
       ...p,
       [teamId]: {
@@ -4595,12 +4457,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) throw new Error(json.error || "Failed to approve");
       setRecoveryApprovals((p) => ({ ...p, [teamId]: json.approval }));
     } catch (error) {
-      setRecoveryApprovals((p) => ({ ...p, [teamId]: prev })); // rollback
+      setRecoveryApprovals((p) => ({ ...p, [teamId]: prev }));
       throw error;
     }
   };
 
-  const cancelRecoveryApproval = async (teamId: string, approvalId: string) => {
+  const cancelRecoveryApproval = async (
+    teamId: string,
+    approvalId: string,
+  ) => {
     const res = await fetch(
       `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/${approvalId}/cancel`,
       { method: "POST", headers: getAuthHeaders() },
@@ -4867,11 +4732,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         verifyRecoveryOtp,
         requestTeamRecoveryOtp,
         verifyTeamRecoveryOtp,
+        recoveryApprovals,
+        fetchRecoveryApproval,
+        requestRecoveryApproval,
         approveRecoveryApproval,
         cancelRecoveryApproval,
-        fetchRecoveryApproval,
-        recoveryApprovals,
-        requestRecoveryApproval,
         nicknameUpdate,
         selectRole,
         disconnectDiscord,
@@ -4909,10 +4774,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         loadMoreBounties,
         loadAllBounties,
         hasMoreBounties,
-        openBounties: populatedOpenBounties,
-        openBountiesLoading,
-        hasMoreOpenBounties,
-        loadMoreOpenBounties,
         bountiesPage,
         totalBountyAmount,
         totalBountyCount,

@@ -9,17 +9,6 @@ export function displayName(user?: DisplayNameUser | null): string {
   return user?.nickname || user?.name || "User";
 }
 
-export interface ProfileLinkUser {
-  id?: string | null;
-  nickname?: string | null;
-}
-
-/** Nickname first, then id. Never name: the public route runs with matchName: false. */
-export function profileHref(user?: ProfileLinkUser | null): string | undefined {
-  const key = user?.nickname?.trim() || user?.id;
-  return key ? `/users/${encodeURIComponent(key)}` : undefined;
-}
-
 export interface DisplayNameBounty {
   team?: { id: string; name: string; logo?: string | null } | null;
   createdByUser?: DisplayNameUser | null;
@@ -39,7 +28,7 @@ export interface DisplayNameUserWithAvatar extends DisplayNameUser {
   avatar?: string | null;
 }
 
-const ABSOLUTE_URL_RE = /^https?:\/\//;
+const ABSOLUTE_URL_RE = /^https?:\/\//i;
 
 /** Resolves a possibly-relative backend asset path to a full URL. */
 function resolveAssetUrl(raw: string): string {
@@ -48,11 +37,13 @@ function resolveAssetUrl(raw: string): string {
 
 export function pinataUrl(cid?: string | null): string | undefined {
   if (!cid) return undefined;
+  if (ABSOLUTE_URL_RE.test(cid)) return cid;
 
   const gateway =
     process.env.NEXT_PUBLIC_PINATA_GATEWAY || "gateway.pinata.cloud";
+  const path = cid.replace(/^ipfs:\/\//i, "").replace(/^\/ipfs\//i, "");
 
-  return `https://${gateway}/ipfs/${cid}`;
+  return `https://${gateway}/ipfs/${path}`;
 }
 
 /**

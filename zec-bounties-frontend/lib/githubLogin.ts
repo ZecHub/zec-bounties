@@ -14,7 +14,11 @@ function makeLoginState(): string {
 export function startGithubLogin() {
   const state = makeLoginState();
   sessionStorage.setItem(STATE_KEY, state);
-  window.location.assign(`${backendUrl}/auth/github?state=${state}`);
+  const interfaceStyle =
+    localStorage.getItem("interfaceStyle") === "classic" ? "classic" : "reader";
+  window.location.assign(
+    `${backendUrl}/auth/github?state=${encodeURIComponent(state)}&interfaceStyle=${interfaceStyle}`,
+  );
 }
 
 export function startDiscordLogin() {

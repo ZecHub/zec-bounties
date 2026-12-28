@@ -1,23 +1,37 @@
 import type React from "react";
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Inter, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { BountyProvider } from "@/lib/bounty-context";
-import { ZAddressProvider } from "@/components/address/zaddress-integration-hook";
+import { AppPreloader } from "@/components/app-preloader";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
 import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
-import { ChristmasBackground } from "@/components/christmas-background";
+import { ChristmasBackground } from "@/workspace/components/christmas-background";
 import { DailyFactsDialog } from "@/components/daily-facts-dialog";
 import { NewYearCelebration } from "@/components/new-year-celebration";
-import { SiteFooter } from "@/components/layout/site-footer";
 
-// Same fonts as the ZecHub wiki: Inter for text, JetBrains Mono for headings
-const inter = Inter({ subsets: ["latin"], variable: "--font-body" });
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+});
+const geistSans = Geist({
+  subsets: ["latin"],
+  variable: "--font-classic-sans",
+});
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-classic-mono",
+});
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-body",
+});
 const headingFont = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-heading",
@@ -63,11 +77,13 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const useWorkspaceFrontend =
+    (await cookies()).get("interfaceStyle")?.value === "classic";
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -77,6 +93,8 @@ export default function RootLayout({
                       try {
                         var t = localStorage.getItem('colorTheme');
                         if (t) document.documentElement.setAttribute('data-color-theme', t);
+                        var i = localStorage.getItem('interfaceStyle');
+                        document.documentElement.setAttribute('data-interface', i === 'classic' ? 'classic' : 'reader');
                       } catch (e) {}
                     `,
           }}
@@ -101,25 +119,24 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
       <body
-        className={`${inter.variable} ${headingFont.variable} font-sans antialiased`}
+        className={`${jetBrainsMono.variable} ${geistMono.variable} ${geistSans.variable} ${inter.variable} ${headingFont.variable} font-sans antialiased`}
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
             <ChristmasBackground />
             <NewYearCelebration />
-            <Suspense fallback={<div>Loading...</div>}>
-              <BountyProvider>
-                {/* <ZAddressProvider> */}
-                <PushNotificationInit />
-                <ExternalLinkGuard />
-                <DailyFactsDialog />
-                <div className="flex min-h-screen flex-col">
-                  <div className="flex-1">{children}</div>
-                  <SiteFooter />
-                </div>
-                {/* </ZAddressProvider> */}
-                <Toaster position="top-right" />
-              </BountyProvider>
+            <Suspense fallback={<AppPreloader />}>
+              {useWorkspaceFrontend ? (
+                children
+              ) : (
+                <BountyProvider>
+                  <PushNotificationInit />
+                  <ExternalLinkGuard />
+                  <DailyFactsDialog />
+                  {children}
+                </BountyProvider>
+              )}
+              <Toaster position="top-right" />
             </Suspense>
           </ColorThemeProvider>
           <Analytics />

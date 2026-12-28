@@ -1,7 +1,16 @@
-import { bountyRepo, isRepoId, REPOS, type RepoId } from "@/lib/repos";
-import type { Bounty } from "@/lib/types";
+import {
+  bountyRepo,
+  isRepoId,
+  type RepoId,
+} from "@/lib/repos";
+import type { Bounty, BountyStatus } from "@/lib/types";
 
-export type BountyBoardStatus = "" | "open" | "assigned" | "in_review";
+export type BountyBoardStatus =
+  | ""
+  | "open"
+  | "assigned"
+  | "in_review"
+  | "done";
 export type BountyBoardSort = "newest" | "highest_reward" | "soonest_deadline";
 
 export interface BountyBoardFilters {
@@ -30,11 +39,17 @@ export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
   showSuggested: true,
 };
 
+export function isPublicTestBounty(bounty: Bounty): boolean {
+  const title = bounty.title?.trim().toLocaleLowerCase() ?? "";
+  return /(?:^|\s)(?:test|testing)(?:\s|$)|\*test\*|^test\b/.test(title);
+}
+
 const VALID_STATUSES = new Set<BountyBoardStatus>([
   "",
   "open",
   "assigned",
   "in_review",
+  "done",
 ]);
 const VALID_SORTS = new Set<BountyBoardSort>([
   "newest",
@@ -96,10 +111,7 @@ export function writeBountyBoardFilters(
   const values: Record<string, string> = {
     q: filters.query.trim(),
     category: filters.category === "All" ? "" : filters.category,
-    repo:
-      filters.repo === "all"
-        ? ""
-        : filters.repo,
+    repo: filters.repo === "all" ? "" : filters.repo,
     team: filters.teamId,
     min: filters.minReward == null ? "" : String(filters.minReward),
     max: filters.maxReward == null ? "" : String(filters.maxReward),
@@ -157,7 +169,12 @@ function searchableText(bounty: Bounty): string {
  * The role is a fallback for payloads without the flag; it matches the
  * backend's isSuggestedTask.
  */
-export function isSuggestedTask(bounty: Bounty): boolean {
+export function isSuggestedTask(
+  bounty: Pick<
+    Bounty,
+    "isSuggestedTask" | "createdByUser" | "teamId" | "assignee" | "createdBy"
+  >,
+): boolean {
   if (bounty.isSuggestedTask !== undefined) return bounty.isSuggestedTask;
   const role = bounty.createdByUser?.role;
   if (role !== "TEAM") return role === "HUNTER";
@@ -168,6 +185,14 @@ function createdAt(bounty: Bounty): number {
   return new Date(bounty.dateCreated).getTime();
 }
 
+const STATUS_PRIORITY: Record<BountyStatus, number> = {
+  TO_DO: 0,
+  IN_PROGRESS: 1,
+  IN_REVIEW: 2,
+  DONE: 3,
+  CANCELLED: 4,
+};
+
 function deadlineAt(bounty: Bounty): number {
   return new Date(bounty.timeToComplete).getTime();
 }
@@ -175,6 +200,7 @@ function deadlineAt(bounty: Bounty): number {
 export function filterAndSortBounties(
   bounties: Bounty[],
   filters: BountyBoardFilters,
+  includeTestBounties = false,
 ): Bounty[] {
   const terms = normalizeSearch(filters.query);
   const maxDeadline = filters.deadline
@@ -182,6 +208,7 @@ export function filterAndSortBounties(
     : null;
 
   const results = bounties.filter((bounty) => {
+    if (!includeTestBounties && isPublicTestBounty(bounty)) return false;
     if (filters.teamId && bounty.teamId !== filters.teamId) return false;
     if (filters.category !== "All" && bounty.categoryId !== filters.category)
       return false;
@@ -226,6 +253,8 @@ export function filterAndSortBounties(
     ) {
       return false;
     }
+    if (filters.status === "done" && bounty.status !== "DONE") return false;
+    if (!filters.status && bounty.status === "DONE") return false;
 
     if (terms.length) {
       const text = searchableText(bounty);
@@ -247,6 +276,9 @@ export function filterAndSortBounties(
       if (aHasDeadline !== bHasDeadline) return aHasDeadline ? -1 : 1;
       return aDeadline - bDeadline || createdAt(b) - createdAt(a);
     }
-    return createdAt(b) - createdAt(a);
+    return (
+      (STATUS_PRIORITY[a.status] ?? 5) - (STATUS_PRIORITY[b.status] ?? 5) ||
+      createdAt(b) - createdAt(a)
+    );
   });
 }
