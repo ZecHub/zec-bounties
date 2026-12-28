@@ -288,6 +288,21 @@ async function teardownTeamWallet(teamId, wallet) {
   await delCache(`team-donation-address:${teamId}`);
 }
 
+// A PENDING or UNKNOWN send can only be settled against the history of the
+// wallet it was sent from, so that wallet has to stay until then.
+async function assertPayoutsSettled(db, teamId) {
+  const open = await db.transaction.findFirst({
+    where: { bounty: { teamId }, status: { in: ["PENDING", "UNKNOWN"] } },
+    select: { id: true },
+  });
+  if (!open) return;
+  const err = new Error(
+    "This team has a payout that is still being sent or whose outcome is unknown. Resolve it in the payment records first.",
+  );
+  err.status = 409;
+  throw err;
+}
+
 async function canDeleteTeamWallet(teamId, req) {
   if (req.user.role === "ADMIN") return true;
   const member = await getTeamMember(teamId, req.user.id);
@@ -2569,46 +2584,73 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
           .status(403)
           .json({ error: "Only the team owner can replace the wallet" });
       }
-      await teardownTeamWallet(teamId, existing);
+      await assertPayoutsSettled(prisma, teamId);
     }
+    const oldParams =
+      existing &&
+      (await prisma.zcashParams.findFirst({
+        where: { teamId, accountName: existing.accountName },
+      }));
 
-    let wallet = null;
-    let zcashParams = null;
+    // Restore into a new directory first. No row points at it yet, so a bad
+    // seed or a timeout leaves the current wallet as it was.
+    const connection = { accountName: accountName.trim(), chain, serverUrl };
+    const walletId = randomUUID();
+    const dataDir = getWalletDataDir(walletId);
+    let wallet;
 
     try {
-      wallet = await prisma.teamWallet.create({
-        data: { teamId, accountName: accountName.trim(), chain, serverUrl },
-      });
-
-      zcashParams = await initZcashOnce(
-        req.user.id,
-        wallet.accountName,
-        wallet.chain,
-        teamId,
+      await fs.mkdir(dataDir, { recursive: true });
+      await executeZingoCliSeed(
+        { ...connection, dataDir },
+        seedPhrase,
+        birthdayHeight,
       );
-      zcashParams = await prisma.zcashParams.update({
-        where: { id: zcashParams.id },
-        data: { isTeam: true, teamId },
-      });
 
-      const params = await buildTeamParams(teamId, wallet);
-      await executeZingoCliSeed(params, seedPhrase, birthdayHeight);
-    } catch (err) {
-      // Same cleanup order as the admin import: invalidate, rm, delete rows.
-      if (zcashParams?.walletId) {
-        const dir = getWalletDataDir(zcashParams.walletId);
-        invalidateZingo({
-          chain: wallet?.chain ?? chain,
-          serverUrl: wallet?.serverUrl ?? serverUrl,
-          dataDir: dir,
+      // Then switch the rows in one step.
+      wallet = await prisma.$transaction(async (tx) => {
+        if (existing) {
+          await tx.teamWallet.delete({ where: { id: existing.id } });
+          await assertPayoutsSettled(tx, teamId);
+          const defaults = await tx.zcashParams.findMany({
+            where: { teamId, isDefault: true },
+            select: { ownerId: true },
+          });
+          for (const { ownerId } of defaults) {
+            await demoteTeamDefaults(tx, ownerId);
+          }
+          await tx.zcashParams.deleteMany({ where: { teamId } });
+        }
+        const created = await tx.teamWallet.create({
+          data: { teamId, ...connection },
         });
-        await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
-      }
-      await prisma.zcashParams
-        .deleteMany({ where: { teamId } })
-        .catch(() => {});
-      await prisma.teamWallet.deleteMany({ where: { teamId } }).catch(() => {});
+        await tx.zcashParams.create({
+          data: {
+            ...connection,
+            walletId,
+            ownerId: req.user.id,
+            teamId,
+            isTeam: true,
+          },
+        });
+        return created;
+      });
+    } catch (err) {
+      await fs.rm(dataDir, { recursive: true, force: true }).catch(() => {});
       throw err;
+    }
+
+    if (existing) await delCache(`team-donation-address:${teamId}`);
+    if (oldParams?.walletId) {
+      const oldDir = getWalletDataDir(oldParams.walletId);
+      invalidateZingo({
+        chain: existing.chain,
+        serverUrl: existing.serverUrl,
+        dataDir: oldDir,
+      });
+      await fs
+        .rm(oldDir, { recursive: true, force: true })
+        .catch((err) => console.error("Old team wallet not removed:", err));
     }
 
     const allMembers = await prisma.teamMember.findMany({ where: { teamId } });
@@ -2628,6 +2670,7 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
 
     res.status(201).json({ success: true, wallet });
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ error: err.message });
     console.error(err);
     res.status(500).json({
       error: err.status
@@ -3360,6 +3403,7 @@ router.delete("/:teamId/wallet", authenticate, async (req, res) => {
 
     const wallet = await prisma.teamWallet.findUnique({ where: { teamId } });
     if (!wallet) return res.status(404).json({ error: "Wallet not found" });
+    await assertPayoutsSettled(prisma, teamId);
 
     await teardownTeamWallet(teamId, wallet);
 
@@ -3373,6 +3417,7 @@ router.delete("/:teamId/wallet", authenticate, async (req, res) => {
 
     res.json({ message: "Team wallet deleted successfully" });
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ error: err.message });
     console.error(err);
     res.status(500).json({
       error: err.status
