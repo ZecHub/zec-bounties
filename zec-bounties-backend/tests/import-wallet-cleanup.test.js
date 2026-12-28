@@ -96,6 +96,24 @@ function createHarness({ seedError, role = "ADMIN" } = {}) {
     routes,
     authenticate,
     role,
+    async createParams(body, userId = "fixture-user") {
+      const res = {
+        statusCode: 200,
+        status(code) {
+          this.statusCode = code;
+          return this;
+        },
+        json(payload) {
+          this.body = payload;
+          return this;
+        },
+      };
+      await routes["post /params"].at(-1)(
+        { user: { id: userId, role: this.role }, body },
+        res,
+      );
+      return res;
+    },
     async importWallet(body) {
       const res = {
         statusCode: 200,
@@ -174,4 +192,21 @@ test("non-ADMIN/TEAM role is forbidden", async () => {
   assert.equal(res.body.message, "Forbidden: Only ADMIN and TEAM roles can import wallets.");
   assert.deepEqual(h.rows, []);
   assert.deepEqual(h.effects.seeds, []);
+});
+test("POST /params stops creating rows once the per-user wallet cap is reached", async () => {
+  const h = createHarness();
+  for (let i = 0; i < 25; i += 1) {
+    h.rows.push({ id: 1000 + i, ownerId: "fixture-user", accountName: `old${i}`, walletId: `w${i}` });
+  }
+  const res = await h.createParams({ accountName: "one-too-many" });
+  assert.equal(res.statusCode, 429);
+  assert.match(res.body.message, /Wallet limit reached \(25\)/);
+  assert.equal(h.rows.length, 25, "nothing was created");
+});
+
+test("POST /params still creates a wallet under the cap", async () => {
+  const h = createHarness();
+  const res = await h.createParams({ accountName: "fresh" });
+  assert.equal(res.statusCode, 201);
+  assert.equal(h.rows.length, 1);
 });

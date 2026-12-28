@@ -12,6 +12,9 @@ import "./globals.css";
 import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
 import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
+import { ChristmasBackground } from "@/workspace/components/christmas-background";
+import { DailyFactsDialog } from "@/components/daily-facts-dialog";
+import { NewYearCelebration } from "@/components/new-year-celebration";
 
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -27,7 +30,12 @@ const geistMono = Geist_Mono({
 });
 const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-body",
+});
+const headingFont = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-heading",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -111,10 +119,12 @@ export default async function RootLayout({
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
       <body
-        className={`${jetBrainsMono.variable} ${geistMono.variable} ${geistSans.variable} ${inter.variable} font-sans antialiased`}
+        className={`${jetBrainsMono.variable} ${geistMono.variable} ${geistSans.variable} ${inter.variable} ${headingFont.variable} font-sans antialiased`}
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
+            <ChristmasBackground />
+            <NewYearCelebration />
             <Suspense fallback={<AppPreloader />}>
               {useWorkspaceFrontend ? (
                 children
@@ -122,6 +132,7 @@ export default async function RootLayout({
                 <BountyProvider>
                   <PushNotificationInit />
                   <ExternalLinkGuard />
+                  <DailyFactsDialog />
                   {children}
                 </BountyProvider>
               )}

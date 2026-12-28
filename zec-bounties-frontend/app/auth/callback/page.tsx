@@ -30,7 +30,6 @@ export default function GithubCallback() {
     const tokenFromHash = new URLSearchParams(hash.replace(/^#/, "")).get("token");
     const token = tokenFromHash || searchParams.get("token");
     const expectedState = readGithubLoginState();
-    const isDiscordLogin = searchParams.get("provider") === "discord";
 
     if (!token) {
       clearGithubLoginState();
@@ -38,10 +37,11 @@ export default function GithubCallback() {
       return;
     }
 
-    if (
-      !isDiscordLogin &&
-      (!expectedState || searchParams.get("state") !== expectedState)
-    ) {
+    // Provider-agnostic CSRF binding: accept the token only if it carries the
+    // state nonce this tab generated before starting the OAuth flow. Runs for
+    // every provider so a link carrying someone else's token cannot fixate a
+    // session.
+    if (!expectedState || searchParams.get("state") !== expectedState) {
       clearGithubLoginState();
       router.push("/login?error=invalid_state");
       return;

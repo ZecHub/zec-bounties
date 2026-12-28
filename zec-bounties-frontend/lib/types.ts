@@ -168,6 +168,7 @@ export interface Bounty {
   // locked out of the payable set server-side until it settles.
   paymentInFlight?: boolean;
   createdByUser?: User; // Populated user data
+  isSuggestedTask?: boolean; // Created by a hunter; set by the list routes
   assigneeUser?: User; // Populated user data
   applications?: BountyApplication[];
   categoryId?: string;
@@ -401,10 +402,10 @@ export interface ZaddrModuleAny {
 }
 
 export interface TopContributor extends User {
-  submitted: number;
-  cancelled: number;
-  completed: number;
-  totalEarned: number;
+  submitted: number | null;
+  cancelled: number | null;
+  completed: number | null;
+  totalEarned: number | null;
   addressType?: string;
   receivers?: {
     ironwood?: boolean | undefined;

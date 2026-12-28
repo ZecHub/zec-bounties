@@ -55,7 +55,9 @@ export default function BountySuggestionsDocsPage() {
           <li>An eligible hunter opens New Bounty</li>
           <li>
             The suggestion counts toward the hunter’s weekly creation limit and
-            stays assigned to them.
+            stays assigned to them. Until it is reviewed it appears under Open
+            bounties with a Suggested badge, visible to everyone. Suggestions to a
+            private team stay hidden.
           </li>
           <li>
             Admins can approve, edit while leaving it pending, or decline.

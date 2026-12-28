@@ -81,6 +81,7 @@ export class Backend {
     await page.addInitScript(user => {
       localStorage.setItem("authToken", "status-fixture-token");
       localStorage.setItem("currentUser", JSON.stringify(user));
+      localStorage.setItem("dailyFactsSeen", new Date().toLocaleDateString("en-CA"));
       localStorage.setItem("zecBountiesPushAttempted", String(Date.now()));
     }, user);
     await page.routeWebSocket("ws://localhost:9000/**", ws => this.sockets.set(page, ws));

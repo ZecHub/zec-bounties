@@ -143,3 +143,33 @@ describe("vetoing a pending payout passkey", () => {
     assert.equal(revoked("k-tadmin1"), true);
   });
 });
+
+describe("only a team's owners and admins hold payout control", () => {
+  beforeEach(() => {
+    users.push({ id: "plain", role: "USER", name: "Plain member" });
+    members.push({ teamId: "t1", userId: "plain", role: "MEMBER" });
+  });
+
+  it("a plain team MEMBER is not a payout approver", async () => {
+    const res = await call("GET", "/", "plain");
+    assert.equal(res.status, 403);
+  });
+
+  it("the team's OWNER and ADMIN still are", async () => {
+    assert.equal((await call("GET", "/", "owner1")).status, 200);
+    assert.equal((await call("GET", "/", "tadmin1")).status, 200);
+  });
+
+  it("a team admin does not share a veto pool with a plain MEMBER", async () => {
+    keys.push({
+      id: "k-plain",
+      userId: "plain",
+      activatesAt: new Date(Date.now() + 72 * 3600 * 1000),
+      revokedAt: null,
+      createdAt: new Date(),
+    });
+    const res = await call("DELETE", "/k-plain", "tadmin1");
+    assert.equal(res.status, 403);
+    assert.equal(revoked("k-plain"), false);
+  });
+});

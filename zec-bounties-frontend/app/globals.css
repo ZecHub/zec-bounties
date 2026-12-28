@@ -122,8 +122,10 @@
 }
 
 @theme inline {
-  --font-sans: "Inter", "Inter Fallback", sans-serif;
-  --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", monospace;
+  /* Loaded in layout.tsx */
+  --font-sans: var(--font-body), "Inter", "Inter Fallback", sans-serif;
+  --font-mono:
+    var(--font-heading), "JetBrains Mono", "JetBrains Mono Fallback", monospace;
   --text-display: 32px;
   --text-h2: 24px;
   --text-h3: 18px;
@@ -262,6 +264,12 @@ section.rounded-xl.border,
   [class*="rounded-xl"][class*="border"][class*="bg-card"] {
     backdrop-filter: blur(10px) saturate(125%);
     -webkit-backdrop-filter: blur(10px) saturate(125%);
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-mono;
   }
 }
 

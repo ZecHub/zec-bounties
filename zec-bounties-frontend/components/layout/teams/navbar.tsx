@@ -12,6 +12,7 @@ import {
   LogIn,
   Building2,
   ListTodo,
+  ClipboardList,
   CircleUserRound,
   Shield,
   LogOut,
@@ -55,6 +56,7 @@ import {
   useRescanCooldown,
   confirmedTotal,
   fmt,
+  ZecPrice,
 } from "@/components/layout/nav-parts";
 
 export function TeamNavbar({
@@ -125,6 +127,7 @@ export function TeamNavbar({
   useEffect(() => {
     if (!activeTeam || !hasTeamWallet) return;
     fetchTeamWalletBalance(activeTeam.id);
+    fetchTeamSyncStatus(activeTeam.id);
   }, [activeTeam?.id, hasTeamWallet]);
 
   const handleRefresh = async () => {
@@ -182,7 +185,9 @@ export function TeamNavbar({
               href={currentUser ? "/home" : "/"}
               className="transition-colors hover:text-primary"
             >
-              <span className="hidden sm:inline">ZEC Bounties</span>
+              <span className="hidden whitespace-nowrap font-mono text-sm sm:inline sam:text-base imd:text-xl">
+                ZEC Bounties
+              </span>
             </Link>
           </div>
 
@@ -203,6 +208,14 @@ export function TeamNavbar({
               >
                 Bounties
               </Link>
+              {currentUser.role === "TEAM" && (
+                <Link
+                  href="/teams/my-bounties"
+                  className="transition-colors hover:text-primary"
+                >
+                  My Bounties
+                </Link>
+              )}
               <Link
                 href="/teams/profile"
                 className="transition-colors hover:text-primary"
@@ -214,6 +227,7 @@ export function TeamNavbar({
 
           {/* Desktop Right Side */}
           <div className="hidden xl:flex items-center gap-3 ml-auto">
+            <ZecPrice />
             <div className="relative max-w-sm">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -320,6 +334,7 @@ export function TeamNavbar({
 
           {/* Mobile Right Side */}
           <div className="flex xl:hidden items-center gap-1 ml-auto">
+            <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"
               size="icon"
@@ -358,6 +373,7 @@ export function TeamNavbar({
                   </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
+                  <ZecPrice className="imd:hidden" />
                   <div className="relative">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
@@ -405,8 +421,18 @@ export function TeamNavbar({
                           onClick={() => setMobileMenuOpen(false)}
                         >
                           <ListTodo className="h-4 w-4" />
-                          My Bounties
+                          Bounties
                         </Link>
+                        {currentUser.role === "TEAM" && (
+                          <Link
+                            href="/teams/my-bounties"
+                            className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent transition-colors"
+                            onClick={() => setMobileMenuOpen(false)}
+                          >
+                            <ClipboardList className="h-4 w-4" />
+                            My Bounties
+                          </Link>
+                        )}
                         <Link
                           href="/teams/profile"
                           className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent transition-colors"

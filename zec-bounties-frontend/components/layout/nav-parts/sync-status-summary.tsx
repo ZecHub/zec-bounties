@@ -1,13 +1,12 @@
 import type { SyncStatus } from "@/lib/bounty-context";
+import { isSyncDone, syncPercent } from "@/lib/sync-progress";
 
 export function SyncStatusSummary({ status }: { status: SyncStatus | null }) {
   if (!status) {
     return <p className="text-muted-foreground">No sync data yet.</p>;
   }
-  const pct =
-    status.percentage_total_blocks_scanned ||
-    status.percentage_total_outputs_scanned;
-  const done = pct === 100 || status.in_progress === false;
+  const pct = syncPercent(status);
+  const done = isSyncDone(status);
   return (
     <div className="space-y-1 font-mono">
       <div className="flex items-center justify-between">
@@ -15,9 +14,9 @@ export function SyncStatusSummary({ status }: { status: SyncStatus | null }) {
         <span className={done ? "text-emerald-500" : "text-amber-400"}>
           {pct != null
             ? `${Number(pct).toFixed(2)}%`
-            : status.in_progress
-              ? "In progress"
-              : "Idle"}
+            : done
+              ? "Idle"
+              : "Starting…"}
         </span>
       </div>
       {status.synced_blocks != null && status.total_blocks != null && (

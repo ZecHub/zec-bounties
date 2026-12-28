@@ -23,6 +23,7 @@ export interface BountyBoardFilters {
   deadline: string;
   status: BountyBoardStatus;
   sort: BountyBoardSort;
+  showSuggested: boolean; // Open tab only
 }
 
 export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
@@ -35,6 +36,7 @@ export const DEFAULT_BOUNTY_BOARD_FILTERS: BountyBoardFilters = {
   deadline: "",
   status: "",
   sort: "newest",
+  showSuggested: true,
 };
 
 export function isPublicTestBounty(bounty: Bounty): boolean {
@@ -98,6 +100,7 @@ export function readBountyBoardFilters(
       requestedSort && VALID_SORTS.has(requestedSort)
         ? requestedSort
         : "newest",
+    showSuggested: params.get("suggested") !== "hide",
   };
 }
 
@@ -115,6 +118,7 @@ export function writeBountyBoardFilters(
     due: filters.deadline,
     status: filters.status,
     sort: filters.sort === "newest" ? "" : filters.sort,
+    suggested: filters.showSuggested ? "" : "hide",
   };
 
   for (const [key, value] of Object.entries(values)) {
@@ -158,6 +162,23 @@ function searchableText(bounty: Bounty): string {
     .toLocaleLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+
+/**
+ * A bounty suggested by a hunter, or by a team account posting for itself.
+ * The role is a fallback for payloads without the flag; it matches the
+ * backend's isSuggestedTask.
+ */
+export function isSuggestedTask(
+  bounty: Pick<
+    Bounty,
+    "isSuggestedTask" | "createdByUser" | "teamId" | "assignee" | "createdBy"
+  >,
+): boolean {
+  if (bounty.isSuggestedTask !== undefined) return bounty.isSuggestedTask;
+  const role = bounty.createdByUser?.role;
+  if (role !== "TEAM") return role === "HUNTER";
+  return !bounty.teamId && bounty.assignee === bounty.createdBy;
 }
 
 function createdAt(bounty: Bounty): number {

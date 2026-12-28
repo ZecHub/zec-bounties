@@ -70,7 +70,7 @@ export function SiteFooter() {
                   height={24}
                 />
               </span>
-              <span className="font-semibold">ZEC Bounties</span>
+              <span className="font-mono font-semibold">ZEC Bounties</span>
             </div>
             <p className="mb-6 text-sm text-muted-foreground">
               Discover bounties and grants across the Zcash ecosystem, earn

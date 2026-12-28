@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock } from "lucide-react";
+import { Clock, Lock } from "lucide-react";
 import type { Bounty } from "@/workspace/lib/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/workspace/components/ui/avatar";
 import { Badge } from "@/workspace/components/ui/badge";
@@ -12,6 +12,9 @@ import {
 import { BountyRepoMark } from "@/workspace/components/repo-filter";
 import { ZecIcon, ZCASH_YELLOW } from "@/workspace/components/zec-icon";
 import { categoryEmoji } from "@/workspace/lib/categoryEmoji";
+import { isSuggestedTask } from "@/lib/bounty-filters";
+import { STATUS_STRIP_COLORS } from "@/lib/bounty-status-colors";
+import { formatStatus } from "@/lib/utils";
 import { formatDistanceToNowStrict, isPast } from "date-fns";
 import {
   SantaHat,
@@ -110,6 +113,14 @@ export function RevisedBountyCard({
         </>
       )}
 
+      {/* Status color down the right edge */}
+      <span
+        role="img"
+        aria-label={`Status: ${formatStatus(bounty.status)}`}
+        title={formatStatus(bounty.status)}
+        className={`absolute bottom-3 right-0 top-3 w-1.5 rounded-l-full ${STATUS_STRIP_COLORS[bounty.status]}`}
+      />
+
       {isNewBounty(bounty.dateCreated) && (
         <span className="absolute -top-2 -right-2 z-10 rounded-full border-2 border-background bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm">
           NEW
@@ -164,6 +175,15 @@ export function RevisedBountyCard({
                 }`}
               >
                 {bounty.difficulty}
+              </Badge>
+            )}
+            {isSuggestedTask(bounty) && (
+              <Badge
+                variant="outline"
+                className="h-5 gap-1 border-sky-500/40 bg-sky-500/5 text-[10px] uppercase tracking-wide text-sky-700 dark:text-sky-400"
+                title="Suggested by a hunter — no other applicants permitted"
+              >
+                <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Suggested
               </Badge>
             )}
             {/* Date: desktop only, in the badge row */}

@@ -1,6 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+// Keep the daily facts pop-up from covering the page under test
+test.beforeEach(({ page }) =>
+  page.addInitScript(() =>
+    localStorage.setItem("dailyFactsSeen", new Date().toLocaleDateString("en-CA")),
+  ),
+);
+
 async function checkAccessibility(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags([

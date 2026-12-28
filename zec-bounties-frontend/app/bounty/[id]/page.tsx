@@ -15,7 +15,14 @@ export default function BountyRedirectPage() {
       const cached = localStorage.getItem("currentUser");
       if (cached) {
         const user = JSON.parse(cached);
-        if (user) target = user.role === "ADMIN" ? "/admin/bounties" : "/home";
+        if (user) {
+          target =
+            user.role === "ADMIN"
+              ? "/admin/bounties"
+              : user.role === "TEAM"
+                ? "/teams/bounties" // /home redirects team accounts away
+                : "/home";
+        }
       }
     } catch {
       // malformed/missing cache — fall back to /

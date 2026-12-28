@@ -13,6 +13,10 @@ const {
 // ---------------------------------------------------------------------------
 const DEBUG = process.env.ZINGO_DEBUG === "1";
 const LOG_MAX = Number(process.env.ZINGO_LOG_MAX) || 20000;
+// A sync with no new blocks or outputs for this long has stopped.
+const SYNC_STALL_MS = 2 * 60 * 1000;
+// Strips terminal colour codes from zingo-cli output. The escape character is the point.
+// eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;]*m/g;
 
 function preview(value, max = LOG_MAX) {
@@ -250,6 +254,11 @@ class ZingoProcess {
     this.buffer = "";
     this.waiters = [];
 
+    // Used by the pool in getZingo.js: a process with commands queued or
+    // running (pending > 0) is never evicted, and the longest-idle one goes first.
+    this.pending = 0;
+    this.lastUsed = Date.now();
+
     // Run commands sequentially so their output cannot be mixed up.
     this.queue = Promise.resolve();
 
@@ -259,6 +268,10 @@ class ZingoProcess {
     // senders a fresh process.
     this.tainted = false;
     this.exited = false;
+
+    // Last sync progress seen, see syncState().
+    this.scanned = null;
+    this.progressAt = Date.now();
 
     this.proc.on("error", (err) => {
       log("process", `spawn/process error: ${err.message}`);
@@ -273,7 +286,7 @@ class ZingoProcess {
     });
 
     this.proc.stderr.on("data", (data) => {
-      const message = data.toString().replace(/\u001b\[[0-9;]*m/g, "");
+      const message = data.toString().replace(ANSI, "");
 
       const meaningful = message
         .split(/\r?\n/)
@@ -310,6 +323,8 @@ class ZingoProcess {
   exclusive(command, name = "command") {
     const queuedAt = Date.now();
     log("queue", `${name}: queued`);
+    this.pending += 1;
+    this.lastUsed = queuedAt;
 
     const run = this.queue.then(async () => {
       if (this.exited || this.proc.killed) {
@@ -319,6 +334,11 @@ class ZingoProcess {
 
       const startedAt = Date.now();
       log("queue", `${name}: started (waited ${startedAt - queuedAt}ms)`);
+
+      // Commands read only what arrives after they start, so earlier output
+      // (including seed text from recovery_info) is dead weight. Dropping it
+      // keeps the buffer at one command's output instead of growing forever.
+      this.buffer = "";
 
       try {
         const result = await command();
@@ -338,13 +358,19 @@ class ZingoProcess {
       }
     });
 
-    this.queue = run.then(
-      () => undefined,
-      () => {
-        this.tainted = true;
-        log("queue", `${name}: process marked tainted`);
-      },
-    );
+    const settled = () => {
+      this.pending -= 1;
+      this.lastUsed = Date.now();
+      // Do not leave this command's output (a seed, for recovery_info) sitting
+      // in memory while the process idles.
+      this.buffer = "";
+    };
+
+    this.queue = run.then(settled, () => {
+      settled();
+      this.tainted = true;
+      log("queue", `${name}: process marked tainted`);
+    });
 
     return run;
   }
@@ -410,7 +436,7 @@ class ZingoProcess {
 
       const onData = (chunk) => {
         buffer += chunk.toString();
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
 
         // Check if "Launching rescan..." appeared
         if (clean.includes("Launching rescan...") && !resolved) {
@@ -460,7 +486,7 @@ class ZingoProcess {
         const chunk = this.buffer.slice(startBufferLen);
 
         // Remove ANSI
-        const clean = chunk.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.replace(ANSI, "");
 
         const jsonText = extractJson(clean);
 
@@ -506,6 +532,63 @@ class ZingoProcess {
     });
   }
 
+  // "done", "syncing", or "stalled" when nothing new was scanned for
+  // SYNC_STALL_MS. Pass the latest `sync status` reply, or null if it failed.
+  syncState(status, now = Date.now()) {
+    if (
+      status?.percentage_total_blocks_scanned === 100 &&
+      status?.percentage_total_outputs_scanned === 100
+    ) {
+      return "done";
+    }
+
+    const scanned = status
+      ? [
+          status.sync_start_height,
+          status.total_blocks_scanned,
+          status.total_sapling_outputs_scanned,
+          status.total_orchard_outputs_scanned,
+          status.total_ironwood_outputs_scanned,
+        ].join()
+      : this.scanned;
+
+    if (scanned !== this.scanned) {
+      this.scanned = scanned;
+      this.progressAt = now;
+    }
+    return now - this.progressAt > SYNC_STALL_MS ? "stalled" : "syncing";
+  }
+
+  // zingo-cli launches one sync at startup and leaves it stopped if it fails.
+  // `sync run` starts it again, and changes nothing if it is still running.
+  syncRun(command = "sync run", timeout = 30000) {
+    return new Promise((resolve, reject) => {
+      let buffer = "";
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.proc.stdout.off("data", onData);
+      };
+
+      const onData = (chunk) => {
+        buffer += chunk.toString();
+        if (/sync task|error/i.test(buffer.replace(ANSI, ""))) {
+          cleanup();
+          log("syncRun", "resolved", buffer);
+          resolve();
+        }
+      };
+
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Zingo sync run timeout"));
+      }, timeout);
+
+      this.proc.stdout.on("data", onData);
+      this.proc.stdin.write(assertFixedCommand(command) + "\n");
+    });
+  }
+
   addresses(command, timeout = 30000) {
     return new Promise((resolve, reject) => {
       const startBufferLen = this.buffer.length;
@@ -517,7 +600,7 @@ class ZingoProcess {
         const chunk = this.buffer.slice(startBufferLen);
 
         // Remove ANSI
-        const clean = chunk.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.replace(ANSI, "");
 
         const jsonText = extractJsonAddress(clean);
 
@@ -572,7 +655,7 @@ class ZingoProcess {
       const onData = (chunk) => {
         buffer += chunk.toString();
 
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
         const jsonText = parseZingoBalance(clean);
 
         if (jsonText && jsonText !== "{}") {
@@ -587,7 +670,7 @@ class ZingoProcess {
       // selection, sync and save progress is written there even when balance
       // succeeds. Do not reject with a Buffer; let stdout determine success.
       const onStderr = (chunk) => {
-        const clean = chunk.toString().replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.toString().replace(ANSI, "");
 
         const meaningful = clean
           .split(/\r?\n/)
@@ -648,7 +731,7 @@ class ZingoProcess {
 
       const check = () => {
         const chunk = this.buffer.slice(startBufferLen);
-        const clean = chunk.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = chunk.replace(ANSI, "");
 
         const jsonText = extractJsonAddress(clean);
 
@@ -702,25 +785,34 @@ class ZingoProcess {
       recipients,
     );
 
-    // An address rides inside the single-quoted REPL command and mutating
-    // one would redirect funds, so reject, never sanitize.
-    const sanitizedRecipients = recipients.map((r) => {
-      if (!/^[a-z0-9]+$/i.test(String(r.address))) {
-        log("quicksend", `refusing malformed address: ${String(r.address)}`);
-        throw new Error("Refusing to send to malformed address");
-      }
-
-      return {
-        address: r.address,
-        amount: Math.ceil(Number(r.amount)),
-        // zingo-cli splits the line with shellwords, so a quote in a memo
-        // (bounty titles end up here) cuts the argument short and the REPL
-        // answers "Mismatched Quotes". Strip rather than fail the batch.
-        memo: (r.memo || "Sent from the ZEC bounty app!").replace(/'/g, ""),
-      };
-    });
-
-    const command = `quicksend '${JSON.stringify(sanitizedRecipients)}'`;
+    // The whole line is built and checked by quicksendLine: addresses must be
+    // plain alphanumerics (mutating one would redirect funds, so reject,
+    // never sanitize), amounts positive integers, memos free of control
+    // characters. zingo-cli splits the line with shellwords, so a quote in a
+    // memo (bounty titles end up here) cuts the argument short and the REPL
+    // answers "Mismatched Quotes". Quotes and control characters are
+    // stripped from memos rather than failing the whole batch.
+    let command;
+    try {
+      command = quicksendLine(
+      recipients.map((r) => ({
+        ...r,
+        memo:
+          r.memo == null || r.memo === ""
+            ? r.memo
+            : String(r.memo)
+                .replace(/'/g, "")
+                // eslint-disable-next-line no-control-regex
+                .replace(/[\u0000-\u001f\u007f]/g, " ")
+                .slice(0, 512),
+      })),
+      );
+    } catch (e) {
+      // Keep the long-standing message callers and tests look for.
+      throw e.message === "Invalid address"
+        ? new Error("Refusing to send to malformed address")
+        : e;
+    }
 
     const run = () =>
       new Promise((resolve) => {
@@ -742,7 +834,7 @@ class ZingoProcess {
 
         const onData = (chunk) => {
           stdoutBuf += chunk.toString();
-          const clean = stdoutBuf.replace(/\u001b\[[0-9;]*m/g, "");
+          const clean = stdoutBuf.replace(ANSI, "");
 
           // zingo-cli prints one result block: {"txids":[...]} (6.x adds
           // "transmissions") on success, {"error":...} on failure. Blocks
@@ -828,7 +920,7 @@ class ZingoProcess {
       const onData = (chunk) => {
         buffer += chunk.toString();
 
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
 
         const blocks = clean.match(/\{\n[\s\S]*?\n\}/g) || [];
 
@@ -891,7 +983,7 @@ class ZingoProcess {
       const onData = (chunk) => {
         buffer += chunk.toString();
 
-        const clean = buffer.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = buffer.replace(ANSI, "");
 
         const parsed = parseRecoveryInfo(clean);
 
@@ -944,7 +1036,7 @@ class ZingoProcess {
       };
 
       const tryParseJSON = (text) => {
-        const clean = text.replace(/\u001b\[[0-9;]*m/g, "");
+        const clean = text.replace(ANSI, "");
 
         // fast path: find first complete JSON object
         const start = clean.indexOf("{");
@@ -1006,6 +1098,7 @@ for (const name of [
   "quit",
   "rescan",
   "sync",
+  "syncRun",
   "addresses",
   "balance",
   "parseAddress",

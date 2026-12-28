@@ -473,10 +473,14 @@ export interface SyncStatus {
 
 export interface LeaderboardEntry {
   id: string;
+  rank: number;
   name: string;
   nickname: string | null;
   avatar: string | null;
   badges: string[];
+  points: number | null;
+  earned: number | null;
+  role?: UserRole;
   completed: number;
   submitted: number;
   cancelled: number;

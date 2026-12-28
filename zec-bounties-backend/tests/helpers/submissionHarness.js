@@ -12,6 +12,7 @@ function load(relativePath, dependencies) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
       // Newer upstream routes import this helper; older branch bases do not.
       if (name === "../utils/userIdentity") return require("../../utils/userIdentity");
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "test" } },
@@ -69,6 +70,7 @@ function loadSubmissionRoute(prisma) {
     "../utils/discord/discordAssignWebhook": { notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": {},
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/validateBounty": {},
     "../utils/bountySuggestionReview": require("../../utils/bountySuggestionReview"),
     "../utils/suggestionSettings": {

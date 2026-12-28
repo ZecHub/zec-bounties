@@ -20,6 +20,7 @@ import {
   BookOpen,
   LayoutDashboard,
   BarChart3,
+  Settings,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -74,6 +75,7 @@ import {
   useRescanCooldown,
   confirmedTotal,
   fmt,
+  ZecPrice,
 } from "@/components/layout/nav-parts";
 
 // ── Main navbar ────────────────────────────────────────────────────────────
@@ -118,13 +120,16 @@ export function AdminNavbar({
   useEffect(() => {
     if (currentUser?.role === "ADMIN") {
       fetchBalance();
+      fetchSyncStatus();
     }
   }, [currentUser?.id, currentUser?.role]);
 
+  // The admin console never works from a team's wallet copy.
+  const personalParams = zcashParams?.filter((p) => !p.isTeam && !p.teamId);
   const activeWallet =
-    zcashParams?.find((p) => p.isDefault) ??
-    (zcashParams && zcashParams.length > 0
-      ? zcashParams[zcashParams.length - 1]
+    personalParams?.find((p) => p.isDefault) ??
+    (personalParams && personalParams.length > 0
+      ? personalParams[personalParams.length - 1]
       : null);
   const activeIsTeam = !!(activeWallet?.isTeam && activeWallet?.teamId);
   const handleRefresh = async () => {
@@ -176,7 +181,7 @@ export function AdminNavbar({
               prefetch
               className="transition-colors hover:text-primary"
             >
-              <span className="inline text-sm sam:text-base imd:text-2xl">
+              <span className="inline whitespace-nowrap font-mono text-sm sam:text-base imd:text-2xl">
                 ZEC Bounties
               </span>
             </Link>
@@ -217,13 +222,6 @@ export function AdminNavbar({
             >
               Profile
             </Link>
-            <Link
-              href="/admin/settings"
-              prefetch
-              className="transition-colors hover:text-primary"
-            >
-              Settings
-            </Link>
 
             <span className="mx-1 h-4 w-px bg-border" aria-hidden />
 
@@ -234,7 +232,7 @@ export function AdminNavbar({
                     href="/admin/dashboard"
                     prefetch
                     aria-label="Admin dashboard"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-amber-500 transition-colors hover:bg-amber-500/10 hover:text-amber-400"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-amber-500 transition-colors hover:bg-amber-500/10 hover:text-amber-400 mr-0"
                   >
                     <LayoutDashboard className="h-4 w-4" />
                   </Link>
@@ -249,13 +247,28 @@ export function AdminNavbar({
                     href="/admin/kpis"
                     prefetch
                     aria-label="KPIs"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sky-400 transition-colors hover:bg-sky-500/10 hover:text-sky-300"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sky-400 transition-colors hover:bg-sky-500/10 hover:text-sky-300 mr-0"
                   >
                     <BarChart3 className="h-4 w-4" />
                   </Link>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="text-xs">
                   KPIs
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Link
+                    href="/admin/settings"
+                    prefetch
+                    aria-label="Settings"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="text-xs">
+                  Settings
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
@@ -265,6 +278,8 @@ export function AdminNavbar({
               by dividers, so no single group's content can grow and push on
               its neighbours. */}
           <div className="hidden xl:flex items-center ml-auto">
+            {/* This bar is full at laptop widths; only show it with room to spare */}
+            <ZecPrice className="hidden min-[1750px]:flex" />
             {searchEnabled && (
               <div className="relative w-[160px] 2xl:w-[220px] mr-2">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -359,6 +374,7 @@ export function AdminNavbar({
 
           {/* Mobile right side */}
           <div className="flex xl:hidden items-center gap-1 ml-auto">
+            <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"
               size="icon"
@@ -387,6 +403,7 @@ export function AdminNavbar({
                   <SheetTitle>Admin Menu</SheetTitle>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
+                  <ZecPrice className="imd:hidden" />
                   {searchEnabled && (
                     <div className="relative w-[160px] 2xl:w-[220px] mr-2">
                       <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
