@@ -13,6 +13,7 @@ import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
 import { PushNotificationInit } from "@/components/push-notification-init";
 import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
 import { ChristmasBackground } from "@/workspace/components/christmas-background";
+import { resolveInterfaceStyle } from "@/lib/interface-styles";
 import { DailyFactsDialog } from "@/components/daily-facts-dialog";
 import { NewYearCelebration } from "@/components/new-year-celebration";
 
@@ -82,8 +83,10 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const useWorkspaceFrontend =
-    (await cookies()).get("interfaceStyle")?.value === "classic";
+  const interfaceStyle = resolveInterfaceStyle(
+    (await cookies()).get("interfaceStyle")?.value,
+  );
+  const useWorkspaceFrontend = interfaceStyle === "classic";
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -94,7 +97,7 @@ export default async function RootLayout({
                         var t = localStorage.getItem('colorTheme');
                         if (t) document.documentElement.setAttribute('data-color-theme', t);
                         var i = localStorage.getItem('interfaceStyle');
-                        document.documentElement.setAttribute('data-interface', i === 'classic' ? 'classic' : 'reader');
+                        document.documentElement.setAttribute('data-interface', i === 'classic' || i === 'reader' ? i : '${interfaceStyle}');
                       } catch (e) {}
                     `,
           }}
@@ -123,7 +126,8 @@ export default async function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
-            <ChristmasBackground />
+            {/* Classic brings its own */}
+            {!useWorkspaceFrontend && <ChristmasBackground />}
             <NewYearCelebration />
             <Suspense fallback={<AppPreloader />}>
               {useWorkspaceFrontend ? (

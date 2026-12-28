@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Loader2, Plus, Search } from "lucide-react";
+import { toast } from "sonner";
 import { Navbar } from "@/components/layout/navbar";
 import { BountyCard } from "@/components/bounty-card";
 import { BountyDetailModal } from "@/components/bounty-detail-modal";
+import { AdminBountyModal } from "@/components/admin-bounty-modal";
+import { NewBountyModal } from "@/components/new-bounty-modal";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBounty } from "@/lib/bounty-context";
 import type { Bounty } from "@/lib/types";
@@ -14,6 +19,26 @@ export default function TeamBountiesPage() {
     useBounty();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Bounty | null>(null);
+  const [newBountyOpen, setNewBountyOpen] = useState(false);
+  const router = useRouter();
+  const isAdmin = currentUser?.role === "ADMIN";
+
+  // Outside a team's own page, team accounts post under the hunter rules. The
+  // modal itself explains the completed-bounties and weekly limits.
+  const handleNewBounty = () => {
+    if (!isAdmin && !currentUser?.UA_address) {
+      toast.warning("Unified Address required", {
+        description: "Add a UA to your profile before creating a bounty.",
+        action: {
+          label: "Go to profile",
+          onClick: () => router.push("/teams/profile"),
+        },
+        duration: 5000,
+      });
+      return;
+    }
+    setNewBountyOpen(true);
+  };
 
   useEffect(() => {
     fetchBounties(true);
@@ -49,14 +74,20 @@ export default function TeamBountiesPage() {
               Browse bounties from teams you belong to or follow.
             </p>
           </div>
-          <div className="relative w-full max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search team bounties"
-              className="pl-9"
-            />
+          <div className="flex w-full flex-wrap items-center gap-2 imd:w-auto">
+            <div className="relative min-w-0 flex-1 imd:w-80">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search team bounties"
+                className="pl-9"
+              />
+            </div>
+            <Button onClick={handleNewBounty} className="gap-2">
+              <Plus className="h-4 w-4" />
+              New Bounty
+            </Button>
           </div>
         </div>
         {bountiesLoading && teamBounties.length === 0 ? (
@@ -80,6 +111,16 @@ export default function TeamBountiesPage() {
           </div>
         )}
       </div>
+      {isAdmin ? (
+        <AdminBountyModal open={newBountyOpen} onOpenChange={setNewBountyOpen} />
+      ) : (
+        <NewBountyModal
+          open={newBountyOpen}
+          onOpenChange={setNewBountyOpen}
+          onSuccess={() => setNewBountyOpen(false)}
+          onCancel={() => setNewBountyOpen(false)}
+        />
+      )}
       {selected && (
         <BountyDetailModal
           bounty={selected}

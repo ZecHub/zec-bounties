@@ -1,5 +1,6 @@
 "use client";
 
+import { isSuggestedTask as isSuggested } from "@/lib/bounty-filters";
 import { Bounty } from "@/lib/types";
 import Link from "next/link";
 import {
@@ -167,7 +168,7 @@ export function BountyCard({
     !userApplication &&
     !isAssignedToCurrentUser;
 
-  const isSuggestedTask = bounty.createdByUser?.role === "HUNTER";
+  const isSuggestedTask = isSuggested(bounty);
 
   const hasApplied = !!userApplication;
 

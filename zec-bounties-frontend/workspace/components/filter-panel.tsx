@@ -241,6 +241,7 @@ export function FilterChip({
   onClick,
   count,
   dotClassName,
+  activeClassName,
   children,
 }: {
   active: boolean;
@@ -248,6 +249,8 @@ export function FilterChip({
   count?: number;
   /** Tailwind bg class for a small leading status dot, e.g. "bg-blue-500" */
   dotClassName?: string;
+  /** Replaces the default selected colors, e.g. to match a status */
+  activeClassName?: string;
   children: ReactNode;
 }) {
   return (
@@ -257,7 +260,8 @@ export function FilterChip({
       aria-pressed={active}
       className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm transition ${
         active
-          ? "border-primary bg-primary/10 font-semibold text-primary"
+          ? (activeClassName ??
+            "border-primary bg-primary/10 font-semibold text-primary")
           : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary"
       }`}
     >

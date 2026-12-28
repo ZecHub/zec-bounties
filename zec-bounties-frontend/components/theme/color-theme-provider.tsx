@@ -4,11 +4,23 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { DEFAULT_COLOR_THEME } from "@/lib/color-themes";
 import {
   DEFAULT_INTERFACE_STYLE,
+  resolveInterfaceStyle,
   type InterfaceStyleId,
 } from "@/lib/interface-styles";
 
 const STORAGE_KEY = "colorTheme";
 const INTERFACE_STORAGE_KEY = "interfaceStyle";
+
+function readInterfaceCookie(): string | undefined {
+  return document.cookie
+    .split("; ")
+    .find((c) => c.startsWith(`${INTERFACE_STORAGE_KEY}=`))
+    ?.split("=")[1];
+}
+
+function writeInterfaceCookie(id: InterfaceStyleId) {
+  document.cookie = `${INTERFACE_STORAGE_KEY}=${id}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
 
 interface ColorThemeContextType {
   colorTheme: string;
@@ -34,15 +46,24 @@ export function ColorThemeProvider({
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) setColorThemeState(stored);
-    const storedInterface = localStorage.getItem(INTERFACE_STORAGE_KEY);
-    if (storedInterface === "classic" || storedInterface === "reader") {
-      setInterfaceStyleState(storedInterface);
-      document.documentElement.setAttribute("data-interface", storedInterface);
-    } else {
-      document.documentElement.setAttribute(
-        "data-interface",
-        DEFAULT_INTERFACE_STYLE,
-      );
+
+    // The server picks the design from the cookie. Some browsers drop it after
+    // a week, so renew it from the saved choice, and reload once if this page
+    // was served in the other design.
+    const cookieStyle = readInterfaceCookie();
+    const style = resolveInterfaceStyle(
+      localStorage.getItem(INTERFACE_STORAGE_KEY) ?? cookieStyle,
+    );
+    setInterfaceStyleState(style);
+    document.documentElement.setAttribute("data-interface", style);
+    if (cookieStyle || style !== DEFAULT_INTERFACE_STYLE) {
+      writeInterfaceCookie(style);
+    }
+    if (
+      style !== resolveInterfaceStyle(cookieStyle) &&
+      readInterfaceCookie() === style // cookies blocked: don't reload forever
+    ) {
+      window.location.reload();
     }
   }, []);
 
@@ -58,7 +79,7 @@ export function ColorThemeProvider({
   const setInterfaceStyle = (id: InterfaceStyleId) => {
     setInterfaceStyleState(id);
     localStorage.setItem(INTERFACE_STORAGE_KEY, id);
-    document.cookie = `${INTERFACE_STORAGE_KEY}=${id}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    writeInterfaceCookie(id);
     document.documentElement.setAttribute("data-interface", id);
     if (id !== interfaceStyle) window.location.reload();
   };

@@ -327,6 +327,7 @@ function TeamVerificationModal({
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-skip-external-guard
                       onClick={() => markClicked(key)}
                       onAuxClick={() => markClicked(key)} // middle-click
                       className={`group flex min-w-0 items-center gap-3 rounded-xl border px-3 py-3 text-sm transition-colors active:bg-muted/60 ${

@@ -107,7 +107,7 @@ function UserAvatar({
   return (
     <div
       className={`w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-help ${getDefaultAvatarClasses(
-        user.completed,
+        user.completed ?? 0,
         user.badges,
       )}`}
       title={tooltip}
@@ -438,23 +438,23 @@ export default function KpisDashboard() {
     return [...topContributors].sort((a, b) => {
       let valA: number, valB: number;
       if (sortKey === "completed") {
-        valA = a.completed;
-        valB = b.completed;
+        valA = a.completed ?? 0;
+        valB = b.completed ?? 0;
       } else if (sortKey === "submitted") {
-        valA = a.submitted;
-        valB = b.submitted;
+        valA = a.submitted ?? 0;
+        valB = b.submitted ?? 0;
       } else if (sortKey === "totalEarned") {
         valA = a.totalEarned || 0;
         valB = b.totalEarned || 0;
       } else {
-        valA = a.submitted > 0 ? (a.completed / a.submitted) * 100 : 0;
-        valB = b.submitted > 0 ? (b.completed / b.submitted) * 100 : 0;
+        valA = a.submitted ? ((a.completed ?? 0) / a.submitted) * 100 : 0;
+        valB = b.submitted ? ((b.completed ?? 0) / b.submitted) * 100 : 0;
       }
       const primary = sortDirection === "desc" ? valB - valA : valA - valB;
       if (primary !== 0) return primary;
       return (
         (b.totalEarned || 0) - (a.totalEarned || 0) ||
-        b.submitted - a.submitted ||
+        (b.submitted ?? 0) - (a.submitted ?? 0) ||
         a.id.localeCompare(b.id)
       );
     });
@@ -829,12 +829,11 @@ export default function KpisDashboard() {
                       </TableRow>
                     ) : (
                       displayedContributors.map((user, index) => {
-                        const rate =
-                          user.submitted > 0
-                            ? Math.round(
-                                (user.completed / user.submitted) * 100,
-                              )
-                            : 0;
+                        const rate = user.submitted
+                          ? Math.round(
+                              ((user.completed ?? 0) / user.submitted) * 100,
+                            )
+                          : 0;
                         return (
                           <TableRow
                             key={user.id}
@@ -863,14 +862,14 @@ export default function KpisDashboard() {
                                 {user.name}
                               </Link>
                             </TableCell>
-                            <TableCell>{user.completed}</TableCell>
+                            <TableCell>{user.completed ?? "—"}</TableCell>
                             <TableCell className="text-muted-foreground">
-                              {user.submitted}
+                              {user.submitted ?? "—"}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1.5">
                                 <BadgeIcons
-                                  completed={user.completed}
+                                  completed={user.completed ?? 0}
                                   badges={user.badges}
                                   role={user.role}
                                 />

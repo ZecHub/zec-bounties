@@ -88,6 +88,8 @@ import { useToast } from "@/workspace/hooks/use-toast";
 import { cn } from "@/workspace/lib/utils";
 import { AdminNavbar } from "@/workspace/components/layout/admin/navbar";
 import { displayName } from "@/workspace/lib/displayName";
+import { PasskeyRequiredError } from "@/workspace/lib/wallet-recovery-passkeys";
+import { RecoveryPasskeys } from "@/workspace/components/settings/recovery-passkeys";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -330,6 +332,7 @@ function EmptyState({
 type Section =
   | "wallets"
   | "recovery"
+  | "passkeys"
   | "network"
   | "system"
   | "sync"
@@ -347,8 +350,15 @@ const NAV: {
 }[] = [
   { id: "wallets", label: "Wallets", icon: Wallet, group: "config" },
   { id: "recovery", label: "Recovery", icon: KeyRound, group: "config" },
+  { id: "passkeys", label: "Passkeys", icon: Fingerprint, group: "config" },
   { id: "network", label: "Network", icon: Globe, group: "config" },
-  { id: "system", label: "System", icon: Cpu, adminOnly: true, group: "config" },
+  {
+    id: "system",
+    label: "System",
+    icon: Cpu,
+    adminOnly: true,
+    group: "config",
+  },
   {
     id: "team-hunter",
     label: "Team → Hunter",
@@ -410,7 +420,11 @@ function RecoveryPanel({ config }: { config: ZcashParams }) {
       setMaskedEmail(res.email);
       setStep("otp_sent");
     } catch (e: any) {
-      setError(e?.message ?? "Failed to send code");
+      setError(
+        e instanceof PasskeyRequiredError
+          ? `${e.message} Manage your passkeys in the "Recovery passkeys" section above.`
+          : (e?.message ?? "Failed to send code"),
+      );
     } finally {
       setLoading(false);
     }
@@ -1128,23 +1142,25 @@ function RoleConversionPanel() {
   );
 }
 
-
 function SuggestionSettingsPanel() {
   const { currentUser } = useBounty();
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [mode, setMode] = useState<"closed" | "open" | "threshold">("threshold");
+  const [mode, setMode] = useState<"closed" | "open" | "threshold">(
+    "threshold",
+  );
   const [threshold, setThreshold] = useState(5);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(
-          `${backendUrl}/api/admin/suggestion-settings`,
-          { headers: { Authorization: `Bearer ${localStorage.getItem("authToken") || ""}` } },
-        );
+        const res = await fetch(`${backendUrl}/api/admin/suggestion-settings`, {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`,
+          },
+        });
         if (!res.ok) throw new Error("Failed to load");
         const data = await res.json();
         if (!cancelled) {
@@ -1181,17 +1197,14 @@ function SuggestionSettingsPanel() {
   const save = async () => {
     setSaving(true);
     try {
-      const res = await fetch(
-        `${backendUrl}/api/admin/suggestion-settings`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`,
-          },
-          body: JSON.stringify({ mode, threshold }),
+      const res = await fetch(`${backendUrl}/api/admin/suggestion-settings`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("authToken") || ""}`,
         },
-      );
+        body: JSON.stringify({ mode, threshold }),
+      });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         throw new Error(j.error || "Save failed");
@@ -1796,7 +1809,9 @@ function SystemPanel() {
         description="Versions of the software this install is running. Cached for 60 seconds."
         actions={
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            <RefreshCw className={cn("w-3.5 h-3.5 mr-1.5", loading && "animate-spin")} />
+            <RefreshCw
+              className={cn("w-3.5 h-3.5 mr-1.5", loading && "animate-spin")}
+            />
             Refresh
           </Button>
         }
@@ -1811,7 +1826,9 @@ function SystemPanel() {
       <div className="rounded-xl border bg-card divide-y">
         {rows.map((r) => (
           <div key={r.name} className="flex items-center gap-3 px-4 py-3">
-            <span className={cn("h-2 w-2 rounded-full shrink-0", dot(r.status))} />
+            <span
+              className={cn("h-2 w-2 rounded-full shrink-0", dot(r.status))}
+            />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">{r.name}</p>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -1821,16 +1838,22 @@ function SystemPanel() {
             </div>
             {r.name === "nym-proxy" && r.status === "ok" ? (
               <span className="inline-flex items-center gap-1.5 shrink-0">
-                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#6C4AB6] text-[10px] font-bold text-white">N</span>
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#6C4AB6] text-[10px] font-bold text-white">
+                  N
+                </span>
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
               </span>
             ) : (
-              <span className="font-mono text-xs text-right shrink-0">{r.version}</span>
+              <span className="font-mono text-xs text-right shrink-0">
+                {r.version}
+              </span>
             )}
           </div>
         ))}
         {!loading && rows.length === 0 && !error && (
-          <p className="px-4 py-6 text-sm text-muted-foreground">No version data.</p>
+          <p className="px-4 py-6 text-sm text-muted-foreground">
+            No version data.
+          </p>
         )}
       </div>
 
@@ -1871,9 +1894,6 @@ export default function SettingsPage() {
     null,
   );
   const [walletQuery, setWalletQuery] = useState("");
-  const [walletFilter, setWalletFilter] = useState<"all" | "personal" | "team">(
-    "all",
-  );
 
   const [editForm, setEditForm] = useState({
     accountName: "",
@@ -1881,16 +1901,25 @@ export default function SettingsPage() {
     serverUrl: "https://zec.rocks:443",
   });
 
+  // The admin console works with personal wallets only. A team's wallet is
+  // used from that team's page, so its copies never show up here.
+  const personalParams = useMemo(
+    () => zcashParams.filter((p) => !p.isTeam && !p.teamId),
+    [zcashParams],
+  );
+
   const activeConfig =
-    zcashParams.find((p) => p.isDefault) ??
-    (zcashParams.length > 0 ? zcashParams[zcashParams.length - 1] : null);
+    personalParams.find((p) => p.isDefault) ??
+    (personalParams.length > 0
+      ? personalParams[personalParams.length - 1]
+      : null);
 
   useEffect(() => {
     if (activeConfig) setSelectedConfig(activeConfig);
   }, [activeConfig?.accountName]);
 
   const { team: teamWallets, personal: personalWallets } = partitionWallets(
-    zcashParams ?? [],
+    personalParams,
     teams ?? [],
   );
 
@@ -1905,23 +1934,11 @@ export default function SettingsPage() {
 
   // Filtered/searched lists for wallets panel
   const filteredPersonal = useMemo(() => {
-    if (walletFilter === "team") return [];
     const q = walletQuery.trim().toLowerCase();
     return personalWallets.filter(
       (w) => !q || w.accountName.toLowerCase().includes(q),
     );
-  }, [personalWallets, walletQuery, walletFilter]);
-
-  const filteredTeam = useMemo(() => {
-    if (walletFilter === "personal") return [];
-    const q = walletQuery.trim().toLowerCase();
-    return teamWallets.filter(
-      (w) =>
-        !q ||
-        w.accountName.toLowerCase().includes(q) ||
-        (w.teamName ?? "").toLowerCase().includes(q),
-    );
-  }, [teamWallets, walletQuery, walletFilter]);
+  }, [personalWallets, walletQuery]);
 
   // Edit handlers
   const openEdit = (c: ZcashParams) => {
@@ -2017,7 +2034,7 @@ export default function SettingsPage() {
 
   function renderWallets() {
     const empty = allWallets.length === 0;
-    const totalShown = filteredPersonal.length + filteredTeam.length;
+    const totalShown = filteredPersonal.length;
 
     return (
       <div>
@@ -2109,22 +2126,6 @@ export default function SettingsPage() {
                     className="h-8 text-xs pl-8"
                   />
                 </div>
-                <div className="flex items-center gap-0.5 p-0.5 rounded-lg border border-border bg-muted/40">
-                  {(["all", "personal", "team"] as const).map((f) => (
-                    <button
-                      key={f}
-                      onClick={() => setWalletFilter(f)}
-                      className={cn(
-                        "px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize transition-colors",
-                        walletFilter === f
-                          ? "bg-background text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {f}
-                    </button>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -2155,39 +2156,6 @@ export default function SettingsPage() {
                           key={c.id}
                           config={c}
                           isActive={c.id === activeConfig?.id}
-                          liveAddress={
-                            c.id === activeConfig?.id ? address : undefined
-                          }
-                          onEdit={openEdit}
-                          onDelete={openDelete}
-                          onSetActive={handleSetActive}
-                          isSettingDefault={isSettingDefault}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Team */}
-                {filteredTeam.length > 0 && (
-                  <div>
-                    <div className="flex items-center gap-2 mb-2.5">
-                      <Users className="w-3 h-3 text-violet-600 dark:text-violet-400" />
-                      <span className="text-[10px] font-bold text-violet-700 dark:text-violet-300 uppercase tracking-widest">
-                        Teams
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">
-                        · {filteredTeam.length}
-                      </span>
-                      <div className="flex-1 h-px bg-border ml-1" />
-                    </div>
-                    <div className="space-y-2.5">
-                      {filteredTeam.map((c) => (
-                        <WalletCard
-                          key={c.id}
-                          config={c}
-                          isActive={c.id === activeConfig?.id}
-                          teamName={c.teamName}
                           liveAddress={
                             c.id === activeConfig?.id ? address : undefined
                           }
@@ -2274,6 +2242,18 @@ export default function SettingsPage() {
     );
   }
 
+  function renderPasskeys() {
+    return (
+      <div>
+        <PageHeader
+          icon={Fingerprint}
+          title="Recovery passkeys"
+          description="Passkeys protect your wallet recovery. Revealing a seed phrase needs one of these as well as the emailed code."
+        />
+        <RecoveryPasskeys />
+      </div>
+    );
+  }
 
   function renderSystem() {
     return <SystemPanel />;
@@ -2489,6 +2469,7 @@ export default function SettingsPage() {
   const sectionContent: Record<Section, () => React.ReactNode> = {
     wallets: renderWallets,
     recovery: renderRecovery,
+    passkeys: renderPasskeys,
     network: renderNetwork,
     system: renderSystem,
     sync: renderSync,

@@ -11,10 +11,10 @@ import {
 } from "@/workspace/lib/displayName";
 import { BountyRepoMark } from "@/workspace/components/repo-filter";
 import { ZecIcon, ZCASH_YELLOW } from "@/workspace/components/zec-icon";
+import { isSuggestedTask } from "@/workspace/lib/bounty-filters";
+import { STATUS_STRIP_COLORS } from "@/workspace/lib/bounty-status-colors";
+import { formatStatus } from "@/workspace/lib/utils";
 import { categoryEmoji } from "@/workspace/lib/categoryEmoji";
-import { isSuggestedTask } from "@/lib/bounty-filters";
-import { STATUS_STRIP_COLORS } from "@/lib/bounty-status-colors";
-import { formatStatus } from "@/lib/utils";
 import { formatDistanceToNowStrict, isPast } from "date-fns";
 import {
   SantaHat,

@@ -76,6 +76,7 @@ import { NymSendingBanner } from "@/components/nym-sending-indicator";
 import { useRoleGuard } from "@/hooks/use-role-guard";
 import { EditBountyModal } from "@/components/admin/edit-bounty-modal";
 import { SelectWinnerModal } from "@/components/admin/select-winner-modal";
+import { SubmitOnBehalfModal } from "@/components/admin/submit-on-behalf-modal";
 import { toast } from "sonner";
 import {
   Tooltip,
@@ -248,6 +249,7 @@ function BountyActionsMenu({
   onApprovalChange,
   onViewApplications,
   onViewSubmissions,
+  onSubmitOnBehalf,
   onCancel,
   triggerClassName = "h-8 w-8",
 }: {
@@ -260,6 +262,7 @@ function BountyActionsMenu({
   onApprovalChange: (approved: boolean) => void;
   onViewApplications: () => void;
   onViewSubmissions: () => void;
+  onSubmitOnBehalf: () => void;
   onCancel: () => void;
   triggerClassName?: string;
 }) {
@@ -319,6 +322,17 @@ function BountyActionsMenu({
               {pendingSubs}
             </span>
           )}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={onSubmitOnBehalf}
+          disabled={
+            !bounty.isApproved ||
+            !(bounty.assignees?.length || bounty.assignee) ||
+            !["TO_DO", "IN_PROGRESS", "IN_REVIEW"].includes(bounty.status)
+          }
+        >
+          <FileText className="mr-2 h-4 w-4" />
+          Submit on Behalf
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
@@ -443,6 +457,7 @@ export default function AdminDashboard() {
   const {
     bounties,
     nonAdminUsers,
+    currentUser,
     totalBountyAmount,
     bountiesLoading,
     hasMoreBounties,
@@ -486,6 +501,10 @@ export default function AdminDashboard() {
 
   const [showAdminBountyModal, setShowAdminBountyModal] = useState(false);
   const [selectedBounty, setSelectedBounty] = useState<string | null>(null);
+  const [proxyBounty, setProxyBounty] = useState<Bounty | null>(null);
+  const [editingProxySub, setEditingProxySub] = useState<WorkSubmission | null>(
+    null,
+  );
   const [isManagingApplications, setIsManagingApplications] = useState(false);
   const [isManagingSubmissions, setIsManagingSubmissions] = useState(false);
   const [workSubmissions, setWorkSubmissions] = useState<WorkSubmission[]>([]);
@@ -965,6 +984,16 @@ export default function AdminDashboard() {
       setIsUpdating(false);
     }
   };
+
+  const PROXY_EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+  const canEditProxySubmission = (s: WorkSubmission) =>
+    !!currentUser &&
+    s.filedBy === currentUser.id &&
+    (s.status === "needs_revision" ||
+      (s.status === "pending" &&
+        Date.now() - new Date(s.submittedAt).getTime() <=
+          PROXY_EDIT_WINDOW_MS));
 
   const loadWorkSubmissions = async () => {
     if (!selectedBounty) return;
@@ -1463,6 +1492,7 @@ export default function AdminDashboard() {
                                   setSelectedBounty(bounty.id);
                                   setIsManagingSubmissions(true);
                                 }}
+                                onSubmitOnBehalf={() => setProxyBounty(bounty)}
                                 onCancel={() =>
                                   handleStatusChange(bounty.id, "CANCELLED")
                                 }
@@ -1912,6 +1942,7 @@ export default function AdminDashboard() {
                                       setSelectedBounty(bounty.id);
                                       setIsManagingSubmissions(true);
                                     }}
+                                    onSubmitOnBehalf={() => setProxyBounty(bounty)}
                                     onCancel={() =>
                                       handleStatusChange(bounty.id, "CANCELLED")
                                     }
@@ -2121,6 +2152,29 @@ export default function AdminDashboard() {
             if (!open) setWinnerBounty(null);
           }}
           onConfirm={handleWinnerConfirm}
+        />
+
+        <SubmitOnBehalfModal
+          bounty={proxyBounty}
+          open={!!proxyBounty}
+          onOpenChange={(open) => {
+            if (!open) setProxyBounty(null);
+          }}
+        />
+
+        <SubmitOnBehalfModal
+          bounty={
+            bounties.find((b) => b.id === editingProxySub?.bountyId) ?? null
+          }
+          submission={editingProxySub}
+          open={!!editingProxySub}
+          onOpenChange={(open) => {
+            if (!open) setEditingProxySub(null);
+          }}
+          onSaved={() => {
+            loadWorkSubmissions();
+            fetchAllSubmissions();
+          }}
         />
 
         <AdminBountyModal
@@ -2357,6 +2411,18 @@ export default function AdminDashboard() {
                         <span className="font-medium">Note: </span>
                         {submission.reviewNotes}
                       </div>
+                    )}
+
+                    {canEditProxySubmission(submission) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full gap-1.5 text-xs"
+                        onClick={() => setEditingProxySub(submission)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit submission
+                      </Button>
                     )}
 
                     {submission.status === "pending" && (

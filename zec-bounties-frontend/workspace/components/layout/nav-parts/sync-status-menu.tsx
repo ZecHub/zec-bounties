@@ -14,6 +14,7 @@ import {
   TooltipTrigger,
 } from "@/workspace/components/ui/tooltip";
 import type { SyncStatus } from "@/workspace/lib/bounty-context";
+import { isSyncDone } from "@/workspace/lib/sync-progress";
 import { cn } from "@/workspace/lib/utils";
 import { SyncStatusSummary } from "./sync-status-summary";
 
@@ -29,10 +30,7 @@ export function SyncStatusMenu({
   onCheckSync: () => void;
 }) {
   const hasError = !!syncStatusError;
-  const pct =
-    syncStatus?.percentage_total_blocks_scanned ||
-    syncStatus?.percentage_total_outputs_scanned;
-  const done = pct === 100 || syncStatus?.in_progress === false;
+  const done = isSyncDone(syncStatus);
 
   const dotClass = hasError
     ? "bg-destructive"

@@ -9,7 +9,7 @@ export function useTaskCreationBlocked(): boolean {
   if (FORCE_TASK_CREATION_BLOCKED) return true;
   if (currentUser?.canCreateTasks === false) return true;
   if (
-    currentUser?.role === "HUNTER" &&
+    (currentUser?.role === "HUNTER" || currentUser?.role === "TEAM") &&
     bountyQuota?.postEligibility?.allowed === false
   ) {
     return true;
