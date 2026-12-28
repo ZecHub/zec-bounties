@@ -56,11 +56,22 @@ function circleClasses(active: boolean) {
 interface FavoriteTeamsSidebarProps {
   activeTeamId: string | null;
   onSelectTeam: (teamId: string | null) => void;
+  /** "list" shows icon and name rows, for the phone sheet. */
+  layout?: "grid" | "list";
+}
+
+function rowClasses(active: boolean) {
+  return `flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition ${
+    active
+      ? "bg-secondary font-semibold text-primary"
+      : "text-foreground hover:bg-muted/50"
+  }`;
 }
 
 export function FavoriteTeamsSidebar({
   activeTeamId,
   onSelectTeam,
+  layout = "grid",
 }: FavoriteTeamsSidebarProps) {
   const {
     communities,
@@ -78,15 +89,25 @@ export function FavoriteTeamsSidebar({
 
   const favoritedTeams = communities.filter((c) => favoriteTeamIds.has(c.id));
   const loading = communitiesLoading || favoriteTeamsLoading;
+  const isList = layout === "list";
 
   return (
-    <div className="imd:w-64">
+    <div className={isList ? "w-full" : "imd:w-64"}>
       <div className="mb-4 flex items-center gap-2">
         <Star className="h-4 w-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold">Favorite teams</h3>
       </div>
 
-      {loading ? (
+      {loading && isList ? (
+        <div className="flex flex-col gap-1">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3 px-2 py-2">
+              <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-muted/50" />
+              <div className="h-4 w-32 animate-pulse rounded bg-muted/50" />
+            </div>
+          ))}
+        </div>
+      ) : loading ? (
         <div className="grid grid-cols-4 justify-items-center gap-2">
           {[0, 1, 2, 3].map((i) => (
             <div
@@ -105,6 +126,52 @@ export function FavoriteTeamsSidebar({
             className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
           >
             <Compass className="h-3 w-3" /> Explore teams
+          </Link>
+        </div>
+      ) : isList ? (
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            aria-pressed={activeTeamId === null}
+            onClick={() => onSelectTeam(null)}
+            className={rowClasses(activeTeamId === null)}
+          >
+            <span aria-hidden="true" className={circleClasses(false)}>
+              A
+            </span>
+            All bounties
+          </button>
+
+          {favoritedTeams.map((team) => (
+            <button
+              key={team.id}
+              type="button"
+              aria-pressed={activeTeamId === team.id}
+              onClick={() =>
+                onSelectTeam(activeTeamId === team.id ? null : team.id)
+              }
+              className={rowClasses(activeTeamId === team.id)}
+            >
+              <span aria-hidden="true" className={circleClasses(false)}>
+                {team.logo ? (
+                  <img
+                    src={team.logo}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initials(team.name)
+                )}
+              </span>
+              <span className="min-w-0 truncate">{team.name}</span>
+            </button>
+          ))}
+
+          <Link href="/explore" className={rowClasses(false)}>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-dashed text-muted-foreground">
+              <Plus className="h-4 w-4" />
+            </span>
+            Add team
           </Link>
         </div>
       ) : (

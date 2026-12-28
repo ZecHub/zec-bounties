@@ -72,6 +72,7 @@ export function MobileNavShell({
           </SheetHeader>
           <div className="mt-4">
             <FavoriteTeamsSidebar
+              layout="list"
               activeTeamId={activeTeamId}
               onSelectTeam={(id) => {
                 setActiveTeamId(id);
