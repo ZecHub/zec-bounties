@@ -17,10 +17,12 @@ const STAFF_USER_SELECT = {
 };
 
 // Bounty columns the staff view reads; keep in step with staffBountyRow.
+// `assignee` is only used by buildStaffView to tell the winner from the roster.
 const STAFF_BOUNTY_SELECT = {
   id: true,
   title: true,
   status: true,
+  assignee: true,
   chain: true,
   bountyAmount: true,
   isPrivate: true,
@@ -130,8 +132,11 @@ function buildStaffView(
     mergeStaffRow(map, staffBountyRow(bounty, "created"));
   for (const bounty of assigned)
     mergeStaffRow(map, staffBountyRow(bounty, "assigned"));
-  for (const bounty of viaJoin)
+  for (const bounty of viaJoin) {
+    // Once DONE, `assignee` is the winner; the rest of the roster gets no credit.
+    if (bounty.status === "DONE" && bounty.assignee !== user.id) continue;
     mergeStaffRow(map, staffBountyRow(bounty, "assigned"));
+  }
   for (const app of applications) {
     if (!app.bounty) continue;
     mergeStaffRow(map, staffBountyRow(app.bounty, "applied", app.status));

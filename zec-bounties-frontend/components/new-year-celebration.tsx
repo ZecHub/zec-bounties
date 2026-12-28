@@ -44,6 +44,10 @@ function markSeen(year: number) {
   } catch {}
 }
 
+// Lets other pop-ups wait until the countdown and fireworks are over
+let onScreen = false;
+export const isNewYearShowing = () => onScreen;
+
 type Show =
   | { step: "count"; n: number; year: number }
   | { step: "party"; year: number }
@@ -113,6 +117,10 @@ export function NewYearCelebration() {
       window.removeEventListener(REPLAY_EVENT, onReplay);
     };
   }, []);
+
+  useEffect(() => {
+    onScreen = show !== null;
+  }, [show]);
 
   if (!show) return null;
 
