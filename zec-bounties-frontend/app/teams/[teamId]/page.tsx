@@ -114,6 +114,10 @@ import { SelectWinnerModal } from "@/components/admin/select-winner-modal";
 import { ProfileLink } from "@/components/profile-link";
 import { RecoveryPanel } from "@/components/recovery/recovery-panel";
 import { api } from "@/lib/payout-passkeys";
+import { Pagination, usePagination } from "@/components/pagination";
+import { ZecIcon } from "@/components/zec-icon";
+import { ZecAmount } from "@/components/zec-amount";
+import { parseLinks } from "@/lib/links";
 
 type Tab =
   | "Overview"
@@ -132,10 +136,6 @@ const TABS: Tab[] = [
   "Activity",
   "Settings",
 ];
-
-function formatZec(amount: number) {
-  return `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ZEC`;
-}
 
 function initials(name: string) {
   return name
@@ -481,7 +481,7 @@ export default function TeamConsolePage() {
   );
 }
 
-function StatCard({ label, value }: { label: string; value: string }) {
+function StatCard({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
@@ -1064,7 +1064,10 @@ function OverviewTab({
       <div className="grid grid-cols-2 gap-3 imd:grid-cols-4">
         <StatCard label="Team leaders" value={String(team.members.length)} />
         <StatCard label="Active bounties" value={String(active)} />
-        <StatCard label="Paid out" value={formatZec(totalPaid)} />
+        <StatCard
+          label="Paid out"
+          value={<ZecAmount amount={totalPaid} className="h-5 w-5" />}
+        />
         <StatCard
           label="Treasury"
           value={team.wallet ? "See Treasury tab" : "—"}
@@ -1218,7 +1221,7 @@ function OverviewTab({
                 </TableCell>
               </TableRow>
             ) : (
-              teamBounties.map((bounty) => {
+              filteredBounties.map((bounty) => {
                 const bountyApps = applications.filter(
                   (a) => a.bountyId === bounty.id,
                 );
@@ -1279,8 +1282,11 @@ function OverviewTab({
                             <span className="text-[11px] text-muted-foreground">
                               ·
                             </span>
-                            <span className="text-[11px] tabular-nums text-muted-foreground">
-                              {bounty.bountyAmount.toLocaleString()} ZEC
+                            <span className="text-[11px] text-muted-foreground">
+                              <ZecAmount
+                                amount={bounty.bountyAmount}
+                                className="h-3 w-3"
+                              />
                             </span>
                           </div>
                         </div>
@@ -1365,7 +1371,10 @@ function OverviewTab({
                       />
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-right tabular-nums text-sm">
-                      {bounty.bountyAmount.toLocaleString()} ZEC
+                      <ZecAmount
+                        amount={bounty.bountyAmount}
+                        className="h-4 w-4"
+                      />
                     </TableCell>
                     {canManage && (
                       <TableCell className="text-right pr-4 sm:pr-6">
@@ -1467,8 +1476,11 @@ function OverviewTab({
                 </div>
               </div>
               {managingBounty && (
-                <span className="text-xs tabular-nums text-muted-foreground flex-shrink-0">
-                  {managingBounty.bountyAmount.toLocaleString()} ZEC
+                <span className="text-xs text-muted-foreground flex-shrink-0">
+                  <ZecAmount
+                    amount={managingBounty.bountyAmount}
+                    className="h-3 w-3"
+                  />
                 </span>
               )}
             </div>
@@ -1603,8 +1615,11 @@ function OverviewTab({
                 </div>
               </div>
               {managingBounty && (
-                <span className="text-xs tabular-nums text-muted-foreground flex-shrink-0">
-                  {managingBounty.bountyAmount.toLocaleString()} ZEC
+                <span className="text-xs text-muted-foreground flex-shrink-0">
+                  <ZecAmount
+                    amount={managingBounty.bountyAmount}
+                    className="h-3 w-3"
+                  />
                 </span>
               )}
             </div>
@@ -1674,17 +1689,18 @@ function OverviewTab({
                     {submission.description}
                   </p>
 
-                  {submission.deliverableUrl && (
+                  {parseLinks(submission.deliverableUrl).map((link) => (
                     <a
-                      href={submission.deliverableUrl}
+                      key={link}
+                      href={link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-xs text-primary hover:underline break-all pl-[42px] ml-[14px]"
+                      className="..."
                     >
                       <ExternalLink className="w-3 h-3 flex-shrink-0" />
-                      {submission.deliverableUrl}
+                      {link}
                     </a>
-                  )}
+                  ))}
 
                   {submission.status === "pending" && (
                     <div className="border-t pt-3 space-y-2.5">
@@ -1823,8 +1839,15 @@ function BountyProgramTab({
   teamBountiesLoading: boolean;
   canManage: boolean;
 }) {
+  const { teamBountiesHasMore } = useBounty();
   const [selectedBounty, setSelectedBounty] = useState<Bounty | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const {
+    pageItems: pagedBounties,
+    page,
+    totalPages,
+    setPage,
+  } = usePagination(teamBounties, 12);
 
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -1844,7 +1867,7 @@ function BountyProgramTab({
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-3 imd:grid-cols-3">
-            {teamBounties.map((bounty) => (
+            {pagedBounties.map((bounty) => (
               <BountyCard
                 key={bounty.id}
                 bounty={bounty}
@@ -1857,6 +1880,14 @@ function BountyProgramTab({
             ))}
           </div>
         )}
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          hasMore={!!teamBountiesHasMore[team.id]}
+          className="pt-4"
+        />
       </div>
 
       <div className="w-full shrink-0 lg:sticky lg:top-6 lg:w-[300px] xl:w-[340px]">
@@ -1870,6 +1901,20 @@ function BountyProgramTab({
       />
     </div>
   );
+}
+
+const RECENT_LIMIT = 5;
+
+function newest<T>(
+  items: T[],
+  getDate: (item: T) => string | Date,
+  limit = RECENT_LIMIT,
+) {
+  return [...items]
+    .sort(
+      (a, b) => new Date(getDate(b)).getTime() - new Date(getDate(a)).getTime(),
+    )
+    .slice(0, limit);
 }
 
 function TeamActivityFeed({
@@ -1914,6 +1959,15 @@ function TeamActivityFeed({
     (a) => a.status === "pending",
   );
   const pendingSubmissions = submissions.filter((s) => s.status === "pending");
+
+  const recentApplications = useMemo(
+    () => newest(applications, (a) => a.appliedAt),
+    [applications],
+  );
+  const recentSubmissions = useMemo(
+    () => newest(submissions, (s) => s.submittedAt),
+    [submissions],
+  );
 
   const handleAccept = async (id: string) => {
     setActioningId(id);
@@ -1973,10 +2027,10 @@ function TeamActivityFeed({
       {applications.length > 0 && (
         <div>
           <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            Applications ({applications.length})
+            Applications ({recentApplications.length} of {applications.length})
           </h4>
           <div className="space-y-2">
-            {applications.map((app) => (
+            {recentApplications.map((app) => (
               <div key={app.id} className="rounded-lg border bg-muted/20 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -2029,10 +2083,10 @@ function TeamActivityFeed({
       {submissions.length > 0 && (
         <div>
           <h4 className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            Submissions ({submissions.length})
+            Submissions ({recentSubmissions.length} of {submissions.length})
           </h4>
           <div className="space-y-2">
-            {submissions.map((sub) => (
+            {recentSubmissions.map((sub) => (
               <div key={sub.id} className="rounded-lg border bg-muted/20 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -2047,16 +2101,17 @@ function TeamActivityFeed({
                     <p className="mt-1 text-xs text-muted-foreground">
                       {sub.description}
                     </p>
-                    {sub.deliverableUrl && (
+                    {parseLinks(sub.deliverableUrl).map((link) => (
                       <a
-                        href={sub.deliverableUrl}
+                        key={link}
+                        href={link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 inline-block break-all text-[11px] text-primary hover:underline"
+                        className="mt-1 block break-all text-[11px] text-primary hover:underline"
                       >
-                        {sub.deliverableUrl}
+                        {link}
                       </a>
-                    )}
+                    ))}
                   </div>
                   <Badge
                     variant="outline"
@@ -2207,7 +2262,7 @@ function TeamRecoveryGate({ team, isOwner }: { team: Team; isOwner: boolean }) {
         <span className="font-medium">
           {approval.status === "APPROVED"
             ? "Approved, waiting for the requester"
-            : `${approval.signedIds.length} / ${approval.threshold} signed`}
+            : `${Math.min(approval.signedCount ?? approval.signedIds.length, approval.threshold)} / ${approval.threshold} signed`}
         </span>
         <span className="text-[11px] text-muted-foreground">
           Expires {format(new Date(approval.expiresAt), "HH:mm")}

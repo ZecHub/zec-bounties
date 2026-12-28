@@ -88,10 +88,7 @@ export function effectiveStarKey(
   return "1-task";
 }
 
-export function specialtyBadgeKeys(
-  badges?: string[],
-  role?: string,
-): string[] {
+export function specialtyBadgeKeys(badges?: string[], role?: string): string[] {
   const list = Array.isArray(badges) ? badges : [];
   const keys = [
     "admin",
@@ -113,7 +110,7 @@ export function specialtyBadgeKeys(
 
 export function matchesBadgeFilter(
   filter: string[],
-  user: { completed?: number; badges?: string[]; role?: string },
+  user: { completed?: number | null; badges?: string[]; role?: string },
 ): boolean {
   if (!filter.length) return true;
   const badges = Array.isArray(user.badges) ? user.badges : [];
@@ -130,6 +127,9 @@ export function getBadgeTooltip(badges?: string[]): string {
   return real.map((b) => BADGE_LABELS[b] ?? b).join(" • ");
 }
 
-export function badgeAssetPath(folder: "Dark-Mode" | "Light-Mode", key: string) {
+export function badgeAssetPath(
+  folder: "Dark-Mode" | "Light-Mode",
+  key: string,
+) {
   return `/badges/${folder}/${key}.svg`;
 }

@@ -9,7 +9,8 @@ function assignedDoneWhere(userId, chain) {
   return {
     status: "DONE",
     chain,
-    OR: [{ assignee: userId }, { assignees: { some: { userId } } }],
+    assignee: userId,
+    completedAt: { not: null },
   };
 }
 

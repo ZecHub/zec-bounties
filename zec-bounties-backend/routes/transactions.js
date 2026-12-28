@@ -79,6 +79,23 @@ const noWallet = (res) =>
     .status(404)
     .json({ success: false, message: "No Zcash wallet available" });
 
+async function notifyAdmins(type, payload, excludeUserId) {
+  try {
+    const admins = await prisma.user.findMany({
+      where: { role: "ADMIN" },
+      select: { id: true },
+    });
+    sendRealtimeUpdate(
+      type,
+      payload,
+      excludeUserId,
+      admins.map((a) => a.id),
+    );
+  } catch (err) {
+    console.error(`Realtime ${type} not sent:`, err);
+  }
+}
+
 // List transactions (Admin)
 router.get("/", authenticate, isAdmin, async (req, res) => {
   const params = await defaultWalletParams(req.user.id, { create: false });
@@ -150,7 +167,7 @@ router.post("/accounts", authenticate, async (req, res) => {
 
     res.json({ message: `Account "${accountName}" initialized`, params });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -223,7 +240,13 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
       },
       include: {
         assigneeUser: {
-          select: { id: true, name: true, z_address: true, UA_address: true },
+          select: {
+            id: true,
+            name: true,
+            z_address: true,
+            UA_address: true,
+            ofacVerified: true,
+          },
         },
       },
     });
@@ -451,7 +474,7 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
     // Fire-and-forget: let the Discord bot know these bounties are paid
     payableIds.forEach((id) => notifyBountyState(prisma, id));
 
-    sendRealtimeUpdate(
+    await notifyAdmins(
       "payment_authorized",
       {
         bountyIds: payableIds,
@@ -462,7 +485,7 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
         walletAccountName: adminWallet.accountName,
         batchKey,
       },
-      req.user.id, // exclude sender since they get the HTTP response
+      req.user.id,
     );
 
     // The panel reads txids for its "Payment sent — tx …" toast.
@@ -475,7 +498,7 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
     });
   } catch (error) {
     console.error("Error in authorize-payment:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
   }
 });
 
@@ -502,7 +525,7 @@ router.get("/records", authenticate, isAdmin, async (req, res) => {
     res.json({ records: records.map(serializeTxRecord) });
   } catch (error) {
     console.error("Error fetching payment records:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
   }
 });
 
@@ -617,7 +640,7 @@ router.post("/records/:id/resolve", authenticate, isAdmin, async (req, res) => {
     if (outcome === "broadcast") notifyBountyState(prisma, record.bountyId);
   } catch (error) {
     console.error("Error resolving payment record:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
   }
 });
 

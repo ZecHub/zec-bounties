@@ -6,6 +6,7 @@ import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Navbar } from "@/components/layout/navbar";
 import { BountyCard } from "@/components/bounty-card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   LayoutGrid,
   List,
@@ -13,7 +14,8 @@ import {
   Plus,
   ArrowRight,
   Loader2,
-  ChevronsDown,
+  ChevronLeft,
+  ChevronRight,
   Ban,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,6 +37,7 @@ import type { BountyStatus } from "@/lib/types";
 import {
   DEFAULT_BOUNTY_BOARD_FILTERS,
   filterAndSortBounties,
+  isSuggestedTask,
   readBountyBoardFilters,
   writeBountyBoardFilters,
   type BountyBoardFilters,
@@ -42,12 +45,16 @@ import {
 import { formatStatus } from "@/lib/utils";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import { FavoriteTeamsSidebar } from "@/components/favorite-teams-sidebar";
+import { STATUS_COLORS } from "@/lib/bounty-status-colors";
 import { HeroCarousel } from "@/components/hero-carousel";
 import { MobileNavShell } from "@/components/layout/mobile-nav-shell";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
 import { RevisedBountyCard } from "@/components/revised-bounty-card";
 import { ZecIcon } from "@/components/zec-icon";
+import { LeaderboardSection } from "@/components/leaderboard-section";
 // import { useRoleGuard } from "@/hooks/use-role-guard";
+
+const PAGE_SIZE = 10;
 
 const KANBAN_COLUMNS: {
   status: BountyStatus;
@@ -150,6 +157,10 @@ function HomeContent() {
     categories,
     communities,
     bountiesLoading,
+    openBounties,
+    openBountiesLoading,
+    hasMoreOpenBounties,
+    loadMoreOpenBounties,
     loadMoreBounties,
     loadAllBounties,
     hasMoreBounties,
@@ -180,6 +191,10 @@ function HomeContent() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const [statusView, setStatusView] = useState<StatusView>("open"); // default: open
+
+  const [page, setPage] = useState(1);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+
   const activeStatus = STATUS_VIEWS.find((v) => v.value === statusView)!;
   const statusLabel = statusView === "all" ? "All" : activeStatus.label;
 
@@ -265,15 +280,43 @@ function HomeContent() {
     if (activeTeamId) fetchTeamBounties(activeTeamId);
   }, [activeTeamId]);
 
-  const sourceBounties = activeTeamId
+  const hasActiveFilters =
+    filters.query.trim() !== "" ||
+    filters.category !== "All" ||
+    filters.repo !== "all" ||
+    filters.minReward != null ||
+    filters.maxReward != null ||
+    filters.deadline !== "" ||
+    filters.status !== "" ||
+    filters.sort !== "newest";
+  const useOpenFeed =
+    !activeTeamId && statusView === "open" && !hasActiveFilters;
+
+  const feedBounties = activeTeamId
     ? (teamBounties[activeTeamId] ?? [])
-    : bounties;
+    : useOpenFeed
+      ? openBounties
+      : bounties;
   const sourceLoading = activeTeamId
     ? !!teamBountiesLoading[activeTeamId]
-    : bountiesLoading;
+    : useOpenFeed
+      ? openBountiesLoading
+      : bountiesLoading;
   const sourceHasMore = activeTeamId
     ? !!teamBountiesHasMore[activeTeamId]
-    : hasMoreBounties;
+    : useOpenFeed
+      ? hasMoreOpenBounties
+      : hasMoreBounties;
+
+  // Dropped before counting, so chips, totals and pages match what is shown.
+  const hideSuggested = statusView === "open" && !filters.showSuggested;
+  const sourceBounties = useMemo(
+    () =>
+      hideSuggested
+        ? feedBounties.filter((b) => !isSuggestedTask(b))
+        : feedBounties,
+    [feedBounties, hideSuggested],
+  );
 
   const categoryFilteredBounties = useMemo(() => {
     return filterAndSortBounties(sourceBounties, {
@@ -311,6 +354,27 @@ function HomeContent() {
       ),
     [sourceBounties, filters, activeStatus],
   );
+
+  const totalPages = Math.max(1, Math.ceil(shownBounties.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages); // clamp if the list shrinks
+
+  const pagedBounties = useMemo(
+    () =>
+      shownBounties.slice(
+        (currentPage - 1) * PAGE_SIZE,
+        currentPage * PAGE_SIZE,
+      ),
+    [shownBounties, currentPage],
+  );
+
+  const goToPage = (next: number) => {
+    setPage(Math.min(Math.max(1, next), totalPages));
+    listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  useEffect(() => {
+    setPage(1);
+  }, [filters, statusView, activeTeamId]);
 
   const kanbanGroups = useMemo(
     () =>
@@ -360,11 +424,18 @@ function HomeContent() {
     setIsLoadingMore(true);
     try {
       if (activeTeamId) await loadMoreTeamBounties(activeTeamId);
+      else if (useOpenFeed) await loadMoreOpenBounties();
       else await loadMoreBounties();
     } finally {
       setIsLoadingMore(false);
     }
-  }, [loadMoreBounties, loadMoreTeamBounties, activeTeamId]);
+  }, [
+    loadMoreBounties,
+    loadMoreOpenBounties,
+    loadMoreTeamBounties,
+    activeTeamId,
+    useOpenFeed,
+  ]);
 
   const handleNewBounty = () => {
     if (taskCreationBlocked) {
@@ -387,16 +458,7 @@ function HomeContent() {
     setIsNewBountyModalOpen(true);
   };
 
-  const requiresCompleteResults =
-    filters.query.trim() !== "" ||
-    filters.category !== "All" ||
-    filters.repo !== "all" ||
-    filters.minReward != null ||
-    filters.maxReward != null ||
-    filters.deadline !== "" ||
-    filters.status !== "" ||
-    filters.sort !== "newest" ||
-    statusView !== "open";
+  const requiresCompleteResults = hasActiveFilters || statusView !== "open";
 
   const activeFilterCount = [
     filters.category !== "All",
@@ -450,22 +512,17 @@ function HomeContent() {
 
   const canLoadMore = sourceHasMore && !requiresCompleteResults;
 
+  const isFetchingResults =
+    sourceLoading ||
+    isLoadingMore ||
+    (requiresCompleteResults && hasMoreBounties && !filterLoadError) ||
+    (canLoadMore && shownBounties.length === 0);
+
+  // Pagination needs the full list to know "of N", so keep pulling pages
+  // in the background until the current source is exhausted.
   useEffect(() => {
-    if (!canLoadMore) return;
-    const node = sentinelRef.current;
-    if (!node) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && !isLoadingMore && !sourceLoading) {
-          handleLoadMore();
-        }
-      },
-      { rootMargin: "400px" }, // start loading a bit before it's fully in view
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
+    if (!canLoadMore || isLoadingMore || sourceLoading) return;
+    handleLoadMore();
   }, [canLoadMore, isLoadingMore, sourceLoading, handleLoadMore]);
 
   // On load / when the URL param changes, open the matching bounty
@@ -798,12 +855,29 @@ function HomeContent() {
                   <FilterChip
                     key={v.value}
                     active={statusView === v.value}
+                    activeClassName={
+                      v.status
+                        ? `font-semibold ${STATUS_COLORS[v.status]}`
+                        : undefined
+                    }
                     onClick={() => setStatusView(v.value)}
                   >
                     {v.label}
                   </FilterChip>
                 ))}
               </div>
+
+              {statusView === "open" && (
+                <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                  <Checkbox
+                    checked={filters.showSuggested}
+                    onCheckedChange={(checked) =>
+                      updateFilter("showSuggested", checked === true)
+                    }
+                  />
+                  Show suggested tasks
+                </label>
+              )}
 
               {requiresCompleteResults && (
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -831,7 +905,7 @@ function HomeContent() {
                 </div>
               )}
 
-              {sourceLoading && sourceBounties.length === 0 ? (
+              {isFetchingResults && shownBounties.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 sm:py-20">
                   <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
                   <p className="text-muted-foreground">Loading bounties...</p>
@@ -896,8 +970,11 @@ function HomeContent() {
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col gap-2.5">
-                  {shownBounties.map((bounty) => (
+                <div
+                  ref={listTopRef}
+                  className="scroll-mt-24 flex flex-col gap-2.5"
+                >
+                  {pagedBounties.map((bounty) => (
                     <RevisedBountyCard
                       key={bounty.id}
                       bounty={bounty}
@@ -907,9 +984,48 @@ function HomeContent() {
                 </div>
               )}
 
+              {viewMode === "list" && shownBounties.length > PAGE_SIZE && (
+                <nav
+                  aria-label="Pagination"
+                  className="flex items-center justify-between gap-3 pt-2"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage === 1}
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    Previous
+                  </Button>
+
+                  <span
+                    className="text-sm text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    Page {currentPage} of {totalPages}
+                    {canLoadMore && "+"}
+                  </span>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage === totalPages}
+                  >
+                    Next
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </nav>
+              )}
+
               {canLoadMore && <div ref={sentinelRef} className="h-4" />}
             </div>
           </div>
+
+          <aside className="hidden xl:block xl:w-80 shrink-0">
+            <LeaderboardSection />
+          </aside>
         </div>
       </div>
     </main>

@@ -168,11 +168,12 @@ export interface Bounty {
   // locked out of the payable set server-side until it settles.
   paymentInFlight?: boolean;
   createdByUser?: User; // Populated user data
+  isSuggestedTask?: boolean; // Created by a hunter; set by the list routes
   assigneeUser?: User; // Populated user data
   applications?: BountyApplication[];
   categoryId?: string;
   category?: BountyCategory;
-  difficulty: "Easy" | "Medium" | "Hard";
+  difficulty: "EASY" | "MEDIUM" | "HARD";
   chain: "MAIN" | "TEST";
   assignees?: BountyAssignee[];
   teamId?: string | null;
@@ -212,6 +213,7 @@ export interface BountyFormData {
   bountyAmount: number;
   timeToComplete: Date;
   category: string;
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
   chain?: "MAIN" | "TEST";
   teamId?: string;
   targetRepo?: string | null;
@@ -403,10 +405,10 @@ export interface ZaddrModuleAny {
 }
 
 export interface TopContributor extends User {
-  submitted: number;
-  cancelled: number;
-  completed: number;
-  totalEarned: number;
+  submitted: number | null;
+  cancelled: number | null;
+  completed: number | null;
+  totalEarned: number | null;
   addressType?: string;
   receivers?: {
     ironwood?: boolean | undefined;
@@ -475,12 +477,12 @@ export interface LeaderboardEntry {
   name: string;
   nickname: string | null;
   avatar: string | null;
-  earned: number | null;
-  completed: number | null;
-  points: number | null;
-  rank: number;
-  badges?: string[];
-  role?: UserRole;
+  badges: string[];
+  completed: number;
+  submitted: number;
+  cancelled: number;
+  totalEarned: number | null;
+  showEarnings: boolean;
 }
 
 export interface BountyActivity {

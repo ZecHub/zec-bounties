@@ -43,6 +43,7 @@ export function TeamsNewBountyModal({
     bountyAmount: 0,
     timeToComplete: new Date(),
     category: "",
+    difficulty: "EASY",
     chain: "MAIN",
     teamId: defaultTeamId,
   });
@@ -69,6 +70,7 @@ export function TeamsNewBountyModal({
       bountyAmount: 0,
       timeToComplete: new Date(),
       category: "",
+      difficulty: "EASY",
       chain: "MAIN",
       teamId: defaultTeamId,
     });
@@ -236,6 +238,29 @@ export function TeamsNewBountyModal({
                   required
                   className={fieldInput}
                 />
+              </div>
+
+              <div>
+                <label className={fieldLabel} htmlFor="difficulty">
+                  Difficulty
+                </label>
+                <select
+                  id="difficulty"
+                  value={formData.difficulty ?? "EASY"}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      difficulty: e.target
+                        .value as BountyFormData["difficulty"],
+                    }))
+                  }
+                  required
+                  className={`${fieldInput} appearance-none`}
+                >
+                  <option value="EASY">Easy</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="HARD">Hard</option>
+                </select>
               </div>
             </div>
 

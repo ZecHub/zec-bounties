@@ -6,10 +6,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useBounty } from "@/lib/bounty-context";
 import { backendUrl } from "@/lib/configENV";
-import {
-  clearGithubLoginState,
-  readGithubLoginState,
-} from "@/lib/githubLogin";
+import { clearGithubLoginState, readGithubLoginState } from "@/lib/githubLogin";
 
 export default function GithubCallback() {
   const { setCurrentUser } = useBounty();
@@ -27,7 +24,9 @@ export default function GithubCallback() {
     // servers or included in the Referer header. Query fallback covers any
     // transitional deploys that still emit ?token=.
     const hash = typeof window !== "undefined" ? window.location.hash : "";
-    const tokenFromHash = new URLSearchParams(hash.replace(/^#/, "")).get("token");
+    const tokenFromHash = new URLSearchParams(hash.replace(/^#/, "")).get(
+      "token",
+    );
     const token = tokenFromHash || searchParams.get("token");
     const expectedState = readGithubLoginState();
 
@@ -37,6 +36,10 @@ export default function GithubCallback() {
       return;
     }
 
+    // Provider-agnostic CSRF binding: accept the token only if it carries the
+    // state nonce this tab generated before starting the OAuth flow. Runs for
+    // every provider so a link carrying someone else's token cannot fixate a
+    // session.
     if (!expectedState || searchParams.get("state") !== expectedState) {
       clearGithubLoginState();
       router.push("/login?error=invalid_state");
@@ -66,6 +69,10 @@ export default function GithubCallback() {
       })
       .then((user) => {
         clearGithubLoginState();
+        localStorage.setItem(
+          "lastAuthProvider",
+          searchParams.get("provider") === "discord" ? "discord" : "github",
+        );
         setCurrentUser(user);
         router.push(user.role === "ADMIN" ? "/admin" : "/home");
       })

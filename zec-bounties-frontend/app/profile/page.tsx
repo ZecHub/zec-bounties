@@ -41,6 +41,8 @@ import {
   Wallet,
   Info,
   ExternalLink,
+  QrCode,
+  ShieldCheck,
 } from "lucide-react";
 import { RxDiscordLogo } from "react-icons/rx";
 import { ProtectedRoute } from "@/components/auth/protected-route";
@@ -48,6 +50,8 @@ import { useBounty } from "@/lib/bounty-context";
 import { cn } from "@/lib/utils";
 import { backendUrl } from "@/lib/configENV";
 import { ProfileVisibility } from "@/lib/types";
+import { QrAddressScanner } from "@/components/address/qr-address-scanner";
+import { RecoveryPasskeys } from "@/components/settings/recovery-passkeys";
 import {
   PrivacySettingsCard,
   DEFAULT_VISIBILITY,
@@ -164,6 +168,7 @@ export default function ProfilePage() {
   const [uaVerified, setUaVerified] = useState<boolean | null>(null);
   const [uaVerifying, setUaVerifying] = useState(false);
   const [uaError, setUaError] = useState<string | null>(null);
+  const [showUaScanner, setShowUaScanner] = useState(false);
 
   // Debounce ref for UA inline verification
   const uaDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -721,13 +726,18 @@ export default function ProfilePage() {
                           <Info className="h-3.5 w-3.5" />
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent side="top" className="max-w-xs space-y-1.5 p-3">
+                      <TooltipContent
+                        side="top"
+                        className="max-w-xs space-y-1.5 p-3"
+                      >
                         <p className="font-medium text-xs">
                           Copy a Unified Address (UA)
                         </p>
                         <p className="text-xs opacity-90">
-                          To receive shielded bounty rewards, copy a Unified Address (starting with{" "}
-                          <code className="font-mono">u1</code>) from a supported wallet like Zashi, YWallet, or Zingo.
+                          To receive shielded bounty rewards, copy a Unified
+                          Address (starting with{" "}
+                          <code className="font-mono">u1</code>) from a
+                          supported wallet like Zashi, YWallet, or Zingo.
                         </p>
                         <a
                           href={WALLET_GUIDE_URL}
@@ -741,6 +751,16 @@ export default function ProfilePage() {
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto h-6 px-2 text-xs"
+                    onClick={() => setShowUaScanner(true)}
+                  >
+                    <QrCode className="mr-1 h-3.5 w-3.5" />
+                    Scan QR
+                  </Button>
                 </div>
                 <div className="relative">
                   <Input
@@ -794,12 +814,14 @@ export default function ProfilePage() {
                   </p>
                 )}
 
-                {uaVerified === true && !isTransparent && uaSaveState === "idle" && (
-                  <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Address is valid
-                  </p>
-                )}
+                {uaVerified === true &&
+                  !isTransparent &&
+                  uaSaveState === "idle" && (
+                    <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Address is valid
+                    </p>
+                  )}
 
                 {uaVerified === false && !isTransparent && !uaError && (
                   <p className="text-xs text-destructive flex items-center gap-1">
@@ -867,6 +889,30 @@ export default function ProfilePage() {
                   Save address
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+
+          <QrAddressScanner
+            open={showUaScanner}
+            onOpenChange={setShowUaScanner}
+            onScan={(address) => handleUaAddressChange(address)}
+          />
+
+          {/* ── Optional passkey that protects the payout addresses ────────────── */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base font-medium flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4" />
+                Protect your payout address
+              </CardTitle>
+              <CardDescription>
+                Optional. Once you add a passkey, changing your payout address
+                needs it, so someone who gets into your account can&apos;t send
+                your payouts elsewhere. It also protects wallet recovery.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <RecoveryPasskeys description="A new passkey can be used after you add it. We email you whenever one is added or removed. Without a passkey you can still change your address freely, and we email you when it changes." />
             </CardContent>
           </Card>
 

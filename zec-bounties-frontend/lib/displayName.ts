@@ -9,6 +9,17 @@ export function displayName(user?: DisplayNameUser | null): string {
   return user?.nickname || user?.name || "User";
 }
 
+export interface ProfileLinkUser {
+  id?: string | null;
+  nickname?: string | null;
+}
+
+/** Nickname first, then id. Never name: the public route runs with matchName: false. */
+export function profileHref(user?: ProfileLinkUser | null): string | undefined {
+  const key = user?.nickname?.trim() || user?.id;
+  return key ? `/users/${encodeURIComponent(key)}` : undefined;
+}
+
 export interface DisplayNameBounty {
   team?: { id: string; name: string; logo?: string | null } | null;
   createdByUser?: DisplayNameUser | null;

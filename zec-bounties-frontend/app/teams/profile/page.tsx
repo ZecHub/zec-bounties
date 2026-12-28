@@ -42,6 +42,7 @@ import {
 import { RxDiscordLogo } from "react-icons/rx";
 import { ProtectedRoute } from "@/components/auth/protected-route";
 import { useBounty } from "@/lib/bounty-context";
+import { RecoveryPasskeys } from "@/components/settings/recovery-passkeys";
 import { cn } from "@/lib/utils";
 import { backendUrl } from "@/lib/configENV";
 import {
@@ -782,6 +783,25 @@ export default function TeamProfilePage() {
                   Save address
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* ── Your own passkey, for changing your payout address ──────────────── */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base font-medium flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4" />
+                Protect your payout address
+              </CardTitle>
+              <CardDescription>
+                Optional, and separate from the passkey you use to approve team
+                payouts. Once you add one, changing your own payout address
+                needs it, so someone who gets into your account can&apos;t send
+                your payouts elsewhere.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <RecoveryPasskeys description="A new passkey can be used 72 hours after you add it. We email you whenever one is added or removed. Without a passkey you can still change your address freely, and we email you when it changes." />
             </CardContent>
           </Card>
 

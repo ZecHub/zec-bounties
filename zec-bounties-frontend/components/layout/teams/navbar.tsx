@@ -49,7 +49,13 @@ import {
   useRescanCooldown,
   confirmedTotal,
   fmt,
+  ZecPrice,
 } from "@/components/layout/nav-parts";
+import {
+  NavbarChristmasDecor,
+  SantaHat,
+  useChristmasSeason,
+} from "@/components/layout/navbar-christmas";
 
 export function TeamNavbar({
   isTeam = false,
@@ -83,6 +89,7 @@ export function TeamNavbar({
     rescanTeamWallet,
     teamRescanLoading,
   } = useBounty();
+  const christmas = useChristmasSeason();
 
   // Resolve the team whose wallet to show: route team first, then the
   // context's current team, then the default/any team wallet param.
@@ -117,6 +124,7 @@ export function TeamNavbar({
   useEffect(() => {
     if (!activeTeam || !hasTeamWallet) return;
     fetchTeamWalletBalance(activeTeam.id);
+    fetchTeamSyncStatus(activeTeam.id);
   }, [activeTeam?.id, hasTeamWallet]);
 
   const handleRefresh = async () => {
@@ -155,14 +163,16 @@ export function TeamNavbar({
   return (
     <>
       <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        {christmas && <NavbarChristmasDecor />}
         <div className="flex h-14 items-center px-4 md:px-6">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
             <Link
               href="https://zechub.wiki"
               target="_blank"
-              className="transition-colors hover:text-primary"
+              className="transition-colors hover:text-primary relative"
             >
+              {christmas && <SantaHat className="-top-2.5 left-3 rotate-18" />}
               <img
                 src="/ZecHubBlue.png"
                 alt="ZecHubBlue.png"
@@ -170,10 +180,12 @@ export function TeamNavbar({
               />
             </Link>
             <Link
-              href={currentUser ? "/home" : "/"}
+              href={currentUser ? "/teams" : "/"}
               className="transition-colors hover:text-primary"
             >
-              <span className="hidden sm:inline">ZEC Bounties</span>
+              <span className="hidden whitespace-nowrap font-mono text-sm sm:inline sam:text-base imd:text-xl">
+                ZEC Bounties
+              </span>
             </Link>
           </div>
 
@@ -189,7 +201,7 @@ export function TeamNavbar({
               </Link>
 
               <Link
-                href="/my-bounties"
+                href="/teams/bounties"
                 className="transition-colors hover:text-primary"
               >
                 Bounties
@@ -205,6 +217,7 @@ export function TeamNavbar({
 
           {/* Desktop Right Side */}
           <div className="hidden xl:flex items-center gap-3 ml-auto">
+            <ZecPrice />
             <div className="relative max-w-sm">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -310,6 +323,7 @@ export function TeamNavbar({
 
           {/* Mobile Right Side */}
           <div className="flex xl:hidden items-center gap-1 ml-auto">
+            <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"
               size="icon"
@@ -335,6 +349,7 @@ export function TeamNavbar({
                   <SheetTitle>Menu</SheetTitle>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 mt-6">
+                  <ZecPrice className="imd:hidden" />
                   <div className="relative">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input

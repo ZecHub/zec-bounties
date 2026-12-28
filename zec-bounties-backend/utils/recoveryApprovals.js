@@ -7,11 +7,60 @@ const {
 const { appendAudit } = require("./payoutAudit");
 
 const RECOVERY_THRESHOLD = 3;
+// Seed recovery hands back the raw 24-word wallet seed, so the control must
+// never be satisfiable by a single actor. RECOVERY_THRESHOLD is the TOTAL
+// number of signatures, the requester's own included (3 = you + 2 others).
+// The requester's signature is required but can never stand in for another
+// approver's: at least RECOVERY_MIN_SIGNERS distinct OTHER approvers must
+// also sign, and a round that cannot reach that is refused at creation.
+const RECOVERY_MIN_SIGNERS = 2;
 const OPEN_TTL_MS = 30 * 60 * 1000;
 const APPROVED_TTL_MS = 10 * 60 * 1000; // window to reveal once approved
 
-const requiredSignatures = (eligibleCount) =>
-  Math.max(1, Math.min(RECOVERY_THRESHOLD, eligibleCount));
+// eligibleCount is the number of eligible approvers EXCLUDING the requester.
+// How many of those OTHER approvers must sign: at least RECOVERY_MIN_SIGNERS
+// (never fewer, so a lone owner can never self-clear the round) and at most
+// RECOVERY_THRESHOLD - 1, because the requester supplies the last signature.
+// When eligibleCount is below the floor the creation guard refuses the round
+// rather than opening an unmeetable one.
+const requiredOthers = (eligibleCount) =>
+  Math.max(
+    1,
+    Math.min(
+      RECOVERY_THRESHOLD - 1,
+      Math.max(RECOVERY_MIN_SIGNERS, eligibleCount),
+    ),
+  );
+
+// Total signatures needed, the requester's included (the "x / N" shown in the UI).
+const requiredSignatures = (eligibleCount) => requiredOthers(eligibleCount) + 1;
+
+// Decides whether a round may open and with what threshold. Throws {status}.
+// The requester signs too, so they must be an eligible approver holding an
+// active passkey, and enough OTHER approvers must hold one as well.
+async function planRound(db, requesterId, approverIds) {
+  if (!approverIds.includes(requesterId))
+    throw httpError(
+      409,
+      "You are not an eligible approver for this wallet, so you cannot sign your own recovery round.",
+    );
+  if (!(await hasPasskey(db, requesterId)))
+    throw httpError(
+      409,
+      "You need an active payout passkey to request recovery, because you sign the round too.",
+    );
+
+  const others = approverIds.filter((id) => id !== requesterId);
+  const needed = requiredOthers(others.length);
+  const keyed = [];
+  for (const id of others) if (await hasPasskey(db, id)) keyed.push(id);
+  if (keyed.length < needed)
+    throw httpError(
+      409,
+      `${needed} other approvers need an active payout passkey (enrolled and past the activation delay), plus you; only ${keyed.length} have one.`,
+    );
+  return { threshold: needed + 1, othersNeeded: needed };
+}
 
 function httpError(status, message) {
   const e = new Error(message);
@@ -19,9 +68,17 @@ function httpError(status, message) {
   return e;
 }
 
+// Only a team's leaders (OWNER and ADMIN) approve a seed recovery, the same
+// pool that approves payouts. A plain MEMBER does not.
+const RECOVERY_APPROVER_ROLES = ["OWNER", "ADMIN"];
+
 async function getEligibleApproverIds(db, teamId) {
   const members = await db.teamMember.findMany({
-    where: { teamId, user: { role: { not: "ADMIN" } } },
+    where: {
+      teamId,
+      role: { in: RECOVERY_APPROVER_ROLES },
+      user: { role: { not: "ADMIN" } },
+    },
     select: { userId: true },
   });
   return members.map((m) => m.userId);
@@ -192,8 +249,12 @@ async function recordRecoverySignature(
   });
 }
 
-// Re-verifies every stored signature. A row without a valid signature counts for
-// nothing, and signers must still be OWNER/ADMIN with a non-revoked key.
+// Re-verifies every stored signature. A row counts only if its signer is a
+// still-eligible approver from the snapshot and holds the non-revoked key that
+// signed. The total is the requester's own signature (if valid) plus OTHER
+// approvers' signatures, with the others capped at threshold - 1, so neither
+// the requester alone nor a crowd of others without the requester can reach the
+// threshold: it needs the requester and enough distinct other approvers.
 async function countValidSignatures(db, approval) {
   const [sigs, eligibleNow] = await Promise.all([
     db.recoveryApprovalSignature.findMany({
@@ -207,7 +268,8 @@ async function countValidSignatures(db, approval) {
   });
   const keyById = new Map(keys.map((k) => [k.id, k]));
 
-  let valid = 0;
+  let others = 0;
+  let requesterSigned = false;
   for (const s of sigs) {
     if (!approval.approverIds.includes(s.userId) || !eligible.has(s.userId))
       continue;
@@ -219,12 +281,15 @@ async function countValidSignatures(db, approval) {
         assertion: s.assertion,
         key: pin(k),
       });
-      if (r.ok) valid++;
+      if (!r.ok) continue;
+      if (s.userId === approval.requesterId) requesterSigned = true;
+      else others++;
     } catch {
       /* invalid signature, not counted */
     }
   }
-  return valid;
+  return Math.min(others, Math.max(0, approval.threshold - 1)) +
+    (requesterSigned ? 1 : 0);
 }
 
 async function serializeRecoveryApproval(db, approval) {
@@ -247,11 +312,15 @@ async function serializeRecoveryApproval(db, approval) {
     expiresAt: approval.expiresAt,
     approvers: users,
     signedIds: signatures.map((s) => s.userId),
+    // Signatures that actually count toward the threshold (the UI's "x / N").
+    signedCount: await countValidSignatures(db, approval),
   };
 }
 
 module.exports = {
   requiredSignatures,
+  requiredOthers,
+  planRound,
   getEligibleApproverIds,
   expireStaleRecoveryApprovals,
   hasPasskey,

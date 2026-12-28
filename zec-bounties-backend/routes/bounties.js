@@ -44,6 +44,7 @@ const {
   USER_SELECT_FULL,
   USER_SELECT_WITH_ROLE,
   bountyUserSelects,
+  isSuggestedTask,
   USER_SELECT_BASIC,
   USER_SELECT_MINIMAL,
   USER_SELECT_EXPORT,
@@ -65,6 +66,7 @@ const {
   WeeklyBountyQuotaError,
   requireTaskCreation,
   validateBountyChain,
+  notifyAdmins,
 } = require("../utils/bountyHelpers");
 const {
   userIdentityWhere,
@@ -76,6 +78,7 @@ const {
   ADMIN_EXPORTABLE_BOUNTY,
   ADMIN_PAYOUT_SCOPE,
 } = require("../utils/exportableBounty");
+const { normalizeDeliverableLinks } = require("../utils/urls");
 
 // ─── Email settings ───────────────────────────────────────────────────────────
 const ENABLE_EMAILS_IN_DEV = false; // Set to true when you want to test emails
@@ -157,6 +160,16 @@ async function canManageBounty(bounty, user) {
     if (member && ["OWNER", "ADMIN"].includes(member.role)) return true;
   }
   return false;
+}
+
+// Leaders of a team may not earn on that team's bounties.
+async function isLeaderOfBountyTeam(bounty, userId, db = prisma) {
+  if (!bounty.teamId) return false;
+  const m = await db.teamMember.findUnique({
+    where: { teamId_userId: { teamId: bounty.teamId, userId } },
+    select: { userId: true },
+  });
+  return !!m;
 }
 
 // Stricter than canManageBounty: excludes plain bounty ownership. A HUNTER
@@ -437,6 +450,7 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
       timeToComplete,
       assignee,
       categoryId,
+      difficulty,
       chain,
       teamId,
       targetRepo,
@@ -508,41 +522,53 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
     const resolvedIsApproved =
       req.user.role === "ADMIN" || (team !== null && !isHunter);
 
-    const bounty = await createBountyWithQuota(req.user, {
-      data: {
-        title,
-        description,
-        bountyAmount: parseFloat(bountyAmount),
-        timeToComplete: new Date(timeToComplete),
-        createdBy: req.user.id,
-        assignee: resolvedAssignee,
-        isApproved: resolvedIsApproved,
-        ...(isHunter &&
-          teamId && {
-            suggestionReviewStatus: "PENDING",
+    const created = await createBountyWithQuota(
+      req.user,
+      {
+        data: {
+          title,
+          description,
+          bountyAmount: parseFloat(bountyAmount),
+          timeToComplete: new Date(timeToComplete),
+          createdBy: req.user.id,
+          assignee: resolvedAssignee,
+          isApproved: resolvedIsApproved,
+          difficulty: difficulty || "EASY",
+          ...(isHunter &&
+            teamId && {
+              suggestionReviewStatus: "PENDING",
+            }),
+          categoryId: categoryId || null,
+          ...(chain && { chain }),
+          ...(teamId && { teamId }),
+          ...(resolvedTargetRepo && { targetRepo: resolvedTargetRepo }),
+          isPrivate: team ? team.isPrivate : resolvedAssignee === req.user.id,
+          ...(resolvedAssignee && {
+            assignees: {
+              create: { userId: resolvedAssignee },
+            },
           }),
-        categoryId: categoryId || null,
-        ...(chain && { chain }),
-        ...(teamId && { teamId }),
-        ...(resolvedTargetRepo && { targetRepo: resolvedTargetRepo }),
-        isPrivate: team ? team.isPrivate : resolvedAssignee === req.user.id,
-        ...(resolvedAssignee && {
+        },
+        include: {
+          createdByUser: { select: USER_SELECT },
           assignees: {
-            create: { userId: resolvedAssignee },
+            include: { user: { select: USER_SELECT } },
           },
-        }),
-      },
-      include: {
-        createdByUser: { select: USER_SELECT },
-        assignees: {
-          include: { user: { select: USER_SELECT } },
-        },
-        assigneeUser: { select: USER_SELECT },
-        team: {
-          select: { id: true, name: true, logo: true },
+          assigneeUser: { select: USER_SELECT },
+          team: {
+            select: { id: true, name: true, logo: true },
+          },
         },
       },
-    });
+      {
+        enforce:
+          hasWeeklyQuota(req.user.role) ||
+          (req.user.role === "TEAM" && !teamId),
+      },
+    );
+
+    // Same flag the list routes send, so new cards filter without a refetch.
+    const bounty = { ...created, isSuggestedTask: isHunter };
 
     const recipients = await getBroadcastRecipients(bounty);
 
@@ -578,248 +604,387 @@ router.post("/", authenticate, requireTaskCreation, async (req, res) => {
   }
 });
 
-// ─── List bounties (paginated, lean payload) ──────────────────────────────
-router.get("/", optionalAuthenticate, async (req, res) => {
-  try {
-    const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 10), 50);
+function buildBountyListInclude({ isAuthed, isAdmin }) {
+  const { user: assigneeSelect, createdByUser: createdBySelect } =
+    bountyUserSelects({ isAuthed, isAdmin });
+  const publicUserSelect = { ...assigneeSelect, profileVisibility: true };
+  const publicCreatedBySelect = { ...createdBySelect, profileVisibility: true };
 
-    const isAuthed = Boolean(req.user);
-    const isDev = process.env.NODE_ENV !== "production";
-    const isAdmin = req.user?.role === "ADMIN";
-    const userId = req.user?.id;
+  return {
+    assignees: { include: { user: { select: publicUserSelect } } },
+    assigneeUser: { select: publicUserSelect },
+    createdByUser: { select: publicCreatedBySelect },
+    team: { select: { id: true, name: true, logo: true } },
+  };
+}
 
-    // ------------------------------------------------------------
-    // Chain filter
-    // ------------------------------------------------------------
-    const chainParam = String(req.query.chain || "MAIN").toUpperCase();
-    let chainFilter;
+function redactBountyListRows(bounties, { isAdmin }) {
+  const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
+  return bounties.map((b) => ({
+    ...b,
+    assigneeUser: redactUser(b.assigneeUser),
+    createdByUser: redactUser(b.createdByUser),
+    assignees: Array.isArray(b.assignees)
+      ? b.assignees.map((a) => ({ ...a, user: redactUser(a.user) }))
+      : b.assignees,
+  }));
+}
 
-    if (isDev) {
-      chainFilter = {};
-    } else if (chainParam === "ALL") {
-      if (!isAdmin) {
-        return res.status(403).json({ error: "ALL chains requires admin" });
+const OPEN_ALL_CAP = 1000;
+
+// A hunter's suggestion is saved private until it is approved, and approval
+// moves it straight to IN_PROGRESS. So everyone may see it while it is still
+// TO_DO, or it would never appear among open bounties. Suggestions to private
+// teams stay hidden.
+const OPEN_SUGGESTION_WHERE = {
+  status: "TO_DO",
+  createdByUser: { role: "HUNTER" },
+  OR: [{ teamId: null }, { team: { isPrivate: false } }],
+};
+
+// A reviewer's note on a pending suggestion is for its creator and reviewers.
+const hidePendingReviewReason = (bounty) =>
+  bounty.suggestionReviewStatus === "PENDING"
+    ? { ...bounty, suggestionReviewReason: null }
+    : bounty;
+
+// Shared by GET / (all statuses) and GET /open (TO_DO only), so both go
+// through the same chain, visibility and audience filters.
+const listBounties =
+  (forcedStatus = null, { all = false } = {}) =>
+  async (req, res) => {
+    try {
+      const page = all ? 1 : Math.max(1, parseInt(req.query.page) || 1);
+      const limit = all
+        ? OPEN_ALL_CAP
+        : Math.min(Math.max(1, parseInt(req.query.limit) || 10), 50);
+
+      const isAuthed = Boolean(req.user);
+      const isDev = process.env.NODE_ENV !== "production";
+      const isAdmin = req.user?.role === "ADMIN";
+      const userId = req.user?.id;
+
+      // ------------------------------------------------------------
+      // Chain filter
+      // ------------------------------------------------------------
+      const chainParam = String(req.query.chain || "MAIN").toUpperCase();
+      let chainFilter;
+
+      if (isDev) {
+        chainFilter = {};
+      } else if (chainParam === "ALL") {
+        if (!isAdmin) {
+          return res.status(403).json({ error: "ALL chains requires admin" });
+        }
+        chainFilter = {};
+      } else if (chainParam === "TEST") {
+        if (!isAdmin) {
+          return res.status(403).json({ error: "TEST chain requires admin" });
+        }
+        chainFilter = { chain: "TEST" };
+      } else if (chainParam === "MAIN") {
+        chainFilter = { chain: "MAIN" };
+      } else {
+        return res.status(400).json({ error: "Invalid chain value" });
       }
-      chainFilter = {};
-    } else if (chainParam === "TEST") {
-      if (!isAdmin) {
-        return res.status(403).json({ error: "TEST chain requires admin" });
-      }
-      chainFilter = { chain: "TEST" };
-    } else if (chainParam === "MAIN") {
-      chainFilter = { chain: "MAIN" };
-    } else {
-      return res.status(400).json({ error: "Invalid chain value" });
-    }
 
-    // ------------------------------------------------------------
-    // Visibility
-    //
-    // A bounty is publicly visible only when:
-    // - Bounty.isPrivate is false, AND
-    // - It has no team or its team is not private.
-    //
-    // Admins see all bounties.
-    // Creators and authorized team members retain access to
-    // private bounties under the existing access rules.
-    //
-    // Filtering happens in the database before pagination.
-    // ------------------------------------------------------------
-    const visibilityFilter = isAdmin
-      ? {}
-      : {
-          OR: [
-            // Public bounties not owned by private teams.
-            {
-              isPrivate: false,
-              OR: [{ teamId: null }, { team: { isPrivate: false } }],
-            },
+      // ------------------------------------------------------------
+      // Visibility
+      //
+      // A bounty is publicly visible only when:
+      // - Bounty.isPrivate is false, AND
+      // - It has no team or its team is not private.
+      //
+      // Admins see all bounties.
+      // Creators and authorized team members retain access to
+      // private bounties under the existing access rules.
+      //
+      // Filtering happens in the database before pagination.
+      // ------------------------------------------------------------
+      const visibilityFilter = isAdmin
+        ? {}
+        : {
+            OR: [
+              // Public bounties not owned by private teams.
+              {
+                isPrivate: false,
+                OR: [{ teamId: null }, { team: { isPrivate: false } }],
+              },
 
-            // Creators can see their own individually private bounties.
-            ...(userId
-              ? [
-                  {
-                    isPrivate: true,
-                    createdBy: userId,
-                  },
+              // Suggestions still waiting for approval.
+              OPEN_SUGGESTION_WHERE,
 
-                  // Assignees can see any private bounty they are assigned to,
-                  // whether individually private or owned by a private team
-                  // they do not belong to. Covers the legacy `assignee` field
-                  // and the `bountyAssignee` roster.
-                  {
-                    isPrivate: true,
-                    assignee: userId,
-                  },
-                  {
-                    isPrivate: true,
-                    assignees: { some: { userId } },
-                  },
-
-                  // Members can see bounties owned by their private team.
-                  {
-                    team: {
+              // Creators can see their own individually private bounties.
+              ...(userId
+                ? [
+                    {
                       isPrivate: true,
-                      members: { some: { userId } },
+                      createdBy: userId,
                     },
-                  },
 
-                  // Preserve existing hunter access to favorited teams.
-                  ...(req.user?.role === "HUNTER"
-                    ? [
-                        {
-                          team: {
-                            isPrivate: true,
-                            favoritedBy: { some: { userId } },
+                    // Assignees can see any private bounty they are assigned to,
+                    // whether individually private or owned by a private team
+                    // they do not belong to. Covers the legacy `assignee` field
+                    // and the `bountyAssignee` roster.
+                    {
+                      isPrivate: true,
+                      assignee: userId,
+                    },
+                    {
+                      isPrivate: true,
+                      assignees: { some: { userId } },
+                    },
+
+                    // Members can see bounties owned by their private team.
+                    {
+                      team: {
+                        isPrivate: true,
+                        members: { some: { userId } },
+                      },
+                    },
+
+                    // Preserve existing hunter access to favorited teams.
+                    ...(req.user?.role === "HUNTER"
+                      ? [
+                          {
+                            team: {
+                              isPrivate: true,
+                              favoritedBy: { some: { userId } },
+                            },
                           },
-                        },
-                      ]
-                    : []),
-                ]
-              : []),
-          ],
-        };
+                        ]
+                      : []),
+                  ]
+                : []),
+            ],
+          };
 
-    // ------------------------------------------------------------
-    // Optional user filter (admin only)
-    // ------------------------------------------------------------
-    const userTerm = String(req.query.user || "").trim();
-    let userFilter = {};
+      // ------------------------------------------------------------
+      // Optional user filter (admin only)
+      // ------------------------------------------------------------
+      const userTerm = String(req.query.user || "").trim();
+      let userFilter = {};
 
-    if (userTerm) {
-      if (!isAdmin) {
-        return res.status(403).json({ error: "user filter is admin-only" });
+      if (userTerm) {
+        if (!isAdmin) {
+          return res.status(403).json({ error: "user filter is admin-only" });
+        }
+
+        const identity = userIdentityWhere(userTerm);
+        const involves = bountyInvolvesUserWhere(identity);
+
+        if (involves) userFilter = involves;
       }
 
-      const identity = userIdentityWhere(userTerm);
-      const involves = bountyInvolvesUserWhere(identity);
+      // ------------------------------------------------------------
+      // Audience
+      //
+      // Team bounties belong to hunters (home feed) and the team
+      // console. The admin console lists platform bounties (no team)
+      // plus pending hunter suggestions awaiting review. Filtered in
+      // SQL so `take` returns a full page and `total` matches what
+      // is displayed.
+      // ------------------------------------------------------------
+      // The admin-console scope only applies to the unfiltered list.
+      const adminScope = isAdmin && !forcedStatus;
+      const audienceFilter = adminScope
+        ? { OR: [{ teamId: null }, { suggestionReviewStatus: "PENDING" }] }
+        : {
+            OR: [
+              { suggestionReviewStatus: null },
+              { suggestionReviewStatus: { not: "PENDING" } },
+              ...(userId ? [{ createdBy: userId }] : []),
+              OPEN_SUGGESTION_WHERE,
+            ],
+          };
 
-      if (involves) userFilter = involves;
+      // ------------------------------------------------------------
+      // Combined query filters
+      //
+      // Filters that carry their own OR go in AND, so spreading never
+      // lets one OR overwrite another.
+      // ------------------------------------------------------------
+      const where = {
+        ...chainFilter,
+        ...(forcedStatus && { status: forcedStatus }),
+        AND: [visibilityFilter, userFilter, audienceFilter],
+      };
+
+      // ------------------------------------------------------------
+      // Cache — scoped by version, privacy version, viewer and scope.
+      // `scope` also retires old admin entries that still contain
+      // team bounties.
+      // ------------------------------------------------------------
+      const [version, privacyVersion] = await Promise.all([
+        getVersion("bounties"),
+        getVersion("privacy"),
+      ]);
+
+      const cacheKey = `bounties:v${version}:p${privacyVersion}:${JSON.stringify(
+        {
+          page,
+          limit,
+          chain: chainParam,
+          status: forcedStatus ?? "",
+          viewer: isAdmin ? "admin" : (userId ?? "anon"),
+          user: userTerm || "",
+          scope: adminScope ? "platform" : "feed+suggestions",
+        },
+      )}`;
+
+      const cached = await getCache(cacheKey);
+      if (cached) return res.json(cached);
+
+      const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
+        bountyUserSelects({ isAuthed, isAdmin });
+
+      // Include profileVisibility so private profile fields can be
+      // redacted before returning or caching the response.
+      const publicUserSelect = {
+        ...assigneeUserSelect,
+        profileVisibility: true,
+      };
+
+      // role only feeds isSuggestedTask below; redactUser strips it.
+      const publicCreatedBySelect = {
+        ...createdByUserSelect,
+        role: true,
+        profileVisibility: true,
+      };
+
+      // ------------------------------------------------------------
+      // Fetch the requested page and matching total in parallel
+      // ------------------------------------------------------------
+      const [bounties, total] = await Promise.all([
+        prisma.bounty.findMany({
+          where,
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: { dateCreated: "desc" },
+          include: {
+            assignees: {
+              include: {
+                user: { select: publicUserSelect },
+              },
+            },
+            assigneeUser: {
+              select: publicUserSelect,
+            },
+            createdByUser: {
+              select: publicCreatedBySelect,
+            },
+            team: {
+              select: {
+                id: true,
+                name: true,
+                logo: true,
+              },
+            },
+          },
+        }),
+
+        prisma.bounty.count({ where }),
+      ]);
+
+      // ------------------------------------------------------------
+      // Redact user profiles
+      // ------------------------------------------------------------
+      const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
+
+      const data = bounties.map((b) => ({
+        ...(isAdmin || b.createdBy === userId ? b : hidePendingReviewReason(b)),
+        isSuggestedTask: isSuggestedTask(b),
+        assigneeUser: redactUser(b.assigneeUser),
+        createdByUser: redactUser(b.createdByUser),
+        assignees: Array.isArray(b.assignees)
+          ? b.assignees.map((a) => ({
+              ...a,
+              user: redactUser(a.user),
+            }))
+          : b.assignees,
+      }));
+
+      const result = { data, total, page, limit };
+
+      res.json(result);
+      setCache(cacheKey, result, TTL.BOUNTY_LIST).catch((err) =>
+        console.error("List cache write failed:", err),
+      );
+      return;
+    } catch (error) {
+      console.error("Failed to fetch bounties:", error);
+      return res.status(500).json({ error: "Failed to fetch bounties" });
     }
+  };
 
-    // ------------------------------------------------------------
-    // Audience
-    //
-    // Team bounties belong to hunters (home feed) and the team
-    // console. The admin console lists platform bounties (no team)
-    // plus pending hunter suggestions awaiting review. Filtered in
-    // SQL so `take` returns a full page and `total` matches what
-    // is displayed.
-    // ------------------------------------------------------------
-    const audienceFilter = isAdmin
-      ? { OR: [{ teamId: null }, { suggestionReviewStatus: "PENDING" }] }
-      : {
-          OR: [
-            { suggestionReviewStatus: null },
-            { suggestionReviewStatus: { not: "PENDING" } },
-          ],
-        };
+router.get("/", optionalAuthenticate, listBounties());
 
-    // ------------------------------------------------------------
-    // Combined query filters
-    //
-    // Filters that carry their own OR go in AND, so spreading never
-    // lets one OR overwrite another.
-    // ------------------------------------------------------------
+router.get("/open", optionalAuthenticate, listBounties("TO_DO", { all: true }));
+
+router.get("/applicable", authenticate, async (req, res) => {
+  try {
+    const user = req.user;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const chain =
+      user.role === "ADMIN" ? String(req.query.chain ?? "ALL") : "MAIN";
+
+    const [memberships, favorites] = await Promise.all([
+      prisma.teamMember.findMany({
+        where: { userId: user.id },
+        select: { teamId: true },
+      }),
+      user.role === "HUNTER"
+        ? prisma.teamFavorite.findMany({
+            where: { userId: user.id },
+            select: { teamId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const myTeamIds = memberships.map((m) => m.teamId);
+    const favoriteIds = favorites.map((f) => f.teamId);
+
+    const and = [
+      // can't apply to your own team's bounties
+      { OR: [{ teamId: null }, { teamId: { notIn: myTeamIds } }] },
+    ];
+    if (user.role !== "ADMIN") {
+      // private bounties only for communities the user has joined
+      and.push({
+        OR: [{ isPrivate: false }, { teamId: { in: favoriteIds } }],
+      });
+    }
+    // TODO: AND in whatever GET / does for ?user= so the search box behaves the same
+
+    const isAdmin = user.role === "ADMIN";
+
     const where = {
-      ...chainFilter,
-      AND: [visibilityFilter, userFilter, audienceFilter],
+      ...(chain !== "ALL" && { chain }),
+      status: { notIn: ["DONE", "CANCELLED"] },
+      NOT: [{ createdBy: user.id }, { createdByUser: { role: "HUNTER" } }],
+      AND: and,
     };
 
-    // ------------------------------------------------------------
-    // Cache — scoped by version, privacy version, viewer and scope.
-    // `scope` also retires old admin entries that still contain
-    // team bounties.
-    // ------------------------------------------------------------
-    const version = await getVersion("bounties");
-    const privacyVersion = await getVersion("privacy");
-
-    const cacheKey = `bounties:v${version}:p${privacyVersion}:${JSON.stringify({
-      page,
-      limit,
-      chain: chainParam,
-      viewer: isAdmin ? "admin" : (userId ?? "anon"),
-      user: userTerm || "",
-      scope: isAdmin ? "platform" : "feed",
-    })}`;
-
-    const cached = await getCache(cacheKey);
-    if (cached) return res.json(cached);
-
-    const { user: assigneeUserSelect, createdByUser: createdByUserSelect } =
-      bountyUserSelects({ isAuthed, isAdmin });
-
-    // Include profileVisibility so private profile fields can be
-    // redacted before returning or caching the response.
-    const publicUserSelect = {
-      ...assigneeUserSelect,
-      profileVisibility: true,
-    };
-
-    const publicCreatedBySelect = {
-      ...createdByUserSelect,
-      profileVisibility: true,
-    };
-
-    // ------------------------------------------------------------
-    // Fetch the requested page and matching total in parallel
-    // ------------------------------------------------------------
     const [bounties, total] = await Promise.all([
       prisma.bounty.findMany({
         where,
+        orderBy: { dateCreated: "desc" },
         skip: (page - 1) * limit,
         take: limit,
-        orderBy: { dateCreated: "desc" },
-        include: {
-          assignees: {
-            include: {
-              user: { select: publicUserSelect },
-            },
-          },
-          assigneeUser: {
-            select: publicUserSelect,
-          },
-          createdByUser: {
-            select: publicCreatedBySelect,
-          },
-          team: {
-            select: {
-              id: true,
-              name: true,
-              logo: true,
-            },
-          },
-        },
+        include: buildBountyListInclude({ isAuthed: true, isAdmin }),
       }),
-
       prisma.bounty.count({ where }),
     ]);
 
-    // ------------------------------------------------------------
-    // Redact user profiles
-    // ------------------------------------------------------------
-    const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
-
-    const data = bounties.map((b) => ({
-      ...b,
-      assigneeUser: redactUser(b.assigneeUser),
-      createdByUser: redactUser(b.createdByUser),
-      assignees: Array.isArray(b.assignees)
-        ? b.assignees.map((a) => ({
-            ...a,
-            user: redactUser(a.user),
-          }))
-        : b.assignees,
-    }));
-
-    const result = { data, total, page, limit };
-
-    await setCache(cacheKey, result, TTL.BOUNTY_LIST);
-    return res.json(result);
-  } catch (error) {
-    console.error("Failed to fetch bounties:", error);
-    return res.status(500).json({ error: "Failed to fetch bounties" });
+    res.json({
+      data: redactBountyListRows(bounties, { isAdmin }),
+      total,
+      page,
+      limit,
+    });
+  } catch (err) {
+    console.error("GET /bounties/applicable failed:", err);
+    res.status(500).json({ error: "Failed to fetch bounties" });
   }
 });
 
@@ -898,9 +1063,7 @@ router.patch(
         data: { teamId: team.id, isPrivate: team.isPrivate },
       });
 
-      // Invalidate whatever Redis keys your bounty list route reads from —
-      // same as your other routes that touch cached bounty payload fields.
-      // e.g.: await invalidateBountyListCache();
+      if (result.count > 0) await bumpVersion("bounties");
 
       res.json({ movedCount: result.count });
     } catch (err) {
@@ -947,14 +1110,24 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
     const currentIds = new Set(bounty.assignees.map((a) => a.userId));
     const addedIds = [...new Set(userIds)].filter((id) => !currentIds.has(id));
     if (addedIds.length > 0) {
+      if (bounty.teamId) {
+        const leaders = await prisma.teamMember.findMany({
+          where: { teamId: bounty.teamId, userId: { in: addedIds } },
+          select: { userId: true },
+        });
+        if (leaders.length > 0) {
+          return res.status(400).json({
+            error:
+              "Team leaders can't be assigned to their own team's bounties",
+          });
+        }
+      }
+
       const where = {
         id: { in: addedIds },
         role: { not: "ADMIN" },
         ...(bounty.teamId && {
-          OR: [
-            { favoriteTeams: { some: { teamId: bounty.teamId } } },
-            { teamMembers: { some: { teamId: bounty.teamId } } },
-          ],
+          favoriteTeams: { some: { teamId: bounty.teamId } },
         }),
       };
       const found = await prisma.user.findMany({
@@ -1124,9 +1297,9 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
               text: `Hi ${a.user.nickname || a.user.name},\n\nCongratulations! You've been assigned to "${bounty.title}". You can start working on it now.`,
               html: `
                 <h2>🎉 Congratulations, you were assigned!</h2>
-                <p>Hi ${a.user.nickname || a.user.name},</p>
+                <p>Hi ${escapeHtml(a.user.nickname || a.user.name)},</p>
                 <p>You've been assigned to:</p>
-                <p><strong>${bounty.title}</strong></p>
+                <p><strong>${escapeHtml(bounty.title)}</strong></p>
                 <p>You can start working on it now.</p>
               `,
             }),
@@ -1141,9 +1314,9 @@ router.post("/:id/assignees", authenticate, async (req, res) => {
               text: `Hi ${a.user.nickname || a.user.name},\n\nYou've been removed from "${bounty.title}". Reach out to the bounty creator if you have questions.`,
               html: `
                 <h2>You've been removed from a bounty</h2>
-                <p>Hi ${a.user.nickname || a.user.name},</p>
+                <p>Hi ${escapeHtml(a.user.nickname || a.user.name)},</p>
                 <p>You've been removed from:</p>
-                <p><strong>${bounty.title}</strong></p>
+                <p><strong>${escapeHtml(bounty.title)}</strong></p>
                 <p>Reach out to the bounty creator if you have questions.</p>
               `,
             }),
@@ -1382,6 +1555,7 @@ router.patch("/:id/suggestion-review", authenticate, async (req, res) => {
         "description",
         "bountyAmount",
         "timeToComplete",
+        "difficulty",
       ]) {
         if (req.body[field] !== undefined) changes[field] = req.body[field];
       }
@@ -1495,6 +1669,12 @@ router.patch("/:id/status", authenticate, async (req, res) => {
         }
         paymentAssigneeId = winnerId;
       }
+
+      if (paymentAssigneeId === req.user.id && req.user.role !== "ADMIN") {
+        return res
+          .status(403)
+          .json({ error: "You can't mark your own work as done" });
+      }
     }
 
     const { updated, activityRow } = await prisma.$transaction(async (tx) => {
@@ -1579,6 +1759,10 @@ router.post("/:id/submit", authenticate, async (req, res) => {
     if (typeof description !== "string" || !description.trim()) {
       return res.status(400).json({ error: "Work description is required" });
     }
+    const deliverableLinks = normalizeDeliverableLinks(deliverableUrl);
+    if (!deliverableLinks.ok) {
+      return res.status(400).json({ error: deliverableLinks.error });
+    }
     if (deliverableUrl != null && typeof deliverableUrl !== "string") {
       return res
         .status(400)
@@ -1648,7 +1832,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
                 submittedBy: userId,
                 filedBy: isProxy ? req.user.id : null,
                 description: description.trim(),
-                deliverableUrl: deliverableUrl?.trim() || null,
+                deliverableUrl: deliverableLinks.value,
                 status: "pending",
               },
               include: {
@@ -1728,7 +1912,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
     console.error("Error submitting work:", error);
     res
       .status(500)
-      .json({ error: "Failed to submit work", details: error.message });
+      .json({ error: "Failed to submit work" });
   }
 });
 
@@ -1758,7 +1942,7 @@ router.get("/my-submissions", authenticate, async (req, res) => {
     res.json(submissions);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -1911,9 +2095,41 @@ router.patch(
                 };
               }
 
+              if (
+                submission.submittedBy === userId &&
+                req.user.role !== "ADMIN"
+              ) {
+                return {
+                  statusCode: 403,
+                  error: "You can't review your own submission",
+                };
+              }
+
               let newBountyStatus = submission.bounty.status;
 
               if (status === "approved") {
+                // Approval makes the submitter the bounty's payee, so they must
+                // still be on the roster. A submission from someone since
+                // removed must not be approvable — that would reinstate them as
+                // the paid assignee.
+                const submitterAssigned =
+                  submission.bounty.assignee === submission.submittedBy ||
+                  !!(await tx.bountyAssignee.findUnique({
+                    where: {
+                      bountyId_userId: {
+                        bountyId: submission.bounty.id,
+                        userId: submission.submittedBy,
+                      },
+                    },
+                    select: { userId: true },
+                  }));
+                if (!submitterAssigned) {
+                  return {
+                    statusCode: 400,
+                    error:
+                      "Cannot approve: the submitter is no longer assigned to this bounty",
+                  };
+                }
                 if (submission.bounty.status !== "DONE") {
                   newBountyStatus = "DONE";
                 }
@@ -2054,6 +2270,10 @@ router.patch("/submissions/:submissionId", authenticate, async (req, res) => {
     if (typeof description !== "string" || !description.trim()) {
       return res.status(400).json({ error: "Work description is required" });
     }
+    const deliverableLinks = normalizeDeliverableLinks(deliverableUrl);
+    if (!deliverableLinks.ok) {
+      return res.status(400).json({ error: deliverableLinks.error });
+    }
     if (deliverableUrl != null && typeof deliverableUrl !== "string") {
       return res
         .status(400)
@@ -2080,6 +2300,31 @@ router.patch("/submissions/:submissionId", authenticate, async (req, res) => {
       return res
         .status(403)
         .json({ error: "You can only edit submissions you filed" });
+    }
+
+    // The editor must still be assigned to the bounty (admins exempt). A
+    // "needs_revision" edit resubmits the work and re-opens the bounty with the
+    // submitter as the implicit payee, so a removed assignee editing their old
+    // submission would otherwise climb back onto the bounty and be paid on a
+    // later approval.
+    if (req.user.role !== "ADMIN") {
+      const [rosterRow, bountyRow] = await Promise.all([
+        prisma.bountyAssignee.findUnique({
+          where: {
+            bountyId_userId: { bountyId: submission.bountyId, userId },
+          },
+          select: { userId: true },
+        }),
+        prisma.bounty.findUnique({
+          where: { id: submission.bountyId },
+          select: { assignee: true },
+        }),
+      ]);
+      if (!rosterRow && bountyRow?.assignee !== userId) {
+        return res
+          .status(403)
+          .json({ error: "You are no longer assigned to this bounty" });
+      }
     }
 
     if (submission.status === "pending") {
@@ -2109,7 +2354,7 @@ router.patch("/submissions/:submissionId", authenticate, async (req, res) => {
         },
         data: {
           description: description.trim(),
-          deliverableUrl: deliverableUrl?.trim() || null,
+          deliverableUrl: deliverableLinks.value,
           editedAt: new Date(),
           ...(wasRevision && {
             status: "pending",
@@ -2197,7 +2442,6 @@ router.patch(
     try {
       const { submissionId } = req.params;
       const userId = req.user.id;
-      const userRole = req.user.role;
 
       const keptSubmission = await prisma.workSubmission.findUnique({
         where: { id: submissionId },
@@ -2206,13 +2450,20 @@ router.patch(
           bountyId: true,
           submittedBy: true,
           status: true,
-          bounty: { select: { id: true, createdBy: true, assignee: true } },
+          bounty: {
+            select: {
+              id: true,
+              createdBy: true,
+              assignee: true,
+              teamId: true,
+            },
+          },
         },
       });
       if (!keptSubmission)
         return res.status(404).json({ error: "Submission not found" });
 
-      if (keptSubmission.bounty.createdBy !== userId && userRole !== "ADMIN") {
+      if (!(await canAdministerBounty(keptSubmission.bounty, req.user))) {
         return res.status(403).json({
           error:
             "You do not have permission to manage this bounty's submissions",
@@ -2322,10 +2573,18 @@ router.get("/users", authenticate, async (req, res) => {
   const cached = await getCache(cacheKey);
   if (cached) return res.json(cached);
   const users = await prisma.user.findMany({
-    select: { id: true, name: true, nickname: true, avatar: true, role: true },
+    select: {
+      id: true,
+      name: true,
+      nickname: true,
+      avatar: true,
+      role: true,
+      profileVisibility: true,
+    },
   });
-  await setCache(cacheKey, users, TTL.USERS);
-  res.json(users);
+  const result = users.map((u) => ({ ...redactPublicUser(u), role: u.role }));
+  await setCache(cacheKey, result, TTL.USERS);
+  res.json(result);
 });
 
 // ─── Fetch all users ──────────────────────────────────────────────────────────
@@ -2354,7 +2613,7 @@ router.get("/users/full", authenticate, isAdmin, async (req, res) => {
     await setCache(cacheKey, users, TTL.USERS);
     res.json(users);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2421,10 +2680,14 @@ router.patch("/switch-role", authenticate, async (req, res) => {
         isManOfSteel: true,
         z_address: true,
         UA_address: true,
+        tokenVersion: true,
       },
     });
     await invalidateUserDirectory();
+    // The new token must carry the user's current tokenVersion; it is not
+    // part of the user the client sees.
     const token = signSessionToken(updated);
+    delete updated.tokenVersion;
     res.json({ user: updated, token });
   } catch (error) {
     console.error("Failed to switch role:", error);
@@ -2457,7 +2720,7 @@ router.get("/my-applications", authenticate, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2485,7 +2748,7 @@ router.get("/all-applications", authenticate, isAdmin, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2630,7 +2893,7 @@ router.get("/:bountyId/applications", authenticate, async (req, res) => {
     res.json(applications);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -2639,6 +2902,12 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
   try {
     const { applicationId } = req.params;
     const { status } = req.body;
+
+    if (!["accepted", "rejected"].includes(status)) {
+      return res
+        .status(400)
+        .json({ error: "status must be 'accepted' or 'rejected'" });
+    }
 
     const application = await prisma.bountyApplication.findUnique({
       where: { id: applicationId },
@@ -2651,6 +2920,10 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
             title: true,
             createdBy: true,
             teamId: true,
+            status: true,
+            isPaid: true,
+            paymentInFlight: true,
+            exportedAt: true,
           },
         },
       },
@@ -2667,6 +2940,18 @@ router.put("/applications/:applicationId", authenticate, async (req, res) => {
       return res.status(403).json({
         error: "You do not have permission to manage this application",
       });
+    }
+
+    if (
+      status === "accepted" &&
+      (!["TO_DO", "IN_PROGRESS"].includes(application.bounty.status) ||
+        application.bounty.isPaid ||
+        application.bounty.paymentInFlight ||
+        application.bounty.exportedAt)
+    ) {
+      return res
+        .status(409)
+        .json({ error: "This bounty can no longer take new assignees" });
     }
 
     const [result, updatedBounty, activityRow] = await prisma.$transaction(
@@ -2801,9 +3086,9 @@ Your application was accepted and you've been assigned to "${bountyTitle}". You 
 
         html: `
           <h2>You've been assigned a bounty</h2>
-          <p>Hi ${recipient.nickname || recipient.name},</p>
+          <p>Hi ${escapeHtml(recipient.nickname || recipient.name)},</p>
           <p>Your application was accepted and you've been assigned to:</p>
-          <p><strong>${bountyTitle}</strong></p>
+          <p><strong>${escapeHtml(bountyTitle)}</strong></p>
           <p>You can start working on it now.</p>
         `,
       }).catch((mailErr) => {
@@ -2823,7 +3108,7 @@ Your application was accepted and you've been assigned to "${bountyTitle}". You 
     console.error(err);
 
     res.status(500).json({
-      error: err.message,
+      error: err.status ? err.message : "Internal server error",
     });
   }
 });
@@ -2881,7 +3166,7 @@ router.delete(
       res.json({ message: "Application withdrawn successfully" });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: err.status ? err.message : "Internal server error" });
     }
   },
 );
@@ -2912,6 +3197,11 @@ router.post("/apply", authenticate, async (req, res) => {
       return res.status(400).json({ error: "Bounty already assigned" });
     if (bounty.createdBy === applicantId)
       return res.status(400).json({ error: "Cannot apply to your own bounty" });
+    if (await isLeaderOfBountyTeam(bounty, applicantId)) {
+      return res.status(403).json({
+        error: "Team leaders can't apply to their own team's bounties",
+      });
+    }
 
     const existing = await prisma.bountyApplication.findUnique({
       where: { bountyId_applicantId: { bountyId, applicantId } },
@@ -2945,7 +3235,7 @@ router.post("/apply", authenticate, async (req, res) => {
     res.status(201).json(application);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -3191,8 +3481,8 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
     const cached = await getCache(cacheKey);
     if (cached) return res.json(cached);
 
-    const [totalAmountResult, countResult, unpaidDoneCount] = await Promise.all(
-      [
+    const [totalAmountResult, countResult, unpaidDoneCount, totalHunters] =
+      await Promise.all([
         prisma.bounty.aggregate({
           where: { chain: "MAIN" },
           _sum: { bountyAmount: true },
@@ -3215,8 +3505,14 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
             ...ADMIN_PAYOUT_SCOPE,
           },
         }),
-      ],
-    );
+        prisma.user.count({
+          where: {
+            role: "HUNTER",
+            UA_address: { not: null },
+            NOT: { UA_address: "" },
+          },
+        }),
+      ]);
 
     const statusCounts = countResult.reduce((acc, row) => {
       acc[row.status] = row._count.id;
@@ -3228,6 +3524,7 @@ router.get("/stats/totals", authenticate, isAdmin, async (req, res) => {
       totalBountyCount: totalAmountResult._count.id,
       statusCounts,
       unpaidDoneCount,
+      totalHunters,
     };
 
     // Cache for 60 s — short TTL so it reflects recent changes quickly
@@ -3285,7 +3582,7 @@ router.patch(
       // list/detail caches.
       await Promise.all([bumpVersion("bounties"), delCache("stats:totals")]);
 
-      sendRealtimeUpdate(
+      await notifyAdmins(
         "bounties_exported",
         { bountyIds: acceptedIds, exportedAt },
         req.user.id,
@@ -3336,8 +3633,10 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     const isAuthed = Boolean(req.user);
     const userId = req.user?.id ?? "anon";
     const isAdmin = req.user?.role === "ADMIN";
-    const version = await getVersion("bounties");
-    const privacyVersion = await getVersion("privacy");
+    const [version, privacyVersion] = await Promise.all([
+      getVersion("bounties"),
+      getVersion("privacy"),
+    ]);
 
     // Scoped per-viewer, not just per-auth-state — matches the GET / pattern
     // and prevents one user's cached view of a private bounty leaking to another.
@@ -3350,8 +3649,10 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
       bountyUserSelects({ isAuthed, isAdmin });
 
     const publicUserSelect = { ...userSelect, profileVisibility: true };
+    // role only feeds isSuggestedTask below; redactUser strips it.
     const publicCreatedBySelect = {
       ...createdByUserSelect,
+      role: true,
       profileVisibility: true,
     };
 
@@ -3366,13 +3667,24 @@ router.get("/:id", optionalAuthenticate, async (req, res) => {
     });
 
     if (!bounty) return res.status(404).json({ error: "Bounty not found" });
-    if (!(await canViewPrivateBounty(bounty, req.user))) {
+    // Same rule as OPEN_SUGGESTION_WHERE; a private row with a team belongs to
+    // a private team, so only teamless suggestions qualify here.
+    const isOpenSuggestion =
+      bounty.status === "TO_DO" && !bounty.teamId && isSuggestedTask(bounty);
+    if (
+      !isOpenSuggestion &&
+      !(await canViewPrivateBounty(bounty, req.user))
+    ) {
       return res.status(404).json({ error: "Bounty not found" });
     }
+    const hidesReviewReason =
+      bounty.suggestionReviewStatus === "PENDING" &&
+      !(req.user && (await canManageBounty(bounty, req.user)));
 
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const redacted = {
-      ...bounty,
+      ...(hidesReviewReason ? hidePendingReviewReason(bounty) : bounty),
+      isSuggestedTask: isSuggestedTask(bounty),
       assigneeUser: redactUser(bounty.assigneeUser),
       createdByUser: redactUser(bounty.createdByUser),
       assignees: Array.isArray(bounty.assignees)
@@ -3467,6 +3779,22 @@ router.put("/:id", authenticate, async (req, res) => {
         return res.status(409).json({
           error:
             "Assignee and reward cannot be changed once payment is authorised, in progress, or exported",
+        });
+      }
+    }
+
+    if (req.body.assignee && existing.teamId) {
+      const leader = await prisma.teamMember.findUnique({
+        where: {
+          teamId_userId: {
+            teamId: existing.teamId,
+            userId: req.body.assignee,
+          },
+        },
+      });
+      if (leader) {
+        return res.status(400).json({
+          error: "Team leaders can't be assigned to their own team's bounties",
         });
       }
     }
@@ -3582,7 +3910,18 @@ router.put("/:id", authenticate, async (req, res) => {
         ...(req.body.timeToComplete && {
           timeToComplete: new Date(req.body.timeToComplete),
         }),
+        ...(req.body.difficulty !== undefined && {
+          difficulty: req.body.difficulty,
+        }),
         ...(req.body.assignee !== undefined && { assignee: req.body.assignee }),
+        ...(req.body.assignee !== undefined && {
+          assignees: {
+            deleteMany: {},
+            ...(req.body.assignee && {
+              create: { userId: req.body.assignee },
+            }),
+          },
+        }),
         ...(chainChanged && { chain: req.body.chain }),
         ...(req.body.isApproved !== undefined && {
           isApproved: req.body.isApproved,
@@ -3622,6 +3961,7 @@ router.put("/:id", authenticate, async (req, res) => {
         "description",
         "bountyAmount",
         "timeToComplete",
+        "difficulty",
         "chain",
         "teamId",
       ].filter((k) =>
@@ -3698,10 +4038,10 @@ router.put("/:id", authenticate, async (req, res) => {
                 text: `Hi ${u.nickname || u.name},\n\n"${updated.title}" was updated:\n\n${changes.map((c) => `- ${c}`).join("\n")}`,
                 html: `
                   <h2>Bounty update</h2>
-                  <p>Hi ${u.nickname || u.name},</p>
-                  <p><strong>${updated.title}</strong> was updated:</p>
+                <p>Hi ${escapeHtml(u.nickname || u.name)},</p>
+                <p><strong>${escapeHtml(updated.title)}</strong> was updated:</p>
                   <ul>
-                    ${changes.map((c) => `<li>${c}</li>`).join("")}
+                    ${changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
                   </ul>
                 `,
               }),

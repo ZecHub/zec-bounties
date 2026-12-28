@@ -8,6 +8,13 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 
 interface ReviewBountySuggestionModalProps {
@@ -28,6 +35,7 @@ export function ReviewBountySuggestionModal({
   const [description, setDescription] = useState("");
   const [bountyAmount, setBountyAmount] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [difficulty, setDifficulty] = useState<Bounty["difficulty"]>("EASY");
   const [reason, setReason] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -40,6 +48,7 @@ export function ReviewBountySuggestionModal({
     setDeadline(
       Number.isNaN(dueDate.getTime()) ? "" : dueDate.toISOString().slice(0, 10),
     );
+    setDifficulty(bounty.difficulty ?? "EASY");
     setReason("");
   }, [bounty, open]);
 
@@ -61,6 +70,7 @@ export function ReviewBountySuggestionModal({
           description,
           bountyAmount: Number(bountyAmount),
           timeToComplete: new Date(`${deadline}T23:59:59`),
+          difficulty,
         }),
       });
       await fetchTeamBounties(teamId);
@@ -116,14 +126,34 @@ export function ReviewBountySuggestionModal({
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="suggestion-deadline">Deadline</Label>
-            <Input
-              id="suggestion-deadline"
-              type="date"
-              value={deadline}
-              onChange={(event) => setDeadline(event.target.value)}
-            />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="suggestion-deadline">Deadline</Label>
+              <Input
+                id="suggestion-deadline"
+                type="date"
+                value={deadline}
+                onChange={(event) => setDeadline(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="suggestion-difficulty">Difficulty</Label>
+              <Select
+                value={difficulty}
+                onValueChange={(value) =>
+                  setDifficulty(value as Bounty["difficulty"])
+                }
+              >
+                <SelectTrigger id="suggestion-difficulty" className="w-full">
+                  <SelectValue placeholder="Select difficulty" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="EASY">Easy</SelectItem>
+                  <SelectItem value="MEDIUM">Medium</SelectItem>
+                  <SelectItem value="HARD">Hard</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="suggestion-review-reason">Reason shown to the hunter</Label>

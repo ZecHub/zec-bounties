@@ -43,7 +43,7 @@ const {
   validateBountyCreate,
   validateCategory,
 } = require("../helpers/validateBounty");
-const { bountyUserSelects } = require("../utils/userSelects");
+const { bountyUserSelects, isSuggestedTask } = require("../utils/userSelects");
 const { notifyNewBounty } = require("../utils/discord/discordNotify");
 // Discord bot state notice, sent when a payment is confirmed
 const { notifyBountyState } = require("../utils/discord/discordAssignWebhook");
@@ -72,7 +72,7 @@ const sendMail = require("../utils/sendMail");
 const executeZingoCliRecoveryInfo = require("../utils/zingo/zingoLibRecoveryInfo");
 const { OtpStore } = require("../helpers/recoveryOtp");
 const {
-  requiredSignatures,
+  planRound,
   getEligibleApproverIds,
   expireStaleRecoveryApprovals,
   hasPasskey,
@@ -84,6 +84,8 @@ const {
   OPEN_TTL_MS,
 } = require("../utils/recoveryApprovals");
 const { appendAudit } = require("../utils/payoutAudit");
+const { escapeHtml } = require("../helpers/email");
+const { normalizeHttpUrl } = require("../utils/urls");
 
 const prisma = new PrismaClient();
 const router = express.Router();
@@ -100,6 +102,8 @@ async function getTeamMember(teamId, userId) {
   });
 }
 
+const TEAM_ADMIN_ROLES = ["OWNER", "ADMIN"];
+
 /**
  * Check that the calling user is a team OWNER or ADMIN, or a global ADMIN.
  */
@@ -108,7 +112,7 @@ async function requireTeamAdmin(teamId, req, res) {
 
   const member = await getTeamMember(teamId, req.user.id);
 
-  if (!member) {
+  if (!member || !TEAM_ADMIN_ROLES.includes(member.role)) {
     res.status(403).json({ error: "Team admin access required" });
     return false;
   }
@@ -137,16 +141,10 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
   for (const userId of userIds) {
     await prisma.$transaction(
       async (tx) => {
-        await tx.zcashParams.updateMany({
-          where: {
-            ownerId: userId,
-            isDefault: true,
-          },
-          data: {
-            isDefault: false,
-          },
-        });
-
+        // The copy is for the team's own pages. It is never made anyone's
+        // default wallet: a member's default stays whatever they chose, and a
+        // team copy that an older version made default is handed back to a
+        // personal wallet (see demoteTeamDefaults).
         await tx.zcashParams.upsert({
           where: {
             ownerId_accountName_teamId: {
@@ -156,7 +154,6 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
             },
           },
           update: {
-            isDefault: true,
             isTeam: true,
             teamId,
             chain: wallet.chain,
@@ -168,15 +165,50 @@ async function syncWalletToMembers(teamId, wallet, userIds) {
             accountName: wallet.accountName,
             chain: wallet.chain,
             serverUrl: wallet.serverUrl,
-            isDefault: true,
+            isDefault: false,
             isTeam: true,
             teamId,
             walletId: teamParams.walletId,
           },
         });
+
+        await demoteTeamDefaults(tx, userId);
       },
       { timeout: 10000 },
     );
+  }
+}
+
+/**
+ * A team wallet is never a default wallet. If this user's default is a team
+ * copy (made default by an older version), clear it and fall back to their
+ * newest personal wallet, if they have one.
+ */
+async function demoteTeamDefaults(tx, userId) {
+  const stale = await tx.zcashParams.findMany({
+    where: { ownerId: userId, isDefault: true, isTeam: true },
+  });
+  if (!stale.length) return;
+
+  await tx.zcashParams.updateMany({
+    where: { ownerId: userId, isDefault: true, isTeam: true },
+    data: { isDefault: false },
+  });
+
+  const stillDefault = await tx.zcashParams.findFirst({
+    where: { ownerId: userId, isDefault: true },
+  });
+  if (stillDefault) return;
+
+  const fallback = await tx.zcashParams.findFirst({
+    where: { ownerId: userId, isTeam: false },
+    orderBy: { createdAt: "desc" },
+  });
+  if (fallback) {
+    await tx.zcashParams.update({
+      where: { id: fallback.id },
+      data: { isDefault: true },
+    });
   }
 }
 
@@ -253,6 +285,7 @@ async function teardownTeamWallet(teamId, wallet) {
   // Sweeps rows owned by non-members (e.g. a global admin who created it)
   await prisma.zcashParams.deleteMany({ where: { teamId } });
   await prisma.teamWallet.delete({ where: { teamId } });
+  await delCache(`team-donation-address:${teamId}`);
 }
 
 async function canDeleteTeamWallet(teamId, req) {
@@ -345,15 +378,6 @@ function requireGlobalAdmin(req, res) {
  * team, and the public teams listing.
  */
 async function invalidateTeamBounties(teamId) {
-  const bounties = await prisma.bounty.findMany({
-    where: {
-      teamId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
   await Promise.all([
     deleteCacheByPattern("bounties:*"),
     bumpVersion("bounties"),
@@ -491,7 +515,7 @@ async function requireTeamManager(req, res, next) {
       },
       select: { role: true },
     });
-    if (!member) {
+    if (!member || !TEAM_ADMIN_ROLES.includes(member.role)) {
       return res.status(403).json({ error: "Team admin access required" });
     }
     next();
@@ -505,7 +529,9 @@ async function requireTeamManager(req, res, next) {
 async function requireTeamLeader(req, res, next) {
   try {
     const member = await getTeamMember(req.params.teamId, req.user.id);
-    if (!member)
+    // A leader is the team's OWNER or ADMIN. A plain MEMBER is on the team
+    // but has no payout or recovery control.
+    if (!member || !TEAM_ADMIN_ROLES.includes(member.role))
       return res.status(403).json({ error: "Team leader access required" });
     next();
   } catch (err) {
@@ -545,15 +571,6 @@ const maskEmail = (email) => {
   const [user, domain] = email.split("@");
   return `${user.slice(0, 2)}***@${domain}`;
 };
-
-const escapeHtml = (s) =>
-  String(s).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
 
 async function sendTeamRecoveryOtpEmail(email, name, walletName, otp) {
   await sendMail({
@@ -653,20 +670,24 @@ router.post("/", authenticate, async (req, res) => {
       });
     }
 
-    const cleanedLinks = Array.isArray(additionalLinks)
-      ? additionalLinks
-          .map((l) => (typeof l === "string" ? l.trim() : ""))
-          .filter(Boolean)
-          .slice(0, 10) // sane cap
-      : [];
+    const tw = normalizeHttpUrl(twitterUrl);
+    const dc = normalizeHttpUrl(discordUrl);
+    const extras = (Array.isArray(additionalLinks) ? additionalLinks : [])
+      .filter((l) => typeof l === "string" && l.trim())
+      .slice(0, 10) // sane cap
+      .map(normalizeHttpUrl);
+    const bad = [tw, dc, ...extras].find((r) => !r.ok);
+    if (bad) {
+      return res.status(400).json({ error: bad.error });
+    }
 
     const team = await prisma.team.create({
       data: {
         name: name.trim(),
         description: description?.trim() || null,
-        twitterUrl: twitterUrl.trim(),
-        discordUrl: discordUrl.trim(),
-        additionalLinks: cleanedLinks,
+        twitterUrl: tw.value,
+        discordUrl: dc.value,
+        additionalLinks: extras.map((r) => r.value),
         members: {
           create: {
             userId: req.user.id,
@@ -951,10 +972,12 @@ router.patch(
       // goes stale here too, not just the versioned bounty caches.
       await Promise.all([bumpVersion("bounties"), delCache("stats:totals")]);
 
-      sendRealtimeUpdate(
+      await broadcastTeamEvent(
         "bounties_exported",
         { bountyIds: acceptedIds, exportedAt, teamId },
+        teamId,
         req.user.id,
+        { membersOnly: true },
       );
 
       res.json({
@@ -1082,8 +1105,10 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
       bountyUserSelects({ isAuthed, isAdmin });
 
     const publicUserSelect = { ...assigneeUserSelect, profileVisibility: true };
+    // role only feeds isSuggestedTask below; redactUser strips it.
     const publicCreatedBySelect = {
       ...createdByUserSelect,
+      role: true,
       profileVisibility: true,
     };
 
@@ -1106,6 +1131,7 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
     const redactUser = (u) => redactPublicUser(u, { forceFull: isAdmin });
     const data = bounties.map((b) => ({
       ...b,
+      isSuggestedTask: isSuggestedTask(b),
       assigneeUser: redactUser(b.assigneeUser),
       createdByUser: redactUser(b.createdByUser),
       assignees: Array.isArray(b.assignees)
@@ -1157,6 +1183,7 @@ router.post(
         timeToComplete,
         assignee,
         categoryId,
+        difficulty,
         chain,
         targetRepo,
       } = req.body;
@@ -1201,6 +1228,15 @@ router.post(
       const canAssignOthers = ["ADMIN", "TEAM"].includes(req.user.role);
       const resolvedAssignee =
         canAssignOthers && assignee !== "none" ? assignee : null;
+      if (resolvedAssignee) {
+        const leader = await getTeamMember(teamId, resolvedAssignee);
+        if (leader) {
+          return res.status(400).json({
+            error:
+              "Team leaders can't be assigned to their own team's bounties",
+          });
+        }
+      }
       const bounty = await createBountyWithQuota(req.user, {
         data: {
           title,
@@ -1210,6 +1246,7 @@ router.post(
           createdBy: req.user.id,
           assignee: resolvedAssignee,
           isApproved: true,
+          difficulty: difficulty || "EASY",
           categoryId: categoryId || null,
           ...(chain && { chain }),
           ...(targetRepo && { targetRepo }),
@@ -1305,8 +1342,8 @@ router.post(
                   subject: `New Bounty Created: ${bounty.title}`,
                   text: `A new bounty has been created for ${team.name}.\n\nTitle: ${bounty.title}\nAmount: ${bounty.bountyAmount}`,
                   html: `
-                  <h2>New Bounty Created — ${team.name}</h2>
-                  <p><strong>Title:</strong> ${bounty.title}</p>
+                  <h2>New Bounty Created — ${escapeHtml(team.name)}</h2>
+                  <p><strong>Title:</strong> ${escapeHtml(bounty.title)}</p>
                   <p><strong>Amount:</strong> ${bounty.bountyAmount} ZEC</p>
                 `,
                 }),
@@ -1931,15 +1968,31 @@ router.patch("/:teamId", authenticate, async (req, res) => {
     if (description !== undefined)
       data.description = description?.trim() || null;
     if (isPrivate !== undefined) data.isPrivate = !!isPrivate;
-    if (twitterUrl !== undefined) data.twitterUrl = twitterUrl?.trim() || null;
-    if (discordUrl !== undefined) data.discordUrl = discordUrl?.trim() || null;
+
+    // Validate every provided link before anything is written. An empty value
+    // still clears the link (value: null), same as before.
+    const linkResults = [];
+    if (twitterUrl !== undefined) {
+      const r = normalizeHttpUrl(twitterUrl);
+      linkResults.push(r);
+      data.twitterUrl = r.value;
+    }
+    if (discordUrl !== undefined) {
+      const r = normalizeHttpUrl(discordUrl);
+      linkResults.push(r);
+      data.discordUrl = r.value;
+    }
     if (additionalLinks !== undefined) {
-      data.additionalLinks = Array.isArray(additionalLinks)
-        ? additionalLinks
-            .map((l) => (typeof l === "string" ? l.trim() : ""))
-            .filter(Boolean)
-            .slice(0, 10)
-        : [];
+      const extras = (Array.isArray(additionalLinks) ? additionalLinks : [])
+        .filter((l) => typeof l === "string" && l.trim())
+        .slice(0, 10)
+        .map(normalizeHttpUrl);
+      linkResults.push(...extras);
+      data.additionalLinks = extras.map((r) => r.value);
+    }
+    const badLink = linkResults.find((r) => !r.ok);
+    if (badLink) {
+      return res.status(400).json({ error: badLink.error });
     }
 
     const team = await prisma.team.update({
@@ -1961,13 +2014,14 @@ router.patch("/:teamId", authenticate, async (req, res) => {
         data: { isPrivate: !!isPrivate },
       });
 
-      sendRealtimeUpdate(
+      await broadcastTeamEvent(
         "team_bounties_privacy_changed",
         {
           teamId,
           isPrivate: !!isPrivate,
           bountyIds: affected.map((b) => b.id),
         },
+        teamId,
         req.user.id,
       );
     }
@@ -2168,6 +2222,7 @@ router.post("/:teamId/members", authenticate, async (req, res) => {
       req.user.id,
       { membersOnly: true },
     );
+    await bumpVersion("bounties");
 
     res.status(201).json({
       members,
@@ -2286,6 +2341,13 @@ router.delete("/:teamId/members/:userId", authenticate, async (req, res) => {
         .json({ error: "The team owner cannot be removed" });
     }
 
+    if (targetMember?.role === "OWNER" && req.user.role !== "ADMIN") {
+      return res.status(409).json({
+        error:
+          "The team owner can't leave. Delete the team, or ask a platform admin to reassign ownership.",
+      });
+    }
+
     await prisma.teamMember.delete({
       where: {
         teamId_userId: {
@@ -2315,6 +2377,7 @@ router.delete("/:teamId/members/:userId", authenticate, async (req, res) => {
       req.user.id,
       { membersOnly: true, extraUserIds: [userId] },
     );
+    await bumpVersion("bounties");
 
     res.json({
       message: "Member removed successfully",
@@ -2567,7 +2630,9 @@ router.post("/:teamId/wallet/import", authenticate, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({
-      error: `Failed to import team wallet: ${err.message || "unknown error"}`,
+      error: err.status
+        ? `Failed to import team wallet: ${err.message}`
+        : "Failed to import team wallet",
     });
   }
 });
@@ -2849,7 +2914,13 @@ router.post(
         },
         include: {
           assigneeUser: {
-            select: { id: true, name: true, z_address: true, UA_address: true },
+            select: {
+              id: true,
+              name: true,
+              z_address: true,
+              UA_address: true,
+              ofacVerified: true,
+            },
           },
         },
       });
@@ -2895,7 +2966,7 @@ router.post(
             title: bounty.title,
             reason:
               rejected.get(bounty.id) ||
-              "No decided payout round (needs 3 signed votes)",
+              "No usable decided payout round for this bounty",
           });
           continue;
         }
@@ -2910,9 +2981,13 @@ router.post(
       }
 
       if (paymentList.length === 0) {
+        console.warn(
+          `Team payout rejected: team=${teamId} user=${req.user.id} skipped=${JSON.stringify(skipped)}`,
+        );
         return res.status(400).json({
-          error:
-            "No payable bounties — none of the selected bounties has a decided payout round",
+          error: `No payable bounties: ${skipped
+            .map((s) => `${s.title} (${s.reason})`)
+            .join("; ")}`,
           skipped,
         });
       }
@@ -3081,7 +3156,7 @@ router.post(
       });
     } catch (error) {
       console.error("Error in team authorize-payment:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
     }
   },
 );
@@ -3122,7 +3197,7 @@ router.get(
       res.json({ records: records.map(serializeTxRecord) });
     } catch (error) {
       console.error("Error fetching team payment records:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
     }
   },
 );
@@ -3188,6 +3263,35 @@ router.post(
       const settledAt = new Date();
       const alreadySettled = new Error("already-settled");
 
+      if (outcome === "broadcast") {
+        const wallet = await prisma.teamWallet.findUnique({
+          where: { teamId },
+        });
+        if (!wallet) {
+          return res
+            .status(404)
+            .json({ error: "No wallet found for this team" });
+        }
+        let history;
+        try {
+          history = await executeZingoCliTransactions(
+            await buildTeamParams(teamId, wallet),
+          );
+        } catch (err) {
+          console.error("Resolve: wallet history unavailable:", err);
+          return res.status(502).json({
+            error:
+              "Couldn't read wallet history to verify the txid. Try again.",
+          });
+        }
+        const needle = txid.trim().toLowerCase();
+        if (!JSON.stringify(history).toLowerCase().includes(needle)) {
+          return res.status(400).json({
+            error: "That txid was not found in this team wallet's history",
+          });
+        }
+      }
+
       try {
         await prisma.$transaction(async (tx) => {
           // Compare-and-swap on UNKNOWN, so two admins resolving the same
@@ -3238,7 +3342,7 @@ router.post(
       if (outcome === "broadcast") notifyBountyState(prisma, record.bountyId);
     } catch (error) {
       console.error("Error resolving team payment record:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: error.status ? error.message : "Internal server error" });
     }
   },
 );
@@ -3271,7 +3375,9 @@ router.delete("/:teamId/wallet", authenticate, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({
-      error: `Failed to delete team wallet: ${err.message || "unknown error"}`,
+      error: err.status
+        ? `Failed to delete team wallet: ${err.message}`
+        : "Failed to delete team wallet",
     });
   }
 });
@@ -3328,17 +3434,17 @@ router.post(
       }
 
       const approverIds = await getEligibleApproverIds(prisma, teamId);
-      const threshold = requiredSignatures(approverIds.length);
-
+      // The requester signs too (threshold counts them), but at least two
+      // OTHER approvers must also sign, so no single actor can clear a round.
       // Fail now rather than let a round sit unreachable for 30 minutes.
-      const keyed = [];
-      for (const id of approverIds)
-        if (await hasPasskey(prisma, id)) keyed.push(id);
-      if (keyed.length < threshold) {
-        return res.status(409).json({
-          error: `${threshold} approvers need an active payout passkey (enrolled and past the activation delay); only ${keyed.length} have one.`,
-        });
+      let plan;
+      try {
+        plan = await planRound(prisma, req.user.id, approverIds);
+      } catch (e) {
+        if (e.status) return res.status(e.status).json({ error: e.message });
+        throw e;
       }
+      const { threshold } = plan;
 
       const approval = await prisma.recoveryApproval.create({
         data: {
@@ -3940,6 +4046,8 @@ router.post(
     } catch (err) {
       console.error("Pinata team logo upload failed:", err);
 
+      // Refused file content is the uploader's to fix; anything else is ours.
+      if (err.status === 400) return res.status(400).json({ error: err.message });
       res.status(500).json({
         error: "Failed to upload team logo",
       });
@@ -4061,6 +4169,8 @@ router.post(
     } catch (err) {
       console.error("Pinata team banner upload failed:", err);
 
+      // Refused file content is the uploader's to fix; anything else is ours.
+      if (err.status === 400) return res.status(400).json({ error: err.message });
       res.status(500).json({
         error: "Failed to upload team banner",
       });

@@ -64,11 +64,19 @@ function bountyUserSelects({ isAuthed, isAdmin }) {
   };
 }
 
+// A suggested task is a bounty created by a hunter. redactPublicUser drops the
+// creator's role, so list routes send this flag instead. Call it on the row
+// before redaction, with createdByUser.role selected.
+function isSuggestedTask(bounty) {
+  return bounty?.createdByUser?.role === "HUNTER";
+}
+
 module.exports = {
   USER_SELECT,
   USER_SELECT_PUBLIC,
   USER_SELECT_PUBLIC_WITH_ROLE,
   bountyUserSelects,
+  isSuggestedTask,
   USER_SELECT_FULL,
   USER_SELECT_WITH_ROLE,
   USER_SELECT_BASIC,

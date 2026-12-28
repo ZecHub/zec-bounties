@@ -33,7 +33,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isReady) return;
-    const hasParams = zcashParams && zcashParams.length > 0;
+    const hasParams = zcashParams?.some((p) => !p.isTeam && !p.teamId);
     if (!hasParams) setShowImportModal(true);
     else setShowImportModal(false);
   }, [isReady, zcashParams]);
@@ -41,7 +41,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
   // Single unified loading screen — shown once, not twice
   if (!isReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background">
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto" />
           <p className="mt-2 text-muted-foreground">Loading...</p>
@@ -54,7 +54,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
     return null; // router.push already fired
   }
 
-  const hasParams = zcashParams && zcashParams.length > 0;
+  const hasParams = zcashParams?.some((p) => !p.isTeam && !p.teamId);
 
   if (!hasParams) {
     return (
