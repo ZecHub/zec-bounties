@@ -8,12 +8,13 @@
 // payout addresses too — the fields the codebase elsewhere treats as
 // admin-only, e.g. USER_SELECT_FULL / websocket broadcast redaction.)
 const PRIVATE_USER_FIELDS = new Set(["email", "z_address", "UA_address"]);
+const EMAIL_ONLY = new Set(["email"]);
 
-function withoutOtherUsersEmails(body, viewerId) {
+function withoutOtherUsersEmails(body, viewerId, hidden = PRIVATE_USER_FIELDS) {
   if (body === null || typeof body !== "object") return body;
   return JSON.parse(
     JSON.stringify(body, function (key, value) {
-      if (PRIVATE_USER_FIELDS.has(key) && (!viewerId || this.id !== viewerId)) {
+      if (hidden.has(key) && (!viewerId || this.id !== viewerId)) {
         return undefined;
       }
       return value;
@@ -23,12 +24,20 @@ function withoutOtherUsersEmails(body, viewerId) {
 
 // Runs before the router, so it wraps res.json and checks the role only when
 // the response is sent, after the route's own authenticate has set req.user.
+// A route whose callers pay the listed users (the team export) sets
+// res.locals.showPayoutAddresses to keep the addresses; email stays hidden.
 function hideOtherUsersEmails(req, res, next) {
   const json = res.json.bind(res);
   res.json = (body) =>
     req.user?.role === "ADMIN"
       ? json(body)
-      : json(withoutOtherUsersEmails(body, req.user?.id));
+      : json(
+          withoutOtherUsersEmails(
+            body,
+            req.user?.id,
+            res.locals.showPayoutAddresses ? EMAIL_ONLY : PRIVATE_USER_FIELDS,
+          ),
+        );
   next();
 }
 
