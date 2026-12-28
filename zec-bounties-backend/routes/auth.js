@@ -376,7 +376,9 @@ router.get("/discord/callback", async (req, res) => {
 
     const token = signSessionToken(user);
     const loginNonce = isLoginState(loginState) ? loginState : null;
-    res.redirect(buildCallbackRedirect(FRONTEND_URL, token, loginNonce, "discord"));
+    res.redirect(
+      buildCallbackRedirect(FRONTEND_URL, token, loginNonce, "discord"),
+    );
   } catch (err) {
     if (err.code === "P2002") {
       return res.redirect(
@@ -499,7 +501,10 @@ router.post("/logout-all", authenticate, async (req, res) => {
       data: { tokenVersion: { increment: 1 } },
       select: { id: true, role: true, tokenVersion: true },
     });
-    res.json({ message: "Signed out everywhere", token: signSessionToken(updated) });
+    res.json({
+      message: "Signed out everywhere",
+      token: signSessionToken(updated),
+    });
   } catch (error) {
     console.error("Failed to sign out everywhere:", error);
     res.status(500).json({ error: "Failed to sign out everywhere" });
@@ -641,8 +646,7 @@ async function payoutAddressChange(userId, field, address) {
   };
 }
 
-const shortAddress = (a) =>
-  a ? `${a.slice(0, 8)}…${a.slice(-6)}` : "(none)";
+const shortAddress = (a) => (a ? `${a.slice(0, 8)}…${a.slice(-6)}` : "(none)");
 
 // The payout address decides where bounty money goes, so a changed address is
 // always reported to the account's email, whatever the notification settings.
