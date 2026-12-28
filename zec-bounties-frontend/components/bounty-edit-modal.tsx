@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MarkdownEditor } from "@/components/ui/markdown";
+import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
   Loader2,
@@ -21,11 +21,11 @@ import {
   Users,
   Calendar,
   Coins,
+  Gauge,
   FileText,
   UserPlus,
   MessageSquare,
   History,
-  Gauge,
 } from "lucide-react";
 import {
   Select,
@@ -158,6 +158,7 @@ export function BountyEditModal({
   useEffect(() => {
     if (!bounty) return;
     setTitle(bounty.title ?? "");
+    setDifficulty(bounty.difficulty ?? "EASY");
     setDescription(bounty.description ?? "");
     setBountyAmount(String(bounty.bountyAmount ?? ""));
     setTimeToComplete(
@@ -165,7 +166,6 @@ export function BountyEditModal({
         ? toDateInputValue(new Date(bounty.timeToComplete))
         : "",
     );
-    setDifficulty(bounty.difficulty ?? "EASY");
     setChain(bounty.chain ?? "MAIN");
     setTargetRepo(bounty.targetRepo ?? "");
     setSelectedUserIds(bounty.assignees?.map((a) => a.userId) ?? []);
@@ -303,10 +303,10 @@ export function BountyEditModal({
             ? parseDateInputValue(timeToComplete)
             : undefined,
         ...(canEditChain && chain !== (bounty.chain ?? "MAIN") && { chain }),
-        ...(difficulty !== (bounty.difficulty ?? "EASY") && { difficulty }),
         ...(showRepo && { targetRepo: targetRepo || null }),
         notifyUsers,
         ...(assigneesChanged && { userIds: selectedUserIds }),
+        ...(difficulty !== (bounty.difficulty ?? "EASY") && { difficulty }),
       });
       onOpenChange(false);
     } catch (err) {
@@ -402,13 +402,13 @@ export function BountyEditModal({
                   <FileText className="h-3.5 w-3.5 text-muted-foreground" />
                   Description
                 </Label>
-                <MarkdownEditor
+                <Textarea
                   id="edit-desc"
                   value={description}
-                  onChange={setDescription}
+                  onChange={(e) => setDescription(e.target.value)}
                   placeholder="Describe the bounty..."
                   rows={5}
-                  textareaClassName="resize-none"
+                  className="resize-none"
                 />
               </div>
 

@@ -134,8 +134,7 @@ export default function AddressesPage() {
           </li>
           <li>
             Paste a UA from a maintained wallet (Zashi, Zingo, YWallet, ZODL,
-            etc.), or use <strong>Scan QR</strong> to read the address from your
-            wallet&apos;s receive QR code.
+            etc.).
           </li>
           <li>
             Confirm the wallet can receive shielded funds. Prefer a UA without a

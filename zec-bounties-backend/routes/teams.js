@@ -50,6 +50,7 @@ const { notifyBountyState } = require("../utils/discord/discordAssignWebhook");
 const {
   sendMailIfEnabled,
   sendPushToOptedIn,
+  broadcastBountyEvent,
   getBroadcastRecipients,
   broadcastTeamEvent,
   invalidateBounty,
@@ -62,7 +63,10 @@ const {
 } = require("../utils/bountyHelpers");
 const { redactPublicUser } = require("../utils/privacy");
 const { EXPORTABLE_BOUNTY } = require("../utils/exportableBounty");
-const { USER_SELECT_EXPORT } = require("../utils/userSelects");
+const {
+  USER_SELECT_EXPORT,
+  canJoinCommunity,
+} = require("../utils/userSelects");
 const {
   loadDecidedProposals,
   consumeProposals,
@@ -717,6 +721,7 @@ router.post("/", authenticate, async (req, res) => {
       serializeTeam(team),
       team.id,
       req.user.id,
+      { membersOnly: true },
     );
     res.status(201).json(serializeTeam(team));
   } catch (err) {
@@ -1043,7 +1048,7 @@ router.get("/:teamId/bounties", optionalAuthenticate, async (req, res) => {
       const member = await getTeamMember(teamId, userId);
       const community =
         !member &&
-        req.user.role === "HUNTER" &&
+        canJoinCommunity(req.user.role) &&
         (await isCommunityMember(teamId, userId));
 
       if (!member && !community) {
@@ -1295,8 +1300,8 @@ router.post(
       // broadcast, then bump version immediately (no cache read happens
       // in between, so there's nothing to invalidate — this is what makes
       // creation reliable where the payment-authorize path wasn't).
+      await broadcastBountyEvent("new_bounties", bounty, bounty.id, req.user.id);
       const recipients = await getBroadcastRecipients(bounty);
-      sendRealtimeUpdate("new_bounties", bounty, req.user.id, recipients);
       await bumpVersion("bounties");
 
       if (!bounty.isPrivate) notifyNewBounty(bounty);

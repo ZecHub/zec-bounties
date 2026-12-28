@@ -62,6 +62,10 @@ import { useBounty } from "@/lib/bounty-context";
 import { cn } from "@/lib/utils";
 import { ThemePicker } from "@/components/theme/theme-picker";
 import {
+  ReaderNavbarChristmasDecor,
+  ZecHubLogo,
+} from "@/components/christmas/reader-christmas";
+import {
   NavDivider,
   WalletBalanceGroup,
   SyncStatusMenu,
@@ -73,11 +77,6 @@ import {
   fmt,
   ZecPrice,
 } from "@/components/layout/nav-parts";
-import {
-  NavbarChristmasDecor,
-  SantaHat,
-  useChristmasSeason,
-} from "@/components/layout/navbar-christmas";
 
 // ── Main navbar ────────────────────────────────────────────────────────────
 export function AdminNavbar({
@@ -114,7 +113,6 @@ export function AdminNavbar({
     rescanWallet,
     rescanLoading,
   } = useBounty();
-  const christmas = useChristmasSeason();
 
   // Auto-load the wallet balance as soon as the navbar mounts for an admin —
   // previously this stayed at 0.0000 ZEC until the user manually hit refresh
@@ -161,8 +159,8 @@ export function AdminNavbar({
   };
   return (
     <>
-      <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        {christmas && <NavbarChristmasDecor />}
+      <nav className="sticky top-0 z-50 w-full border-b border-white/10 bg-background/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_-16px_rgba(0,0,0,0.55),inset_0_-1px_0_rgba(255,255,255,0.08)] supports-[backdrop-filter]:bg-background/55">
+        <ReaderNavbarChristmasDecor />
         <div className="flex h-14 items-center px-4 md:px-6">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-xl tracking-tight mr-4 md:mr-6">
@@ -170,10 +168,9 @@ export function AdminNavbar({
               href="https://zechub.wiki"
               prefetch
               target="_blank"
-              className="transition-colors hover:text-primary relative"
+              className="transition-colors hover:text-primary"
             >
-              {christmas && <SantaHat className="-top-2.5 left-3 rotate-18" />}
-              <img
+              <ZecHubLogo
                 src="/ZecHubBlue.png"
                 alt="ZecHub"
                 className="h-8 sm:h-10 md:h-12 object-contain"
@@ -332,10 +329,10 @@ export function AdminNavbar({
                 variant="ghost"
                 size="icon"
                 onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                className="h-9 w-9"
+                className="relative h-9 w-9 flex-none"
               >
-                <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-                <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+                <Sun className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-transform duration-200 dark:-rotate-90 dark:scale-0" />
+                <Moon className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-transform duration-200 dark:rotate-0 dark:scale-100" />
                 <span className="sr-only">Toggle theme</span>
               </Button>
 
@@ -382,10 +379,10 @@ export function AdminNavbar({
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-9 w-9"
+              className="relative h-9 w-9 flex-none"
             >
-              <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              <Sun className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-transform duration-200 dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute inset-0 m-auto h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-transform duration-200 dark:rotate-0 dark:scale-100" />
               <span className="sr-only">Toggle theme</span>
             </Button>
 
@@ -425,7 +422,7 @@ export function AdminNavbar({
                       className={cn(
                         "flex items-center gap-3 px-3 py-3 rounded-lg border",
                         activeIsTeam
-                          ? "bg-violet-50 border-violet-200 dark:bg-violet-950/30 dark:border-violet-800"
+                          ? "bg-blue-50 border-blue-200 dark:bg-blue-950/30 dark:border-blue-800"
                           : "bg-sky-50 border-sky-200 dark:bg-sky-950/30 dark:border-sky-800",
                       )}
                     >
@@ -433,12 +430,12 @@ export function AdminNavbar({
                         className={cn(
                           "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
                           activeIsTeam
-                            ? "bg-violet-100 dark:bg-violet-900"
+                            ? "bg-blue-100 dark:bg-blue-900"
                             : "bg-sky-100 dark:bg-sky-900",
                         )}
                       >
                         {activeIsTeam ? (
-                          <Building2 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                          <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         ) : (
                           <User className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                         )}
@@ -448,7 +445,7 @@ export function AdminNavbar({
                           className={cn(
                             "text-xs font-semibold truncate",
                             activeIsTeam
-                              ? "text-violet-700 dark:text-violet-300"
+                              ? "text-blue-700 dark:text-blue-300"
                               : "text-sky-700 dark:text-sky-300",
                           )}
                         >
@@ -458,7 +455,7 @@ export function AdminNavbar({
                           className={cn(
                             "text-[11px]",
                             activeIsTeam
-                              ? "text-violet-500 dark:text-violet-400"
+                              ? "text-blue-500 dark:text-blue-400"
                               : "text-sky-500 dark:text-sky-400",
                           )}
                         >

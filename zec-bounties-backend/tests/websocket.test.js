@@ -157,7 +157,7 @@ test("sendToUser delivers the owner's own data only to the owner", (t) => {
   assert.equal(eventsOf(bob, "user_updated").length, 0);
 });
 
-test("user_updated gives the owner the full row and others the public profile", (t) => {
+test("user_updated gives the owner the full row and others only the id", (t) => {
   const alice = connect("alice");
   const bob = connect("bob");
   t.after(() => [alice, bob].forEach((ws) => ws.disconnect()));
@@ -183,13 +183,7 @@ test("user_updated gives the owner the full row and others the public profile", 
 
   const seen = eventsOf(bob, "user_updated");
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0].payload, {
-    id: "alice",
-    name: "Alice",
-    nickname: "ally",
-    avatar: "a.png",
-    role: "HUNTER",
-  });
+  assert.deepEqual(seen[0].payload, { id: "alice" });
 });
 
 test("recipient-scoped updates reach only the listed users", (t) => {
