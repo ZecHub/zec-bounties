@@ -7,7 +7,13 @@
 // anything else. (Export name kept for import compatibility; it now strips the
 // payout addresses too — the fields the codebase elsewhere treats as
 // admin-only, e.g. USER_SELECT_FULL / websocket broadcast redaction.)
-const PRIVATE_USER_FIELDS = new Set(["email", "z_address", "UA_address"]);
+const PRIVATE_USER_FIELDS = new Set([
+  "email",
+  "z_address",
+  "UA_address",
+  "discordUsername",
+  "discordGlobalName",
+]);
 
 function withoutOtherUsersEmails(body, viewerId) {
   if (body === null || typeof body !== "object") return body;
