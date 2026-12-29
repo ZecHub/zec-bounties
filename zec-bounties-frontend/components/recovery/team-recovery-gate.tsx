@@ -85,7 +85,7 @@ export function TeamRecoveryGate({
       <>
         <p className="text-xs text-muted-foreground">
           {others < othersNeeded
-            ? `Viewing the seed phrase needs passkey approval from you and at least ${othersNeeded} other owners/admins. Add more team admins first.`
+            ? `Viewing the seed phrase needs passkey approval from you and at least ${othersNeeded} other owners/admins. Invite more team leaders first.`
             : `Viewing the seed phrase needs passkey approval from you and ${othersNeeded} of the ${others} other owners/admins.`}
         </p>
         <button

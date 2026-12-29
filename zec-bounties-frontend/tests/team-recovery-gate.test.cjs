@@ -99,14 +99,14 @@ test("the request text counts the other owners/admins, not plain members", () =>
   assert.equal(requestButton(out).props.disabled, false);
 });
 
-test("a team without 2 other owners/admins is told to add more", () => {
+test("a team without 2 other owners/admins is told to invite more", () => {
   for (const others of [
     [],
     [member("a1", "ADMIN")],
     [member("m1"), member("m2"), member("m3")],
   ]) {
     const out = render(others);
-    assert.match(flat(out), /you and at least 2 other owners\/admins\. Add more/);
+    assert.match(flat(out), /you and at least 2 other owners\/admins\. Invite more/);
     assert.equal(requestButton(out).props.disabled, true);
   }
 });
