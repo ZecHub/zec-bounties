@@ -120,7 +120,7 @@ export function SiteFooter() {
           <div className="flex w-full flex-wrap justify-start gap-6 md:w-auto md:justify-end md:gap-16">
             {columns.map((col) => (
               <div key={col.title} className="flex flex-col items-start">
-                <p className="mb-2 text-xs font-medium uppercase text-muted-foreground/70">
+                <p className="mb-2 text-xs font-medium uppercase text-muted-foreground">
                   {col.title}
                 </p>
                 <div className="flex flex-col space-y-2">
