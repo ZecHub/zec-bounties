@@ -44,6 +44,18 @@ function sendToUser(userId, type, payload) {
   }
 }
 
+// Close and evict a user's active WebSocket (for example, on logout-all).
+// Close code 4001 tells the client not to auto-reconnect with a revoked token.
+function disconnectUser(userId, reason = "Session revoked") {
+  const existing = clients.get(userId);
+  if (!existing) return false;
+  clients.delete(userId);
+  if (existing.ws.readyState === 1) {
+    existing.ws.close(4001, reason);
+  }
+  return true;
+}
+
 const MAX_CHAT_LENGTH = 2000;
 const CHAT_WINDOW_MS = 10_000;
 const CHAT_MAX_PER_WINDOW = 10;
@@ -70,6 +82,9 @@ function handleWebSocket(ws, prisma, user) {
   console.log(`User ${user.name} connected. Total clients: ${clients.size}`);
 
   ws.on("message", async (data) => {
+    // Ignore frames arriving on a socket that was revoked or replaced.
+    if (clients.get(user.id)?.ws !== ws) return;
+
     try {
       const message = JSON.parse(data.toString());
 
@@ -179,5 +194,6 @@ module.exports = {
   sendRealtimeUpdate,
   sendToUser,
   sendUserUpdated,
+  disconnectUser,
   getClientByUserId,
 };
