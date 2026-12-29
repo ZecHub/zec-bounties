@@ -1634,11 +1634,17 @@ router.patch("/:id/approve", authenticate, isAdmin, async (req, res) => {
           isPrivate: false,
           ...(releaseSelfAssignment && { assignee: null }),
         },
+        include: {
+          createdByUser: { select: { ...USER_SELECT, role: true } },
+        },
       });
     });
+    const approvedBounty = updated.createdByUser?.role
+      ? { ...updated, isSuggestedTask: isSuggestedTask(updated) }
+      : updated;
     await broadcastBountyEvent(
       "bounty_approved",
-      updated,
+      approvedBounty,
       bountyId,
       req.user.id,
     );
@@ -1649,7 +1655,7 @@ router.patch("/:id/approve", authenticate, isAdmin, async (req, res) => {
     }).catch(console.error);
 
     await invalidateBounty(req.params.id);
-    res.json(updated);
+    res.json(approvedBounty);
 
     // A bounty created unapproved was not announced, so announce it now.
     // Use the updated row from the transaction (it already includes createdByUser
@@ -1757,7 +1763,7 @@ router.patch("/:id/suggestion-review", authenticate, async (req, res) => {
     const updated = await prisma.bounty.findUnique({
       where: { id: bounty.id },
       include: {
-        createdByUser: { select: USER_SELECT },
+        createdByUser: { select: { ...USER_SELECT, role: true } },
         assignees: { include: { user: { select: USER_SELECT } } },
         assigneeUser: { select: USER_SELECT },
         team: { select: { id: true, name: true, logo: true } },
