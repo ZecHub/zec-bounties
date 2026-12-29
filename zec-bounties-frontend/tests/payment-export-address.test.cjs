@@ -5,13 +5,34 @@ const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
 
+// Each interface style has its own copy of the page, so every test runs on both.
+const pages = {
+  classic: "../app/workspace/admin/export/page.tsx",
+  reader: "../app/admin/export/page.tsx",
+};
+function testBoth(name, run) {
+  for (const [style, file] of Object.entries(pages)) {
+    test(`${style}: ${name}`, () => run(rows => mount(rows, file)));
+  }
+}
+
+function loadModule(file) {
+  const module = { exports: {} };
+  const source = fs.readFileSync(path.resolve(__dirname, file), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  });
+  vm.runInNewContext(outputText, { module, exports: module.exports });
+  return module.exports;
+}
+
 // Execute the whole page and its real load/export callbacks. Replace only
 // hooks/rendering, the API boundary, and browser download plumbing.
-function mount(rows) {
+function mount(rows, file) {
   const state = [];
   let cursor = 0, downloaded, clicked = false;
   const components = new Proxy({}, { get: (_, name) => name });
-  const filename = path.resolve(__dirname, "../app/admin/export/page.tsx");
+  const filename = path.resolve(__dirname, file);
   const result = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     fileName: filename,
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
@@ -19,6 +40,9 @@ function mount(rows) {
   });
   assert.deepEqual(result.diagnostics, []);
   const module = { exports: {} };
+  const bountyContext = { useBounty: () => ({
+    fetchExportPayments: async () => rows, fetchExportAllBounties: async () => rows,
+  }) };
   const dependencies = {
     react: {
       useState(initial) {
@@ -30,7 +54,9 @@ function mount(rows) {
     },
     "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
-    "@/lib/bounty-context": { useBounty: () => ({ fetchExportPayments: async () => rows }) },
+    "@/lib/bounty-context": bountyContext,
+    "@/workspace/lib/bounty-context": bountyContext,
+    "@/lib/csv": loadModule("../lib/csv.ts"),
   };
   vm.runInNewContext(result.outputText + "\nmodule.exports.testPanel = BountyDetailPanel;", {
     module, exports: module.exports, Date, console, Blob, URLSearchParams,
@@ -42,7 +68,7 @@ function mount(rows) {
     URL: { createObjectURL(blob) { downloaded = blob; return "blob:fixture"; }, revokeObjectURL() {} },
     require(id) {
       if (Object.hasOwn(dependencies, id)) return dependencies[id];
-      if (id.startsWith("@/components/") || id === "lucide-react") return components;
+      if (/^@\/(workspace\/)?components\//.test(id) || id === "lucide-react") return components;
       throw new Error(`Unexpected dependency: ${id}`);
     },
   }, { filename });
@@ -74,6 +100,13 @@ function mount(rows) {
     },
   };
 }
+// Read a CSV value by its column name, so added or moved columns don't matter.
+function csvValue(csv, column) {
+  const [headers, values] = csv.split("\n").map(line => line.split(","));
+  assert.ok(headers.includes(column), `no "${column}" column`);
+  return values[headers.indexOf(column)];
+}
+
 const recipient = { id: "hunter", name: "Hunter", email: "test@example.com", ofacVerified: true,
   UA_address: "u1mainnet-address-fixture", z_address: "ztestsapling-address-fixture" };
 function row(chain, user = recipient, fallback = false) {
@@ -83,34 +116,36 @@ function row(chain, user = recipient, fallback = false) {
 
 for (const [chain, address] of [["MAIN", recipient.UA_address], ["TEST", recipient.z_address]]) {
   for (const fallback of [false, true]) {
-    test(`${chain} ${fallback ? "assignees fallback" : "primary recipient"}: table and CSV use the matching network address`, async () => {
+    testBoth(`${chain} ${fallback ? "assignees fallback" : "primary recipient"}: table and CSV use the matching network address`, async mount => {
       const page = mount([row(chain, recipient, fallback)]);
       await page.load();
       const csv = await page.csv();
-      assert.equal(csv.split("\n")[1].split(",")[7], address);
+      assert.equal(csvValue(csv, "payoutAddress"), address);
       assert.equal(page.addressCell(), address.slice(0, 14) + "…");
-      assert.ok(csv.includes("tx-fixture"));
+      assert.equal(csvValue(csv, "assigneeName"), recipient.name);
+      assert.equal(csvValue(csv, "assigneeEmail"), recipient.email);
+      assert.equal(csvValue(csv, "assigneeOfacVerified"), "true");
     });
   }
 }
 
-test("missing mainnet address stays empty instead of substituting a testnet address", async () => {
+testBoth("missing mainnet address stays empty instead of substituting a testnet address", async mount => {
   const page = mount([row("MAIN", { ...recipient, UA_address: null })]);
   await page.load();
-  assert.equal((await page.csv()).split("\n")[1].split(",")[7], "");
+  assert.equal(csvValue(await page.csv(), "payoutAddress"), "");
   assert.equal(page.addressCell(), "—");
 });
 
-test("missing recipient produces an empty address without crashing", async () => {
+testBoth("missing recipient produces an empty address without crashing", async mount => {
   const page = mount([row("MAIN", null)]);
   await page.load();
-  assert.equal((await page.csv()).split("\n")[1].split(",")[7], "");
+  assert.equal(csvValue(await page.csv(), "payoutAddress"), "");
   assert.equal(page.addressCell(), "—");
 });
 
 for (const [chain, address] of [["MAIN", recipient.UA_address], ["TEST", recipient.z_address]]) {
   for (const fallback of [false, true]) {
-    test(`${chain} ${fallback ? "fallback" : "primary"}: payment details show the same network address as the report`, () => {
+    testBoth(`${chain} ${fallback ? "fallback" : "primary"}: payment details show the same network address as the report`, mount => {
       const page = mount([]);
       const tree = page.panel({ ...row(chain, recipient, fallback), isPaid: true, status: "DONE", description: "Fixture" });
       function text(node) {
@@ -128,7 +163,7 @@ for (const [chain, address] of [["MAIN", recipient.UA_address], ["TEST", recipie
 
 for (const chain of ["MAIN", "TEST"]) {
   for (const missing of [null, undefined, ""]) {
-    test(`${chain}: ${String(missing)} address does not borrow another assignee's address`, async () => {
+    testBoth(`${chain}: ${String(missing)} address does not borrow another assignee's address`, async mount => {
       const field = chain === "MAIN" ? "UA_address" : "z_address";
       const primary = { ...recipient, [field]: missing };
       const other = { ...recipient, id: "different-hunter", name: "Other hunter",
@@ -137,17 +172,17 @@ for (const chain of ["MAIN", "TEST"]) {
       const page = mount([bounty]);
       await page.load();
       const csv = await page.csv();
-      assert.equal(csv.split("\n")[1].split(",")[7], "");
+      assert.equal(csvValue(csv, "payoutAddress"), "");
       assert.equal(page.addressCell(), "—");
       assert.ok(!csv.includes(other.UA_address));
       assert.ok(!csv.includes(other.z_address));
     });
   }
-  test(`${chain}: populated primary assignee wins over a different fallback`, async () => {
+  testBoth(`${chain}: populated primary assignee wins over a different fallback`, async mount => {
     const other = { ...recipient, id: "other", UA_address: "u1other", z_address: "ztestother" };
     const page = mount([{ ...row(chain), assignees: [{ user: other }] }]);
     await page.load();
-    assert.equal((await page.csv()).split("\n")[1].split(",")[7],
+    assert.equal(csvValue(await page.csv(), "payoutAddress"),
       chain === "MAIN" ? recipient.UA_address : recipient.z_address);
   });
 }

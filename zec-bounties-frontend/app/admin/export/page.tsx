@@ -94,10 +94,10 @@ const FULL_EXPORT_COLUMNS: [string, (b: any) => unknown][] = [
   ["createdByName", (b) => b.createdByUser?.name],
   ["createdByEmail", (b) => b.createdByUser?.email],
   ["assignee", (b) => b.assignee],
-  ["assigneeName", (b) => b.assigneeUser?.name],
-  ["assigneeEmail", (b) => b.assigneeUser?.email],
-  ["assigneeOfacVerified", (b) => b.assigneeUser?.ofacVerified],
-  ["payoutAddress", (b) => getPayoutAddress(b.chain, b.assigneeUser)],
+  ["assigneeName", (b) => getPrimaryRecipient(b)?.name],
+  ["assigneeEmail", (b) => getPrimaryRecipient(b)?.email],
+  ["assigneeOfacVerified", (b) => getPrimaryRecipient(b)?.ofacVerified],
+  ["payoutAddress", (b) => getPayoutAddress(b.chain, getPrimaryRecipient(b))],
   ["assigneesNames", (b) => names(b, "name")],
   ["assigneesEmails", (b) => names(b, "email")],
   ["discordThreadId", (b) => b.discordThreadId],
@@ -146,6 +146,10 @@ function getPayoutAddress(
 ) {
   return chain === "MAIN" ? recipient?.UA_address : recipient?.z_address;
 }
+
+// The table and the CSV must name the same recipient.
+const getPrimaryRecipient = (row: ExportRow) =>
+  row.assigneeUser ?? row.assignees?.[0]?.user;
 
 // ─── Bounty detail panel (shown inside the modal) ─────────────────────────────
 function BountyDetailPanel({ bounty }: { bounty: Bounty }) {
@@ -467,9 +471,6 @@ export default function ExportPage() {
   );
 
   // ── Table helpers ────────────────────────────────────────────────────────────
-  const getPrimaryRecipient = (row: ExportRow) =>
-    row.assigneeUser ?? row.assignees?.[0]?.user;
-
   const load = async () => {
     setLoading(true);
     try {
