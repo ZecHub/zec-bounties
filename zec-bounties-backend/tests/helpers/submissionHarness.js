@@ -34,11 +34,6 @@ function loadSubmissionRoute(prisma) {
     handleWebSocket() {},
     getClientByUserId() { return null; },
   };
-  const activity = load("utils/bountyActivity.js", {
-    "../prisma/client": prisma,
-    "../middleware/websocket": websocket,
-    "./userSelects": require("../../utils/userSelects"),
-  });
   const cache = {
     delCache: async (key) => effects.invalidations.push(key),
     deleteCacheByPattern: async (key) => effects.invalidations.push(key),
@@ -50,6 +45,12 @@ function loadSubmissionRoute(prisma) {
     "./sendMail": noOp,
     "./notifyUser": noOp,
     "../middleware/websocket": websocket,
+  });
+  const activity = load("utils/bountyActivity.js", {
+    "../prisma/client": prisma,
+    "../middleware/websocket": websocket,
+    "./userSelects": require("../../utils/userSelects"),
+    "./bountyHelpers": helpers,
   });
   let handler;
   const router = Object.fromEntries(["get", "post", "put", "delete", "patch"].map(method => [method,

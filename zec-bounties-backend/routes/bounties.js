@@ -2051,7 +2051,7 @@ router.post("/:id/submit", authenticate, async (req, res) => {
                 ...(isProxy && { meta: { submittedFor: userId } }),
               },
 
-              include: { actor: { select: USER_SELECT_BASIC } },
+              include: { actor: { select: USER_SELECT } },
             });
             return { workSubmission, updatedBounty, activityRow };
           },

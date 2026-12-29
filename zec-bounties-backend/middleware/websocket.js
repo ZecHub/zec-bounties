@@ -6,7 +6,8 @@ const {
 const clients = new Map(); // userId -> { ws, userId, userName }
 
 // Clone-and-strip, so the same object can still be returned on the HTTP
-// response. sendToUser() is exempt: it only ever delivers to the data's owner.
+// response. sendToUser() is exempt, since it mostly delivers people their own
+// data. A caller sending someone else's must redact it first.
 function serializeForBroadcast(data) {
   return JSON.stringify(redactBroadcastPayload(data));
 }

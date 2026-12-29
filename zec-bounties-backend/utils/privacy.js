@@ -145,7 +145,7 @@ const UNSTRIPPED_USER_FIELDS = new Set([
 ]);
 
 // Applied at every broadcast boundary so a FULL select on an HTTP response
-// cannot leak through the websocket payload. sendToUser is exempt (owner-only).
+// cannot leak through the websocket payload. sendToUser is not redacted.
 const BROADCAST_PRIVATE_FIELDS = PRIVATE_USER_FIELDS;
 
 function redactBroadcastPayload(value) {
