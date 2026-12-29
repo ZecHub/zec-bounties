@@ -8,7 +8,7 @@ import type { RecoveryApproval } from "@/lib/bounty-context";
 import type { RecoveryData } from "@/lib/types";
 
 type RecoveryGateProps = {
-  team: { id: string; members: { role: string }[] };
+  team: { id: string; members: { userId: string; role: string }[] };
   isOwner: boolean;
   currentUserId?: string;
   approval: RecoveryApproval | null;
@@ -73,19 +73,23 @@ export function TeamRecoveryGate({
           approve with your passkey.
         </p>,
       );
-    const eligible = team.members.filter(
-      (m) => m.role === "OWNER" || m.role === "ADMIN",
+    // Mirrors planRound in the backend: the requester signs, and so do 2 other
+    // team owners/admins.
+    const othersNeeded = 2;
+    const others = team.members.filter(
+      (m) =>
+        m.userId !== currentUserId &&
+        (m.role === "OWNER" || m.role === "ADMIN"),
     ).length;
-    const needed = Math.min(3, eligible);
     return wrap(
       <>
         <p className="text-xs text-muted-foreground">
-          Viewing the seed phrase needs passkey approval from {needed} of{" "}
-          {eligible} owners/admins
-          {eligible < 3 ? " (all of them, since the team has fewer than 3)" : ""}.
+          {others < othersNeeded
+            ? `Viewing the seed phrase needs passkey approval from you and at least ${othersNeeded} other owners/admins. Add more team admins first.`
+            : `Viewing the seed phrase needs passkey approval from you and ${othersNeeded} of the ${others} other owners/admins.`}
         </p>
         <button
-          disabled={busy}
+          disabled={busy || others < othersNeeded}
           onClick={() => run(requestApproval)}
           className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground disabled:opacity-50"
         >
