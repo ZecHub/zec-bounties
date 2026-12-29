@@ -215,3 +215,39 @@ test("connecting and account changes do not announce who someone is", () => {
   websocket.sendUserUpdated("hidden", fullUser("hidden"));
   assert.deepEqual(viewer.at(-1).payload, { id: "hidden" });
 });
+
+test("activity events carry no private user data and go only to managers", async () => {
+  const sent = [];
+  const { publishActivity } = loadModule("utils/bountyActivity.js", {
+    "../prisma/client": {
+      bounty: {
+        findUnique: async () => ({ createdBy: "creator", teamId: "team-1" }),
+      },
+    },
+    "../middleware/websocket": {
+      sendToUser: (...args) => sent.push(args),
+    },
+    "./userSelects": require("../utils/userSelects"),
+    "./privacy": privacy,
+    "./bountyHelpers": {
+      bountyManagerIds: async (b) => [b.createdBy, "leader"],
+    },
+  });
+  // Even if a route selects the whole user row again
+  await publishActivity({
+    id: "row",
+    bountyId: "b1",
+    type: "WORK_SUBMITTED",
+    meta: { submittedFor: "u2" },
+    actor: fullUser("u1"),
+  });
+  assert.deepEqual(sent.map(([to]) => to), ["creator", "leader"]);
+  for (const [, type, row] of sent) {
+    assert.equal(type, "bounty_activity");
+    assert.equal(row.actor.name, "Name u1");
+    assert.equal(row.meta.submittedFor, "u2");
+    for (const field of PRIVATE_USER_FIELDS) {
+      assert.ok(!(field in row.actor), `activity event leaked ${field}`);
+    }
+  }
+});

@@ -21,12 +21,18 @@ function loadHelpers({
   creatorRole = "HUNTER",
 } = {}) {
   const db = {
+    bounty: {
+      findUnique: async () => ({ createdBy: "creator", teamId: "team-1" }),
+    },
     user: {
       findMany: async () => [{ id: "admin" }],
       findUnique: async () => ({ role: creatorRole }),
     },
     teamMember: {
-      findMany: async () => teamMembers,
+      findMany: async ({ where }) =>
+        teamMembers.filter(
+          (m) => !where.role || where.role.in.includes(m.role ?? "MEMBER"),
+        ),
       findUnique: async ({ where }) =>
         teamMembers.find((m) => m.userId === where.teamId_userId.userId) ?? null,
     },
@@ -117,34 +123,66 @@ test("application events go to the creator and admins, not the public", async ()
   assert.equal(recipients.length, 2);
 });
 
-test("application events include team members but not favorites", async () => {
+test("application events reach team leaders, not plain members or favorites", async () => {
   const { getApplicationRecipients } = loadHelpers({
-    teamMembers: [{ userId: "member" }],
+    teamMembers: [
+      { userId: "owner", role: "OWNER" },
+      { userId: "leader", role: "ADMIN" },
+      { userId: "member", role: "MEMBER" },
+    ],
     favorites: [{ userId: "fan" }],
   });
   const recipients = await getApplicationRecipients({
     createdBy: "creator",
     teamId: "team-1",
   });
-  assert.ok(recipients.includes("member"), recipients);
-  assert.ok(recipients.includes("creator"), recipients);
-  assert.ok(recipients.includes("admin"), recipients);
-  assert.ok(!recipients.includes("fan"), recipients);
+  assert.deepEqual([...recipients].sort(), [
+    "admin",
+    "creator", // a hunter's own suggestion stays theirs
+    "leader",
+    "owner",
+  ]);
 });
 
-test("a team account that left the team stops getting its application events", async () => {
+test("a team account keeps its application events only while it leads the team", async () => {
   const bounty = { createdBy: "creator", teamId: "team-1" };
-  const left = loadHelpers({
-    teamMembers: [{ userId: "member" }],
-    creatorRole: "TEAM",
-  });
-  assert.deepEqual([...(await left.getApplicationRecipients(bounty))].sort(), [
+  const get = async (teamMembers) => [
+    ...(await loadHelpers({
+      teamMembers,
+      creatorRole: "TEAM",
+    }).getApplicationRecipients(bounty)),
+  ];
+  assert.deepEqual(await get([{ userId: "x", role: "MEMBER" }]), ["admin"]);
+  assert.deepEqual(await get([{ userId: "creator", role: "MEMBER" }]), ["admin"]);
+  assert.deepEqual((await get([{ userId: "creator", role: "ADMIN" }])).sort(), [
     "admin",
-    "member",
+    "creator",
   ]);
-  const still = loadHelpers({
-    teamMembers: [{ userId: "creator" }],
+});
+
+test("submission events reach the submitter and managers, not a demoted creator", async () => {
+  const { getSubmissionRecipients } = loadHelpers({
+    teamMembers: [
+      { userId: "owner", role: "OWNER" },
+      { userId: "creator", role: "MEMBER" },
+    ],
     creatorRole: "TEAM",
   });
-  assert.ok((await still.getApplicationRecipients(bounty)).includes("creator"));
+  assert.deepEqual([...(await getSubmissionRecipients("b1", "submitter"))].sort(), [
+    "admin",
+    "owner",
+    "submitter",
+  ]);
+});
+
+test("private bounty broadcasts still reach plain team members", async () => {
+  const { getBroadcastRecipients } = loadHelpers({
+    teamMembers: [{ userId: "member", role: "MEMBER" }],
+  });
+  const recipients = await getBroadcastRecipients({
+    isPrivate: true,
+    teamId: "team-1",
+    createdBy: "creator",
+  });
+  assert.ok(recipients.includes("member"), String(recipients));
 });

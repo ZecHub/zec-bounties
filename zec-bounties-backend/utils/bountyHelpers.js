@@ -90,18 +90,36 @@ async function getBroadcastRecipients(bounty) {
   return [...recipients];
 }
 
+// Everyone canManageBounty (routes/bounties.js) lets through, as user ids:
+// platform admins, the team's OWNER/ADMIN, and the creator. A team bounty
+// belongs to its team, so only a hunter's own suggestion stays with them.
+// Live events carrying what a manager-only route returns go to these people.
+async function bountyManagerIds({ createdBy, teamId }) {
+  const [admins, leaders, creator] = await Promise.all([
+    prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } }),
+    teamId
+      ? prisma.teamMember.findMany({
+          where: { teamId, role: { in: ["OWNER", "ADMIN"] } },
+          select: { userId: true },
+        })
+      : [],
+    teamId && createdBy
+      ? prisma.user.findUnique({
+          where: { id: createdBy },
+          select: { role: true },
+        })
+      : null,
+  ]);
+  const ids = new Set([
+    ...admins.map((a) => a.id),
+    ...leaders.map((l) => l.userId),
+  ]);
+  if (createdBy && (!teamId || creator?.role === "HUNTER")) ids.add(createdBy);
+  return [...ids];
+}
+
 async function getApplicationRecipients(bounty) {
-  const recipients = new Set(await creatorAndAdminIds(bounty));
-
-  if (bounty.teamId) {
-    const members = await prisma.teamMember.findMany({
-      where: { teamId: bounty.teamId },
-      select: { userId: true },
-    });
-    members.forEach((member) => recipients.add(member.userId));
-  }
-
-  return [...recipients];
+  return bountyManagerIds(bounty);
 }
 
 // Admins get a bounty event as is; everyone else gets what the bounty read
@@ -198,8 +216,8 @@ async function broadcastTeamEvent(
 // Looks the bounty up itself so callers can pass any payload shape
 // (bounty, submission, application, { bountyId }). Fails closed — if the
 // audience can't be resolved nothing is sent; clients refetch on their own.
-// Who REST lets see one submission's body: the bounty creator, platform
-// admins, and the submitter. Assignees only see their own via REST, so other
+// Who REST lets see one submission's body: the bounty's managers and the
+// submitter. Assignees only see their own via REST, so other
 // assignees are not in this set. Returns [] when the bounty is gone so the
 // caller fails closed.
 async function getSubmissionRecipients(bountyId, submitterId) {
@@ -208,33 +226,8 @@ async function getSubmissionRecipients(bountyId, submitterId) {
     select: { createdBy: true, teamId: true },
   });
   if (!bounty) return [];
-  const ids = await creatorAndAdminIds(bounty);
+  const ids = await bountyManagerIds(bounty);
   return [...new Set([submitterId, ...ids].filter(Boolean))];
-}
-
-// Platform admins, plus the bounty's creator. A team bounty belongs to the
-// team: whoever posted it stops hearing about it when they leave. Hunters who
-// suggested a task to a team were never members, so they keep their access.
-async function creatorAndAdminIds({ createdBy, teamId }) {
-  const [admins, stillInTeam, creator] = await Promise.all([
-    prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } }),
-    teamId
-      ? prisma.teamMember.findUnique({
-          where: { teamId_userId: { teamId, userId: createdBy } },
-          select: { userId: true },
-        })
-      : true,
-    teamId
-      ? prisma.user.findUnique({
-          where: { id: createdBy },
-          select: { role: true },
-        })
-      : null,
-  ]);
-  return [
-    ...admins.map((a) => a.id),
-    ...(stillInTeam || creator?.role === "HUNTER" ? [createdBy] : []),
-  ];
 }
 
 // Wide bounty_updated events must not carry submission bodies. Involved
@@ -494,6 +487,7 @@ module.exports = {
   sendPushToOptedIn,
   getBroadcastRecipients,
   getApplicationRecipients,
+  bountyManagerIds,
   getSubmissionRecipients,
   withoutSubmissionBodies,
   broadcastBountyEvent,
