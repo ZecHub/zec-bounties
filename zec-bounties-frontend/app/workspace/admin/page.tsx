@@ -556,7 +556,7 @@ export default function AdminDashboard() {
       );
       if (cancelled || !serverUser) return;
       await loadAllBounties();
-    }, 250);
+    }, serverUser ? 250 : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -866,6 +866,9 @@ export default function AdminDashboard() {
   };
 
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+
+  // An empty table only means "no bounties" once every page has been checked.
+  const stillLoadingBounties = bountiesLoading || hasMoreBounties;
 
   useEffect(() => {
     if (!hasMoreBounties) return;
@@ -1397,7 +1400,15 @@ export default function AdminDashboard() {
                   {/* Mobile: stacked cards (below sm)                */}
                   {/* ============================================== */}
                   <div className="imd:hidden divide-y divide-border">
-                    {bountyRows.length === 0 ? (
+                    {bountyRows.length === 0 && stillLoadingBounties ? (
+                      <div
+                        role="status"
+                        className="flex items-center justify-center gap-2 px-4 py-16 text-sm text-muted-foreground"
+                      >
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                        Loading bounties…
+                      </div>
+                    ) : bountyRows.length === 0 ? (
                       <div className="flex flex-col items-center px-4 py-16 text-center">
                         <FileText className="mb-3 h-9 w-9 text-muted-foreground/40" />
                         <p className="text-sm text-muted-foreground">
@@ -1664,7 +1675,19 @@ export default function AdminDashboard() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {bountyRows.length === 0 ? (
+                        {bountyRows.length === 0 && stillLoadingBounties ? (
+                          <TableRow>
+                            <TableCell colSpan={7} className="py-16">
+                              <div
+                                role="status"
+                                className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
+                              >
+                                <Loader2 className="h-5 w-5 animate-spin" />
+                                Loading bounties…
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ) : bountyRows.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={7} className="py-16">
                               <div className="flex flex-col items-center text-center">

@@ -66,6 +66,7 @@ function setup({ keys = {}, dailyLimit = 5, audit, wallet } = {}) {
         takeDailySlot: (c, id) => realGuard.takeDailySlot(c, id, dailyLimit),
       },
       "../utils/walletRecoveryKeys": walletKeys,
+      "../utils/teamInvites": {},
       "../utils/payoutAudit": {
         appendAudit: async (_tx, event, data) => {
           if (audit === "fail") throw new Error("audit down");

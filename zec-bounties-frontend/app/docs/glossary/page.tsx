@@ -49,8 +49,7 @@ export default function GlossaryPage() {
         <h2 className="text-xl font-semibold">Team membership</h2>
         <p className="text-sm text-muted-foreground">
           <code>TeamMember.role</code> is a string, not an account role.
-          Values: <code>OWNER</code>, <code>ADMIN</code>, <code>MEMBER</code>{" "}
-          (default). A team role does not change <code>User.role</code>.
+          Values: <code>OWNER</code> and <code>ADMIN</code> (default). A team role does not change <code>User.role</code>.
         </p>
       </section>
 

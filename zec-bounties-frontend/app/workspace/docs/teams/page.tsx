@@ -39,7 +39,7 @@ export default function TeamsDocsPage() {
             Create a team (name, description, Twitter and Discord are required)
           </li>
           <li>
-            Invite members as OWNER, ADMIN, or MEMBER
+            Invite other leaders from the team page. They join once they accept
           </li>
           <li>Optionally attach a funded team wallet for payouts</li>
           <li>
@@ -56,15 +56,13 @@ export default function TeamsDocsPage() {
             <strong>OWNER</strong> — full control, including delete and wallet
           </li>
           <li>
-            <strong>ADMIN</strong> — edit team, members, media, and team bounties
-          </li>
-          <li>
-            <strong>MEMBER</strong> — participate; cannot change settings or
-            verify the team
+            <strong>ADMIN</strong> — edit the team, invite leaders,
+            manage media and team bounties, and vote on payouts
           </li>
         </ul>
         <p className="text-sm text-muted-foreground">
-          Platform Admin is separate. Team OWNER is not a platform admin.
+          Everyone on a team leads it. People who follow a team are its community
+          members, not part of the team. Platform Admin is separate. Team OWNER is not a platform admin.
         </p>
       </section>
 

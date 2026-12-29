@@ -88,6 +88,15 @@ const {
   OPEN_TTL_MS,
 } = require("../utils/recoveryApprovals");
 const { appendAudit } = require("../utils/payoutAudit");
+const {
+  createInvites,
+  listTeamInvites,
+  listMyInvites,
+  lookupInvite,
+  acceptInvite,
+  declineInvite,
+  revokeInvite,
+} = require("../utils/teamInvites");
 const { escapeHtml } = require("../helpers/email");
 const { normalizeHttpUrl } = require("../utils/urls");
 
@@ -655,6 +664,95 @@ const auditRecovery = (event, approval, actorId, extra = {}) =>
     }),
   );
 
+// ─── Invite helpers ─────────────────────────────────────────────────────────
+
+const inviteRoute = (handler) => async (req, res) => {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error("Team invite failed:", err);
+    res.status(500).json({ error: "Team invite failed" });
+  }
+};
+
+async function notifyInApp(userIds, { type, title, body }) {
+  if (!userIds.length) return;
+  await prisma.inAppNotification.createMany({
+    data: userIds.map((userId) => ({ userId, type, title, body })),
+  });
+  userIds.forEach((id) => sendToUser(id, "notification_new", {}));
+}
+
+// Never throws: the invite exists, and can be sent again.
+async function notifyInvited(team, inviter, created) {
+  const from = inviter.nickname || inviter.name;
+  const site = process.env.FRONTEND_URL || "http://localhost:3000";
+  try {
+    await notifyInApp(
+      [...new Set(created.filter((c) => c.user).map((c) => c.user.id))],
+      {
+        type: "TEAM_INVITE",
+        title: `Invite to ${team.name}`,
+        body: `${from} invited you to help lead ${team.name}.`,
+      },
+    );
+    await Promise.all(
+      created.map(({ user, email, token }) => {
+        // People with an account and email turned off still see it in the app
+        if (user && (!user.email || !user.emailNotifications)) return null;
+        // The token goes in the fragment, which browsers don't send to servers
+        const url = `${site}/team-invites${token ? `#invite=${token}` : ""}`;
+        const text = `${from} invited you to help lead the team ${team.name} on ZEC Bounties. Team leaders manage its bounties and vote on its payouts.`;
+        return sendMailIfEnabled({
+          to: user?.email ?? email,
+          subject: `You're invited to lead ${team.name.replace(/[\r\n]+/g, " ")}`,
+          text: `${text}\n\nAccept or decline: ${url}\n\nThe invite expires in 7 days. If you don't know this team, ignore this email.`,
+          html: `<p>${escapeHtml(text)}</p><p><a href="${escapeHtml(url)}">Accept or decline the invite</a></p><p>The invite expires in 7 days. If you don't know this team, ignore this email.</p>`,
+        });
+      }),
+    );
+  } catch (err) {
+    console.error("Failed to send team invite notice:", err);
+  }
+}
+
+// Tells the team's other leaders who is being let in. New leaders get payout
+// votes, so nobody should join unnoticed. Never throws.
+async function notifyLeaders(teamId, exceptUserId, { title, body }) {
+  try {
+    const leaders = await prisma.teamMember.findMany({
+      where: {
+        teamId,
+        role: { in: TEAM_ADMIN_ROLES },
+        userId: { not: exceptUserId },
+      },
+      select: {
+        userId: true,
+        user: { select: { email: true, emailNotifications: true } },
+      },
+    });
+    await notifyInApp(
+      leaders.map((l) => l.userId),
+      { type: "TEAM_LEADERS", title, body },
+    );
+    await Promise.all(
+      leaders
+        .filter((l) => l.user?.email && l.user.emailNotifications)
+        .map((l) =>
+          sendMailIfEnabled({
+            to: l.user.email,
+            subject: title.replace(/[\r\n]+/g, " "),
+            text: body,
+            html: `<p>${escapeHtml(body)}</p>`,
+          }),
+        ),
+    );
+  } catch (err) {
+    console.error("Failed to notify team leaders:", err);
+  }
+}
+
 // ─── Team CRUD ───────────────────────────────────────────────────────────────
 
 router.post("/", authenticate, async (req, res) => {
@@ -738,6 +836,80 @@ router.post("/", authenticate, async (req, res) => {
     });
   }
 });
+
+// ─── My team invites (named routes, before /:teamId) ─────────────────────────
+
+router.get(
+  "/invites/mine",
+  authenticate,
+  inviteRoute(async (req, res) => {
+    res.json({ invites: await listMyInvites(prisma, req.user.id) });
+  }),
+);
+
+// Shows who an emailed invite is from, before signing in. The token is the proof.
+router.post(
+  "/invites/lookup",
+  inviteRoute(async (req, res) => {
+    res.json({ invite: await lookupInvite(prisma, req.body) });
+  }),
+);
+
+router.post(
+  "/invites/accept",
+  authenticate,
+  inviteRoute(async (req, res) => {
+    const { teamId, member, becameTeam } = await acceptInvite(
+      prisma,
+      req.body,
+      req.user.id,
+    );
+
+    // They have joined. A failure below must not read as a failed invite.
+    try {
+      const wallet = await prisma.teamWallet.findUnique({ where: { teamId } });
+      if (wallet) await syncWalletToMembers(teamId, wallet, [req.user.id]);
+      if (becameTeam) {
+        await invalidateUserDirectory();
+        sendUserUpdated(
+          req.user.id,
+          await prisma.user.findUnique({
+            where: { id: req.user.id },
+            select: AUTH_USER_SELECT,
+          }),
+        );
+      }
+      await broadcastTeamEvent(
+        "team_members_updated",
+        { teamId, members: [member] },
+        teamId,
+        req.user.id,
+        { membersOnly: true },
+      );
+      await bumpVersion("bounties");
+      const team = await prisma.team.findUnique({
+        where: { id: teamId },
+        select: { name: true },
+      });
+      await notifyLeaders(teamId, req.user.id, {
+        title: `New leader in ${team?.name}`,
+        body: `${req.user.nickname || req.user.name} accepted an invite and now leads ${team?.name}.`,
+      });
+    } catch (err) {
+      console.error("After accepting a team invite:", err);
+    }
+    res.json({ teamId, becameTeam });
+  }),
+);
+
+router.post(
+  "/invites/decline",
+  authenticate,
+  inviteRoute(async (req, res) => {
+    await declineInvite(prisma, req.body, req.user.id);
+    res.json({ success: true });
+  }),
+);
 
 router.get("/", authenticate, async (req, res) => {
   try {
@@ -1658,13 +1830,17 @@ router.delete("/:teamId/verify", authenticate, async (req, res) => {
 //   }
 // });
 
+// The community is the followers who aren't on the team itself. A leader may
+// still follow their own team, for their favorites on the home page.
+const notOnTeam = (teamId) => ({ teamMembers: { none: { teamId } } });
+
 router.get("/:teamId/community/members", authenticate, async (req, res) => {
   try {
     const { teamId } = req.params;
     if (!(await requireTeamAdmin(teamId, req, res))) return;
 
     const favs = await prisma.teamFavorite.findMany({
-      where: { teamId },
+      where: { teamId, user: notOnTeam(teamId) },
       include: {
         user: {
           select: {
@@ -1699,7 +1875,7 @@ router.get("/:teamId/community/directory", authenticate, async (req, res) => {
     if (!(await requireTeamAdmin(teamId, req, res))) return;
 
     const favs = await prisma.teamFavorite.findMany({
-      where: { teamId, user: { role: { not: "ADMIN" } } },
+      where: { teamId, user: { role: { not: "ADMIN" }, ...notOnTeam(teamId) } },
       orderBy: { createdAt: "desc" },
       take: 500,
       select: {
@@ -1752,7 +1928,7 @@ router.get("/:teamId/community", authenticate, async (req, res) => {
     }
 
     const favorites = await prisma.teamFavorite.findMany({
-      where: { teamId },
+      where: { teamId, user: notOnTeam(teamId) },
       include: {
         user: {
           select: {
@@ -2141,105 +2317,54 @@ router.delete("/:teamId", authenticate, async (req, res) => {
 
 // ─── Member Management ───────────────────────────────────────────────────────
 
-router.post("/:teamId/members", authenticate, async (req, res) => {
-  try {
+// Leaders and platform admins invite; the person joins by accepting.
+router.get(
+  "/:teamId/invites",
+  authenticate,
+  inviteRoute(async (req, res) => {
     const { teamId } = req.params;
-
     if (!(await requireTeamAdmin(teamId, req, res))) return;
+    res.json({ invites: await listTeamInvites(prisma, teamId) });
+  }),
+);
 
-    const { userIds } = req.body;
-
-    if (!Array.isArray(userIds) || userIds.length === 0) {
-      return res.status(400).json({
-        error: "userIds array is required",
-      });
-    }
-
-    const invitedUsers = await prisma.user.findMany({
-      where: { id: { in: userIds } },
-      select: { id: true, role: true },
+router.post(
+  "/:teamId/invites",
+  authenticate,
+  inviteRoute(async (req, res) => {
+    const { teamId } = req.params;
+    if (!(await requireTeamAdmin(teamId, req, res))) return;
+    const team = await prisma.team.findUnique({
+      where: { id: teamId },
+      select: { id: true, name: true },
     });
+    if (!team) return res.status(404).json({ error: "Team not found" });
 
-    const ineligible = invitedUsers.filter((u) => u.role !== "TEAM");
-
-    if (ineligible.length > 0 || invitedUsers.length !== userIds.length) {
-      return res.status(400).json({
-        error: "Only team accounts can be added as leaders",
-      });
-    }
-
-    // The upsert below rewrites the role of anyone already in the team, so
-    // re-adding the OWNER would demote them. Same rule as PATCH.
-    if (req.user.role !== "ADMIN") {
-      const owner = await prisma.teamMember.findFirst({
-        where: { teamId, userId: { in: userIds }, role: "OWNER" },
-        select: { userId: true },
-      });
-      if (owner) {
-        return res
-          .status(403)
-          .json({ error: "The team owner's role cannot be changed here" });
-      }
-    }
-
-    const members = await Promise.all(
-      userIds.map((userId) =>
-        prisma.teamMember.upsert({
-          where: {
-            teamId_userId: {
-              teamId,
-              userId,
-            },
-          },
-          update: {},
-          create: { teamId, userId },
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-                avatar: true,
-              },
-            },
-          },
-        }),
-      ),
-    );
-
-    const wallet = await prisma.teamWallet.findUnique({
-      where: {
-        teamId,
-      },
-    });
-
-    if (wallet) {
-      await syncWalletToMembers(teamId, wallet, userIds);
-    }
-
-    await broadcastTeamEvent(
-      "team_members_updated",
-      {
-        teamId,
-        members,
-      },
+    const created = await createInvites(prisma, {
       teamId,
-      req.user.id,
-      { membersOnly: true },
-    );
-    await bumpVersion("bounties");
-
-    res.status(201).json({
-      members,
+      inviter: req.user,
+      userIds: req.body?.userIds,
+      emails: req.body?.emails,
     });
-  } catch (err) {
-    console.error(err);
-
-    res.status(500).json({
-      error: "Failed to add team members",
+    await notifyInvited(team, req.user, created);
+    await notifyLeaders(teamId, req.user.id, {
+      title: `New invite to ${team.name}`,
+      body: `${req.user.nickname || req.user.name} invited ${created.length} ${created.length === 1 ? "person" : "people"} to lead ${team.name}. If you didn't expect this, cancel it on the team page.`,
     });
-  }
-});
+    res.status(201).json({ invites: await listTeamInvites(prisma, teamId) });
+  }),
+);
+
+router.delete(
+  "/:teamId/invites/:inviteId",
+  authenticate,
+  inviteRoute(async (req, res) => {
+    const { teamId, inviteId } = req.params;
+    if (!(await requireTeamAdmin(teamId, req, res))) return;
+    await revokeInvite(prisma, teamId, inviteId);
+    res.json({ success: true });
+  }),
+);
 
 router.patch("/:teamId/members/:userId", authenticate, async (req, res) => {
   try {

@@ -462,11 +462,6 @@ interface BountyContextType {
     },
   ) => Promise<Team>;
   deleteTeam: (id: string) => Promise<void>;
-  addTeamMembers: (
-    teamId: string,
-    userIds: string[],
-    role?: string,
-  ) => Promise<TeamMember[]>;
   updateTeamMemberRole: (
     teamId: string,
     userId: string,
@@ -603,7 +598,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
   const [bounties, setBounties] = useState<Bounty[]>([]);
-  const [bountiesLoading, setBountiesLoading] = useState(false);
+  // True from the start: the first load begins as soon as the app mounts.
+  const [bountiesLoading, setBountiesLoading] = useState(true);
   const [users, setUsers] = useState<User[]>([]);
   const [nonAdminUsers, setNonAdminUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
@@ -1823,12 +1819,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       return bountyApplications[bountyId];
     }
 
-    if (allApplications.length > 0) {
-      return allApplications.filter((app) => app.bountyId === bountyId);
-    }
-
-    fetchBountyApplications(bountyId);
-    return [];
+    // Called while rendering every row, so it must never start a request.
+    // Opening a bounty's applications fetches them in full.
+    return allApplications.filter((app) => app.bountyId === bountyId);
   };
 
   const fetchTeamBounties = async (
@@ -2499,35 +2492,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setTeams((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const addTeamMembers = async (
-    teamId: string,
-    userIds: string[],
-    role = "MEMBER",
-  ): Promise<TeamMember[]> => {
-    if (!currentUser) throw new Error("Unauthorized");
-    const res = await fetch(`${backendUrl}/api/teams/${teamId}/members`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ userIds, role }),
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || "Failed to add members");
-    const { members } = json;
-    setTeams((prev) =>
-      prev.map((t) => {
-        if (t.id !== teamId) return t;
-        const merged = [
-          ...t.members.filter(
-            (m) => !members.find((nm: TeamMember) => nm.userId === m.userId),
-          ),
-          ...members,
-        ];
-        return { ...t, members: merged };
-      }),
-    );
-    return members;
-  };
-
   const updateTeamMemberRole = async (
     teamId: string,
     userId: string,
@@ -2694,16 +2658,25 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             headers: { Authorization: `Bearer ${savedToken}` },
           });
 
-          if (!res.ok) throw new Error("Token invalid");
+          if (res.status === 401 || res.status === 404) {
+            localStorage.removeItem("authToken");
+            localStorage.removeItem("currentUser");
+            throw new Error("Token invalid");
+          }
+          if (!res.ok) throw new Error(`Sign-in check failed: ${res.status}`);
 
           const data = await res.json();
           setCurrentUser(data.user);
           localStorage.setItem("currentUser", JSON.stringify(data.user));
         } catch (error) {
           console.error("Token validation failed:", error);
-          localStorage.removeItem("authToken");
-          localStorage.removeItem("currentUser");
-          setCurrentUser(null);
+          // A busy or restarting backend is not a sign-out: keep the session
+          // unless the token itself was refused (cleared above).
+          let saved: User | null = null;
+          try {
+            saved = JSON.parse(localStorage.getItem("currentUser") ?? "null");
+          } catch {}
+          setCurrentUser(saved);
         }
       }
 
@@ -3349,6 +3322,30 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const bountiesListUrl = () =>
     `/api/bounties${listApplicableRef.current ? "/applicable" : ""}`;
 
+  // The bounty lists only answer 403 when this page believes in a role the
+  // backend no longer agrees with (switched in another tab, or changed by an
+  // admin). Ask who we are now; the route guards then do the rest.
+  const refreshSession = async () => {
+    try {
+      const res = await fetch(`${backendUrl}/auth/me`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.status === 401 || res.status === 404) {
+        localStorage.removeItem("authToken");
+        localStorage.removeItem("currentUser");
+        setCurrentUser(null);
+        return;
+      }
+      if (!res.ok) return;
+      const { user } = await res.json();
+      if (user.role === currentUser?.role) return;
+      setCurrentUser(user);
+      localStorage.setItem("currentUser", JSON.stringify(user));
+    } catch (error) {
+      console.error("Failed to refresh session:", error);
+    }
+  };
+
   const fetchBounties = async (
     reset = true,
     opts?: {
@@ -3367,6 +3364,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
     setBountiesLoading(true);
+    let failed = false;
     try {
       const page = reset ? 1 : bountiesPage;
 
@@ -3387,6 +3385,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         headers: getAuthHeaders(),
       });
 
+      if (res.status === 403) void refreshSession();
       if (!res.ok) throw new Error("Failed to fetch bounties");
 
       const data = await res.json();
@@ -3416,9 +3415,16 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           page * BOUNTIES_PER_PAGE < total,
       );
     } catch (error) {
+      failed = true;
       console.error("Failed to fetch bounties:", error);
     } finally {
-      if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      // Infinite scroll asks again as soon as loading ends, so after a failure
+      // wait a little instead of hammering a backend that is struggling.
+      const finish = () => {
+        if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      };
+      if (failed) setTimeout(finish, 5000);
+      else finish();
     }
   };
 
@@ -3434,6 +3440,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
     setBountiesLoading(true);
+    let failed = false;
     try {
       const resolvedChain = currentUser?.role === "ADMIN" ? "ALL" : "MAIN";
       const limit = 50;
@@ -3451,6 +3458,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch(`/api/bounties?${params}`, {
           headers: getAuthHeaders(),
         });
+        if (res.status === 403) void refreshSession();
         if (!res.ok) throw new Error("Failed to fetch bounties");
 
         const data = await res.json();
@@ -3480,10 +3488,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       setHasMoreBounties(false);
       return true;
     } catch (error) {
+      failed = true;
       console.error("Failed to fetch all bounties:", error);
       return false;
     } finally {
-      if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      const finish = () => {
+        if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      };
+      if (failed) setTimeout(finish, 5000);
+      else finish();
     }
   };
 
@@ -3501,6 +3514,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch(`/api/bounties/open?${params}`, {
         headers: getAuthHeaders(),
       });
+      if (res.status === 403) void refreshSession();
       if (!res.ok) throw new Error("Failed to fetch open bounties");
 
       const data = await res.json();
@@ -4559,7 +4573,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   /** Who is asking, by name. The payload lists every approver, requester included. */
   const requesterName = (round: RecoveryApproval, id: string) => {
     const person =
-      round.approvers.find((a) => a.id === id) ?? users.find((u) => u.id === id);
+      round.approvers.find((a) => a.id === id) ??
+      users.find((u) => u.id === id);
     const name = person?.nickname || person?.name;
     return name || `an unrecognised account (${id})`;
   };
@@ -4997,7 +5012,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         createTeam,
         updateTeam,
         deleteTeam,
-        addTeamMembers,
         updateTeamMemberRole,
         removeTeamMember,
         createTeamWallet,

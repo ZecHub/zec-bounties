@@ -61,10 +61,10 @@ test("validateBountyUpdate accepts a valid partial update", () => {
 });
 
 // ── Fix 3: a team admin cannot self-promote to OWNER ─────────────────────────
-test("isSettableMemberRole forbids OWNER and allows ADMIN/MEMBER", () => {
+test("isSettableMemberRole allows only ADMIN", () => {
   assert.equal(isSettableMemberRole("OWNER"), false);
   assert.equal(isSettableMemberRole("ADMIN"), true);
-  assert.equal(isSettableMemberRole("MEMBER"), true);
+  assert.equal(isSettableMemberRole("MEMBER"), false);
   assert.equal(isSettableMemberRole("owner"), false);
   assert.equal(isSettableMemberRole("SUPERADMIN"), false);
   assert.equal(isSettableMemberRole(undefined), false);

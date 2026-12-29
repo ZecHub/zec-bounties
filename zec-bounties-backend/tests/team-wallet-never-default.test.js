@@ -28,6 +28,14 @@ function loadRoutes(file, db) {
     express: { Router: () => router },
     "@prisma/client": { PrismaClient: function () { return db; } },
     "../prisma/client": db,
+    // The invite rules have their own tests
+    "../utils/teamInvites": {
+      acceptInvite: async (_db, _body, userId) => ({
+        teamId: "team-1",
+        member: { userId, role: "ADMIN" },
+        becameTeam: false,
+      }),
+    },
   };
   const filename = path.join(__dirname, "../routes", file);
   vm.runInNewContext(
@@ -100,16 +108,6 @@ function addMemberDb() {
       findUnique: async ({ where }) => members.find((m) => matches(m, where.teamId_userId)) ?? null,
       findFirst: async () => null,
       findMany: async () => members,
-      upsert: async ({ where, create }) => {
-        const k = where.teamId_userId;
-        const row = { role: "MEMBER", ...create };
-        if (!members.some((m) => m.userId === k.userId)) members.push(row);
-        return { ...row, user: { id: k.userId } };
-      },
-    },
-    user: {
-      findMany: async ({ where }) =>
-        where.id.in.map((id) => ({ id, role: "TEAM" })),
     },
     async $transaction(fn) {
       return fn({ zcashParams });
@@ -118,13 +116,11 @@ function addMemberDb() {
   return db;
 }
 
-test("adding a member gives them a team wallet copy that is not their default", async () => {
+test("joining a team gives a team wallet copy that is not their default", async () => {
   const db = addMemberDb();
   const call = loadRoutes("teams.js", db);
-  const res = await call("post /:teamId/members", {
-    params: { teamId: "team-1" },
-    body: { userIds: ["newbie"] },
-    user: { id: "owner", role: "TEAM" },
+  const res = await call("post /invites/accept", {
+    user: { id: "newbie", role: "TEAM" },
   });
   assert.ok(res.statusCode < 400, JSON.stringify(res.body));
   const copy = db.wallets.find((w) => w.ownerId === "newbie" && w.teamId === "team-1");
@@ -136,10 +132,8 @@ test("adding a member gives them a team wallet copy that is not their default", 
 test("a team copy an older version made default goes back to a personal wallet", async () => {
   const db = addMemberDb();
   const call = loadRoutes("teams.js", db);
-  await call("post /:teamId/members", {
-    params: { teamId: "team-1" },
-    body: { userIds: ["old"] },
-    user: { id: "owner", role: "TEAM" },
+  await call("post /invites/accept", {
+    user: { id: "old", role: "TEAM" },
   });
   assert.equal(db.wallets.find((w) => w.id === 2).isDefault, false);
   assert.equal(db.wallets.find((w) => w.id === 3).isDefault, true);

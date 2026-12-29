@@ -103,6 +103,7 @@ function loadRoutes(prisma) {
     // teams.js module scope, so it must be a constructable stub.
     "../helpers/recoveryOtp": { OtpStore: function () {} },
     "../utils/recoveryApprovals": {},
+    "../utils/teamInvites": {},
     "../utils/payoutAudit": { appendAudit: noOp },
   };
   for (const name of ["Seed", "Balance", "Addresses", "QuickSend", "Transactions", "Rescan", "Sync", "RecoveryInfo"]) {

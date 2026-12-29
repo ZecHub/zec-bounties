@@ -10,6 +10,7 @@ import {
   clearGithubLoginState,
   readGithubLoginState,
 } from "@/lib/githubLogin";
+import { readInviteToken } from "@/lib/team-invites";
 
 export default function GithubCallback() {
   const { setCurrentUser } = useBounty();
@@ -75,7 +76,9 @@ export default function GithubCallback() {
           searchParams.get("provider") === "discord" ? "discord" : "github",
         );
         setCurrentUser(user);
-        router.push(user.role === "ADMIN" ? "/admin" : "/home");
+        // Came from an emailed team invite: go back and answer it
+        if (readInviteToken()) router.push("/team-invites");
+        else router.push(user.role === "ADMIN" ? "/admin" : "/home");
       })
       .catch((error) => {
         clearGithubLoginState();

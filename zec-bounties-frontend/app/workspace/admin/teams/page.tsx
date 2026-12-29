@@ -70,6 +70,7 @@ import { format } from "date-fns";
 import { TeamBanner } from "@/workspace/components/teams/team-banner";
 import { CreateTeamPanel } from "@/workspace/components/teams/create-team-panel";
 import { QRCodeSVG } from "qrcode.react";
+import { TeamInvites } from "@/workspace/components/teams/team-invites";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -861,176 +862,6 @@ function TeamFormModal({
   );
 }
 
-// ── Add Members Modal ─────────────────────────────────────────────────────────
-
-function AddMembersModal({
-  open,
-  onOpenChange,
-  team,
-  onSuccess,
-}: {
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-  team: Team;
-  onSuccess: (members: TeamMember[]) => void;
-}) {
-  const { api } = useTeamsApi();
-  const { users } = useBounty();
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [role, setRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
-  const [loading, setLoading] = useState(false);
-  const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    if (!open) {
-      setSelectedIds([]);
-      setSearch("");
-      setRole("MEMBER");
-    }
-  }, [open]);
-
-  const currentMemberIds = team.members.map((m) => m.userId);
-  const available = users.filter(
-    (u: any) =>
-      !currentMemberIds.includes(u.id) &&
-      (u.name.toLowerCase().includes(search.toLowerCase()) ||
-        u.email.toLowerCase().includes(search.toLowerCase())),
-  );
-
-  const toggle = (id: string) =>
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-
-  const handleAdd = async () => {
-    if (selectedIds.length === 0)
-      return toast.error("Select at least one user");
-    setLoading(true);
-    try {
-      const { members } = await api<{ members: TeamMember[] }>(
-        `/${team.id}/members`,
-        {
-          method: "POST",
-          body: JSON.stringify({ userIds: selectedIds, role }),
-        },
-      );
-      toast.success(`Added ${members.length} member(s)`);
-      onSuccess(members);
-      onOpenChange(false);
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-lg rounded-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <UserPlus className="h-5 w-5" />
-            Add Members to {team.name}
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-4 py-2">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              placeholder="Search users..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="flex-1"
-            />
-            <Select value={role} onValueChange={(v) => setRole(v as any)}>
-              <SelectTrigger className="w-full sm:w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="MEMBER">Member</SelectItem>
-                <SelectItem value="ADMIN">Admin</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="border rounded-lg divide-y max-h-56 sm:max-h-64 overflow-y-auto">
-            {available.length === 0 ? (
-              <div className="p-4 text-center text-sm text-muted-foreground">
-                {search
-                  ? "No users match your search"
-                  : "All users are already members"}
-              </div>
-            ) : (
-              available.map((user: any) => {
-                const selected = selectedIds.includes(user.id);
-                return (
-                  <button
-                    key={user.id}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors ${
-                      selected ? "bg-primary/5" : "hover:bg-muted/50"
-                    }`}
-                    onClick={() => toggle(user.id)}
-                  >
-                    <div
-                      className={`h-4 w-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                        selected ? "bg-primary border-primary" : "border-border"
-                      }`}
-                    >
-                      {selected && (
-                        <Check className="h-2.5 w-2.5 text-primary-foreground" />
-                      )}
-                    </div>
-                    <Avatar className="h-7 w-7 shrink-0">
-                      <AvatarImage src={user.avatar} />
-                      <AvatarFallback className="text-[10px]">
-                        {user.name?.[0] ?? "?"}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">
-                        {user.name}
-                      </div>
-                      <div className="text-xs text-muted-foreground truncate">
-                        {user.email}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {selectedIds.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {selectedIds.length} user{selectedIds.length > 1 ? "s" : ""}{" "}
-              selected
-            </p>
-          )}
-        </div>
-
-        <DialogFooter className="flex-row gap-2 sm:flex-row">
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={loading}
-            className="flex-1 sm:flex-none"
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleAdd}
-            disabled={loading || selectedIds.length === 0}
-            className="flex-1 sm:flex-none"
-          >
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            Add {selectedIds.length > 0 ? `(${selectedIds.length})` : "Members"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 // ── Team Wallet Modal ─────────────────────────────────────────────────────────
 
 function TeamWalletModal({
@@ -1264,11 +1095,9 @@ function TeamDetailPanel({
   onBack?: () => void;
 }) {
   const { api } = useTeamsApi();
-  const [addMembersOpen, setAddMembersOpen] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deletingMember, setDeletingMember] = useState<string | null>(null);
-  const [updatingRole, setUpdatingRole] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [tab, setTab] = useState<"overview" | "members">("overview");
@@ -1286,27 +1115,6 @@ function TeamDetailPanel({
       toast.error(err.message);
     } finally {
       setDeletingMember(null);
-    }
-  };
-
-  const handleRoleChange = async (userId: string, role: TeamMember["role"]) => {
-    setUpdatingRole(userId);
-    try {
-      await api(`/${team.id}/members/${userId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ role }),
-      });
-      onUpdate({
-        ...team,
-        members: team.members.map((m) =>
-          m.userId === userId ? { ...m, role } : m,
-        ),
-      });
-      toast.success("Role updated");
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setUpdatingRole(null);
     }
   };
 
@@ -1409,8 +1217,8 @@ function TeamDetailPanel({
                 <DropdownMenuItem onClick={() => setEditOpen(true)}>
                   <Edit2 className="h-4 w-4 mr-2" /> Edit Team
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setAddMembersOpen(true)}>
-                  <UserPlus className="h-4 w-4 mr-2" /> Add Members
+                <DropdownMenuItem onClick={() => setTab("members")}>
+                  <UserPlus className="h-4 w-4 mr-2" /> Invite leaders
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setWalletOpen(true)}>
                   <Wallet className="h-4 w-4 mr-2" />
@@ -1442,7 +1250,7 @@ function TeamDetailPanel({
           </h2>
           <p className="text-sm text-muted-foreground">
             {team.members.length}{" "}
-            {team.members.length === 1 ? "member" : "members"}
+            {team.members.length === 1 ? "leader" : "leaders"}
           </p>
         </div>
       </div>
@@ -1452,7 +1260,7 @@ function TeamDetailPanel({
         {(
           [
             { id: "overview", label: "Overview" },
-            { id: "members", label: `Members (${team.members.length})` },
+            { id: "members", label: `Leaders (${team.members.length})` },
           ] as const
         ).map((t) => (
           <button
@@ -1482,22 +1290,18 @@ function TeamDetailPanel({
         <div>
           <div className="flex items-center justify-between px-4 pt-4 pb-2">
             <h3 className="text-sm font-semibold">
-              Members ({team.members.length})
+              Leaders ({team.members.length})
             </h3>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs gap-1"
-              onClick={() => setAddMembersOpen(true)}
-            >
-              <UserPlus className="h-3 w-3" /> Add
-            </Button>
+          </div>
+
+          <div className="px-4">
+            <TeamInvites team={team} />
           </div>
 
           <div className="divide-y">
             {team.members.length === 0 ? (
               <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-                No members yet
+                No leaders yet
               </div>
             ) : (
               team.members.map((member) => (
@@ -1525,31 +1329,6 @@ function TeamDetailPanel({
 
                   {member.role !== "OWNER" && (
                     <div className="flex items-center gap-1 shrink-0">
-                      <div className="hidden sm:block">
-                        <Select
-                          value={member.role}
-                          onValueChange={(v) =>
-                            handleRoleChange(
-                              member.userId,
-                              v as TeamMember["role"],
-                            )
-                          }
-                          disabled={updatingRole === member.userId}
-                        >
-                          <SelectTrigger className="h-7 w-24 text-xs">
-                            {updatingRole === member.userId ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <SelectValue />
-                            )}
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="ADMIN">Admin</SelectItem>
-                            <SelectItem value="MEMBER">Member</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
                       <Button
                         variant="ghost"
                         size="icon"
@@ -1578,23 +1357,6 @@ function TeamDetailPanel({
         onOpenChange={setEditOpen}
         team={team}
         onSuccess={onUpdate}
-      />
-
-      <AddMembersModal
-        open={addMembersOpen}
-        onOpenChange={setAddMembersOpen}
-        team={team}
-        onSuccess={(newMembers) =>
-          onUpdate({
-            ...team,
-            members: [
-              ...team.members.filter(
-                (m) => !newMembers.find((nm) => nm.userId === m.userId),
-              ),
-              ...newMembers,
-            ],
-          })
-        }
       />
 
       <TeamWalletModal
