@@ -14,6 +14,7 @@ const {
 const {
   PAYOUT_THRESHOLD,
   isApprover,
+  getEligibleApprovers,
   getColleagueApprovers,
   notifyApprovers,
 } = require("../utils/payoutProposals");
@@ -57,11 +58,21 @@ async function requireApprover(user) {
     throw httpError(403, "Only payout approvers can register passkeys");
 }
 
-// Whose pending keys this user may veto. Global admins vet everyone. A team owner/admin
-// vets their own teams' approvers but not global admins: anyone can create a team, and
-// a global admin's key also approves platform payouts. Admins vet each other.
+// Whose pending keys this user may veto: approvers they share a pool with. A team
+// leader can't veto a global admin who also leads their team, because that key
+// approves the admin's own platform payouts too. Other admins can.
 async function vetoableIds(user) {
-  return getColleagueApprovers(prisma, user);
+  const colleagues = await getColleagueApprovers(prisma, user);
+  if (user.role === "ADMIN") return colleagues;
+  const admins = new Set(await getEligibleApprovers(prisma, null));
+  return colleagues.filter((id) => !admins.has(id));
+}
+
+// The reverse: who may veto this user's keys, and so hears about them.
+async function vetoerIds(user) {
+  if (user.role !== "ADMIN") return getColleagueApprovers(prisma, user);
+  const admins = await getEligibleApprovers(prisma, null);
+  return admins.filter((id) => id !== user.id);
 }
 
 // My keys, plus other approvers' still-pending keys (so you can veto a suspicious one)
@@ -164,7 +175,7 @@ router.post(
       return k;
     });
 
-    const colleagues = await getColleagueApprovers(prisma, req.user);
+    const colleagues = await vetoerIds(req.user);
     await notifyApprovers(prisma, colleagues, {
       subject: "New payout approver passkey",
       text: `${who(req.user)} registered a passkey for payout approvals. It activates ${activatesAt.toISOString()}. If you don't recognise this, revoke it from the payouts panel before then.`,
@@ -211,7 +222,7 @@ router.delete(
       });
     });
 
-    const colleagues = await getColleagueApprovers(prisma, key.user);
+    const colleagues = await vetoerIds(key.user);
     await notifyApprovers(
       prisma,
       colleagues.filter((id) => id !== req.user.id),

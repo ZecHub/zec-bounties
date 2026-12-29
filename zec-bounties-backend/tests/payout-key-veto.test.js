@@ -16,6 +16,7 @@ const stub = (relative, exports) => {
 let users;
 let members;
 let keys;
+let mailed;
 
 const matches = (row, where = {}) =>
   Object.entries(where).every(([key, cond]) => {
@@ -62,12 +63,13 @@ stub("middleware/auth.js", {
 });
 stub("utils/payoutAudit.js", { appendAudit: async () => {} });
 stub("utils/bountyHelpers.js", {
-  sendMailIfEnabled: async () => {},
+  sendMailIfEnabled: async ({ to }) => mailed.push(to),
   sendPushToOptedIn: async () => {},
 });
 
 const express = require("express");
 const router = require("../routes/payoutKeys.routes");
+const { getEligibleApprovers } = require("../utils/payoutProposals");
 
 // ─── Harness ───────────────────────────────────────────────────────────────
 
@@ -88,6 +90,7 @@ after(() => server.close());
 
 beforeEach(() => {
   const soon = new Date(Date.now() + 72 * 3600 * 1000);
+  mailed = [];
   users = [
     { id: "admin1", role: "ADMIN", name: "Admin One" },
     { id: "admin2", role: "ADMIN", name: "Admin Two" },
@@ -171,5 +174,51 @@ describe("only a team's owners and admins hold payout control", () => {
     const res = await call("DELETE", "/k-plain", "tadmin1");
     assert.equal(res.status, 403);
     assert.equal(revoked("k-plain"), false);
+  });
+});
+
+describe("a platform admin who is also a team leader", () => {
+  beforeEach(() => {
+    users.push({ id: "admin3", role: "ADMIN", name: "Admin Three" });
+    users.forEach((u) => (u.email = u.id));
+    members.push({ teamId: "t1", userId: "admin2", role: "ADMIN" });
+  });
+
+  it("approves that team's payouts, and no other team's", async () => {
+    assert.deepEqual(await getEligibleApprovers(prisma, "t1"), [
+      "owner1",
+      "tadmin1",
+      "admin2",
+    ]);
+    assert.deepEqual(await getEligibleApprovers(prisma, "t-new"), ["mallory"]);
+  });
+
+  it("doesn't approve when only a plain MEMBER", async () => {
+    members.find((m) => m.userId === "admin2").role = "MEMBER";
+    assert.deepEqual(await getEligibleApprovers(prisma, "t1"), [
+      "owner1",
+      "tadmin1",
+    ]);
+  });
+
+  it("can't have their pending key seen or revoked by the team's leaders", async () => {
+    const listed = await call("GET", "/", "owner1");
+    assert.deepEqual(listed.body.pending.map((k) => k.id), ["k-tadmin1"]);
+    assert.equal((await call("DELETE", "/k-admin2", "owner1")).status, 403);
+    assert.equal(revoked("k-admin2"), false);
+  });
+
+  it("can have it revoked by another platform admin, and only admins are told", async () => {
+    assert.equal((await call("DELETE", "/k-admin2", "admin1")).status, 200);
+    assert.equal(revoked("k-admin2"), true);
+    assert.deepEqual(mailed, ["admin3"]);
+  });
+
+  it("can revoke a fellow leader's pending key; other admins can't", async () => {
+    assert.equal((await call("DELETE", "/k-tadmin1", "admin1")).status, 403);
+    assert.equal(revoked("k-tadmin1"), false);
+    assert.equal((await call("DELETE", "/k-tadmin1", "admin2")).status, 200);
+    assert.equal(revoked("k-tadmin1"), true);
+    assert.deepEqual(mailed, ["owner1"]);
   });
 });

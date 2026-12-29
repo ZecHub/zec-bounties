@@ -167,7 +167,7 @@ export default function MarketplacePage() {
       // This cancels a full load in progress, so let it start again afterwards
       defragLoadStarted.current = false;
       fetchBounties(true, serverUser ? { user: serverUser } : { user: "" });
-    }, 250);
+    }, serverUser ? 250 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverUser]);
@@ -250,7 +250,10 @@ export default function MarketplacePage() {
     if (!hasMoreBounties || bountiesLoading || defragLoadStarted.current)
       return;
     defragLoadStarted.current = true;
-    loadAllBounties();
+    void loadAllBounties().then((loaded) => {
+      // Let it try again rather than leave the spinner up for good
+      if (!loaded) defragLoadStarted.current = false;
+    });
   }, [needsAllBounties, hasMoreBounties, bountiesLoading, loadAllBounties]);
 
   const openBounty = (bounty: Bounty) => {
@@ -672,7 +675,16 @@ export default function MarketplacePage() {
               </div>
             )}
 
-            {viewMode === "defrag" ? (
+            {filteredBounties.length === 0 &&
+            (bountiesLoading || hasMoreBounties) ? (
+              <div
+                role="status"
+                className="flex flex-col items-center justify-center py-20"
+              >
+                <Loader2 className="mb-4 h-8 w-8 animate-spin text-primary" />
+                <p className="text-muted-foreground">Loading bounties...</p>
+              </div>
+            ) : viewMode === "defrag" ? (
               filteredBounties.length === 0 ? (
                 <div className="text-center py-20 border rounded-xl bg-muted/20">
                   <p className="text-muted-foreground">
@@ -842,11 +854,6 @@ export default function MarketplacePage() {
                   />
                 ))}
               </div>
-            ) : bountiesLoading ? (
-              <div className="flex flex-col items-center justify-center py-20">
-                <Loader2 className="mb-4 h-8 w-8 animate-spin text-primary" />
-                <p className="text-muted-foreground">Loading bounties...</p>
-              </div>
             ) : (
               <div className="text-center py-20 border rounded-xl bg-muted/20">
                 <p className="text-muted-foreground">
@@ -862,7 +869,7 @@ export default function MarketplacePage() {
                 ref={loadMoreSentinelRef}
                 className="pt-8 flex justify-center text-xs text-muted-foreground"
               >
-                {bountiesLoading && (
+                {bountiesLoading && filteredBounties.length > 0 && (
                   <span className="flex items-center gap-2">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading more…

@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { ArrowLeft, Loader2, Plus, UserPlus, X, Info } from "lucide-react";
 import { confirmedTotal, fmt } from "@/lib/utils";
 import { TeamBanner } from "@/components/teams/team-banner";
+import { TeamInvites } from "@/components/teams/team-invites";
 import { NymSendingBanner } from "@/components/nym-sending-indicator";
 import {
   Table,
@@ -112,14 +113,14 @@ type Tab =
   | "Overview"
   | "Bounty program"
   | "Community"
-  | "Members"
+  | "Team Leaders"
   | "Treasury"
   | "Settings";
 const TABS: Tab[] = [
   "Overview",
   "Bounty program",
   "Community",
-  "Members",
+  "Team Leaders",
   "Treasury",
   "Settings",
 ];
@@ -428,7 +429,7 @@ export default function TeamConsolePage() {
             canManage={canManage}
           />
         )}
-        {activeTab === "Members" && (
+        {activeTab === "Team Leaders" && (
           <MembersTab team={team} canManage={canManage} />
         )}
         {activeTab === "Community" && <CommunityTab team={team} />}
@@ -966,7 +967,7 @@ function OverviewTab({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 imd:grid-cols-4">
-        <StatCard label="Members" value={String(team.members.length)} />
+        <StatCard label="Leaders" value={String(team.members.length)} />
         <StatCard label="Active bounties" value={String(active)} />
         <StatCard label="Paid out" value={formatZec(totalPaid)} />
         <StatCard
@@ -1941,52 +1942,18 @@ function TeamActivityFeed({
 }
 
 function MembersTab({ team, canManage }: { team: Team; canManage: boolean }) {
-  const { addTeamMembers, removeTeamMember, users, fetchUsers } = useBounty();
-  const [showInvite, setShowInvite] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState("");
-  const [inviteRole, setInviteRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
-  const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  const memberIds = new Set(team.members.map((m) => m.userId));
-  const candidates = users.filter(
-    (u) => (u.role === "TEAM" || u.role === "ADMIN") && !memberIds.has(u.id),
-  );
-
-  const handleInvite = async () => {
-    if (!selectedUserId) return;
-    setSubmitting(true);
-    try {
-      await addTeamMembers(team.id, [selectedUserId], inviteRole);
-      setShowInvite(false);
-      setSelectedUserId("");
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const { removeTeamMember } = useBounty();
 
   return (
     <div>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-muted-foreground">
           {team.members.length}{" "}
-          {team.members.length === 1 ? "member" : "members"}
+          {team.members.length === 1 ? "leader" : "leaders"}
         </h2>
-        {canManage && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowInvite(true)}
-          >
-            <UserPlus className="mr-1.5 h-4 w-4" /> Invite member
-          </Button>
-        )}
       </div>
+
+      {canManage && <TeamInvites team={team} />}
 
       <div className="divide-y rounded-xl border bg-card">
         {team.members.map((member: TeamMember) => (
@@ -2034,63 +2001,6 @@ function MembersTab({ team, canManage }: { team: Team; canManage: boolean }) {
           </div>
         ))}
       </div>
-
-      <Dialog open={showInvite} onOpenChange={setShowInvite}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Invite member</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-user" className="text-xs">
-                User
-              </Label>
-              <select
-                id="invite-user"
-                value={selectedUserId}
-                onChange={(e) => setSelectedUserId(e.target.value)}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:border-primary"
-              >
-                <option value="">Select a user...</option>
-                {candidates.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name || u.email}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-role" className="text-xs">
-                Role
-              </Label>
-              <select
-                id="invite-role"
-                value={inviteRole}
-                onChange={(e) =>
-                  setInviteRole(e.target.value as "ADMIN" | "MEMBER")
-                }
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:border-primary"
-              >
-                <option value="MEMBER">Member</option>
-                <option value="ADMIN">Admin</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-2 flex justify-end gap-3">
-            <Button variant="outline" onClick={() => setShowInvite(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleInvite}
-              disabled={!selectedUserId || submitting}
-            >
-              {submitting ? "Inviting..." : "Invite"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

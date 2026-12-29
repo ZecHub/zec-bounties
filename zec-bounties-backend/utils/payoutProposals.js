@@ -37,7 +37,8 @@ const itemFor = (round, bountyId) =>
   itemsOf(round).find((i) => i.bountyId === bountyId);
 
 // userIds with payout control. Platform rounds (no team): global admins.
-// Team rounds: that team's leaders only. Platform admins are NOT included.
+// Team rounds: that team's leaders only. A platform admin counts when they are one
+// of those leaders, never for being an admin.
 async function getEligibleApprovers(db, teamId) {
   if (!teamId) {
     const admins = await db.user.findMany({
@@ -47,11 +48,7 @@ async function getEligibleApprovers(db, teamId) {
     return admins.map((a) => a.id);
   }
   const members = await db.teamMember.findMany({
-    where: {
-      teamId,
-      role: { in: TEAM_APPROVER_ROLES },
-      user: { role: { not: "ADMIN" } },
-    },
+    where: { teamId, role: { in: TEAM_APPROVER_ROLES } },
     select: { userId: true },
   });
   return members.map((m) => m.userId);
@@ -66,10 +63,11 @@ async function isApprover(db, user) {
   return Boolean(m);
 }
 
-// Everyone whose payouts this user's approver status touches (for notices and key vetoes).
+// Everyone who shares an approver pool with this user. Who may veto whose key is
+// narrower, see payoutKeys.routes.js.
 async function getColleagueApprovers(db, user) {
   const set = new Set();
-  // Global admins share the platform pool with each other only
+  // Global admins share the platform pool with each other
   if (user.role === "ADMIN") {
     const admins = await db.user.findMany({
       where: { role: "ADMIN" },

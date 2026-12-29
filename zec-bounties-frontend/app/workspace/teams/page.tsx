@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useBounty } from "@/workspace/lib/bounty-context";
 import type { Team } from "@/workspace/lib/types";
 import { TeamNavbar } from "@/workspace/components/layout/teams/navbar";
+import { MyTeamInvites } from "@/workspace/components/teams/my-team-invites";
 import { Button } from "@/workspace/components/ui/button";
 import { Badge } from "@/workspace/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/workspace/components/ui/avatar";
@@ -166,6 +167,8 @@ export default function TeamsPage() {
             <Plus className="mr-2 h-4 w-4" /> New team
           </Button>
         </div>
+
+        <MyTeamInvites className="mb-10" />
 
         {teams.length > 0 && (
           <div className="mb-10 grid grid-cols-2 gap-3 imd:grid-cols-4">

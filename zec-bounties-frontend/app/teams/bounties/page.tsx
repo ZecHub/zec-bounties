@@ -42,7 +42,10 @@ export default function TeamBountiesPage() {
 
   useEffect(() => {
     fetchBounties(true);
-  }, [fetchBounties]);
+    // fetchBounties is a new function on every render: listing it here would
+    // refetch forever.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const teamBounties = useMemo(() => {
     const normalized = query.trim().toLowerCase();

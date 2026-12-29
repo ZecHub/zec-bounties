@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 
 interface InboxNotification {
   id: string;
+  type: string;
   title: string;
   body: string;
   bountyId: string | null;
@@ -113,6 +114,8 @@ export function NotificationsInbox({ fullWidth = false }: { fullWidth?: boolean 
     }
     setOpen(false);
     if (item.bountyId) router.push(`/bounty/${item.bountyId}`);
+    else if (item.type === "TEAM_INVITE") router.push("/team-invites");
+    else if (item.type === "TEAM_LEADERS") router.push("/teams");
   };
 
   if (!currentUser) return null;

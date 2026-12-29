@@ -68,8 +68,9 @@ function httpError(status, message) {
   return e;
 }
 
-// Only a team's leaders (OWNER and ADMIN) approve a seed recovery, the same
-// pool that approves payouts. A plain MEMBER does not.
+// Only a team's leaders (OWNER and ADMIN) approve a seed recovery. A plain
+// MEMBER does not. Unlike payouts, neither does a platform admin who leads the
+// team: this reveals the whole wallet.
 const RECOVERY_APPROVER_ROLES = ["OWNER", "ADMIN"];
 
 async function getEligibleApproverIds(db, teamId) {

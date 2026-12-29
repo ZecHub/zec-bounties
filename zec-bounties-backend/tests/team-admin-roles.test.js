@@ -99,10 +99,9 @@ async function callRoute(role, routeKey, body = {}) {
   return { res, writes };
 }
 
-test("a plain MEMBER cannot add team members", async () => {
-  const { res, writes } = await callRoute("MEMBER", "post /:teamId/members", {
-    userId: "u2",
-    role: "MEMBER",
+test("a plain MEMBER cannot invite people to the team", async () => {
+  const { res, writes } = await callRoute("MEMBER", "post /:teamId/invites", {
+    userIds: ["u2"],
   });
   assert.equal(res.statusCode, 403);
   assert.deepEqual(writes, []);

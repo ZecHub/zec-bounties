@@ -38,6 +38,7 @@ import { Label } from "@/workspace/components/ui/label";
 import { ArrowLeft, Loader2, Plus, UserPlus, X, Info } from "lucide-react";
 import { confirmedTotal, fmt } from "@/workspace/lib/utils";
 import { TeamBanner } from "@/workspace/components/teams/team-banner";
+import { TeamInvites } from "@/workspace/components/teams/team-invites";
 import { NymSendingBanner } from "@/workspace/components/nym-sending-indicator";
 import {
   Table,
@@ -2503,34 +2504,7 @@ function PasskeyActivityTab({ team }: { team: Team }) {
 }
 
 function LeadersTab({ team, canManage }: { team: Team; canManage: boolean }) {
-  const { addTeamMembers, removeTeamMember, users, fetchUsers } = useBounty();
-  const [showInvite, setShowInvite] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState("");
-  const [inviteRole, setInviteRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
-  const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    fetchUsers();
-  }, []);
-
-  const memberIds = new Set(team.members.map((m) => m.userId));
-  const candidates = users.filter(
-    (u) => (u.role === "TEAM" || u.role === "ADMIN") && !memberIds.has(u.id),
-  );
-
-  const handleInvite = async () => {
-    if (!selectedUserId) return;
-    setSubmitting(true);
-    try {
-      await addTeamMembers(team.id, [selectedUserId], inviteRole);
-      setShowInvite(false);
-      setSelectedUserId("");
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const { removeTeamMember } = useBounty();
 
   return (
     <div>
@@ -2539,16 +2513,9 @@ function LeadersTab({ team, canManage }: { team: Team; canManage: boolean }) {
           {team.members.length}{" "}
           {team.members.length === 1 ? "leader" : "leaders"}
         </h2>
-        {canManage && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowInvite(true)}
-          >
-            <UserPlus className="mr-1.5 h-4 w-4" /> Invite leader
-          </Button>
-        )}
       </div>
+
+      {canManage && <TeamInvites team={team} />}
 
       <div className="divide-y rounded-xl border bg-card">
         {team.members.map((member: TeamMember) => (
@@ -2596,63 +2563,6 @@ function LeadersTab({ team, canManage }: { team: Team; canManage: boolean }) {
           </div>
         ))}
       </div>
-
-      <Dialog open={showInvite} onOpenChange={setShowInvite}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Invite member</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-user" className="text-xs">
-                User
-              </Label>
-              <select
-                id="invite-user"
-                value={selectedUserId}
-                onChange={(e) => setSelectedUserId(e.target.value)}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:border-primary"
-              >
-                <option value="">Select a user...</option>
-                {candidates.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name || u.email}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="invite-role" className="text-xs">
-                Role
-              </Label>
-              <select
-                id="invite-role"
-                value={inviteRole}
-                onChange={(e) =>
-                  setInviteRole(e.target.value as "ADMIN" | "MEMBER")
-                }
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:border-primary"
-              >
-                <option value="MEMBER">Member</option>
-                <option value="ADMIN">Admin</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-2 flex justify-end gap-3">
-            <Button variant="outline" onClick={() => setShowInvite(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleInvite}
-              disabled={!selectedUserId || submitting}
-            >
-              {submitting ? "Inviting..." : "Invite"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
