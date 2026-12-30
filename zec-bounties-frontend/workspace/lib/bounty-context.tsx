@@ -3525,6 +3525,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     const requestId = ++openReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
     setOpenBountiesLoading(true);
+    let failed = false;
     try {
       const page = reset ? 1 : openPageRef.current;
       const params = new URLSearchParams({
@@ -3557,9 +3558,16 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           page * BOUNTIES_PER_PAGE < total,
       );
     } catch (error) {
+      failed = true;
       console.error("Failed to fetch open bounties:", error);
     } finally {
-      if (requestId === openReqId.current) setOpenBountiesLoading(false);
+      // The board asks again as soon as loading ends, so wait after a failure
+      // here too, as fetchBounties does.
+      const finish = () => {
+        if (requestId === openReqId.current) setOpenBountiesLoading(false);
+      };
+      if (failed) setTimeout(finish, 5000);
+      else finish();
     }
   };
 
