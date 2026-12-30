@@ -40,7 +40,8 @@ test("task-access changes remain effective alongside bounty status events", asyn
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   api.broadcast("bounty_updated", api.change("sync-1", "IN_REVIEW"));
-  await expect(column(page, "In Review").getByText("Status bounty 1", { exact: true })).toBeVisible();
+  await column(page, "In Review").click();
+  await expect(page.getByText("Status bounty 1", { exact: true })).toBeVisible();
   await expect(create).toHaveAttribute("title", "An admin has disabled task creation for your account");
 
   api.broadcast("user_task_access_changed", { userId: hunter.id, canCreateTasks: true });

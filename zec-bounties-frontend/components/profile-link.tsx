@@ -6,6 +6,7 @@ import { profileHref } from "@/lib/profileHref";
 
 type ProfileUser = {
   id?: string | null;
+  name?: string | null;
   nickname?: string | null;
 };
 
@@ -28,6 +29,7 @@ export function ProfileLink({
     <Link
       href={profileHref({
         id: user.id,
+        name: user.name,
         nickname: user.nickname,
       })}
       title="View profile"

@@ -60,6 +60,7 @@ export function AdminBountyModal({
     bountyAmount: 0,
     timeToComplete: new Date(),
     category: "",
+    difficulty: "EASY",
     targetRepo: "",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -121,6 +122,7 @@ export function AdminBountyModal({
         bountyAmount: 0,
         timeToComplete: new Date(),
         category: "",
+        difficulty: "EASY",
         targetRepo: "",
       });
       setAssigneeSearch("");
@@ -231,7 +233,16 @@ export function AdminBountyModal({
               </div>
               <div className="grid min-w-0 gap-2">
                 <Label htmlFor="admin-difficulty">Difficulty</Label>
-                <Select required>
+                <Select
+                  required
+                  value={formData.difficulty ?? "EASY"}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      difficulty: value as BountyFormData["difficulty"],
+                    }))
+                  }
+                >
                   <SelectTrigger
                     id="admin-difficulty"
                     className="w-full min-w-0"
@@ -239,9 +250,9 @@ export function AdminBountyModal({
                     <SelectValue placeholder="Select" className="truncate" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Easy">Easy</SelectItem>
-                    <SelectItem value="Medium">Medium</SelectItem>
-                    <SelectItem value="Hard">Hard</SelectItem>
+                    <SelectItem value="EASY">Easy</SelectItem>
+                    <SelectItem value="MEDIUM">Medium</SelectItem>
+                    <SelectItem value="HARD">Hard</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

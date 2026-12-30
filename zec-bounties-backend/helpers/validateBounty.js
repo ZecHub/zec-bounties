@@ -13,6 +13,7 @@ const TITLE_MIN = 3;
 const TITLE_MAX = 200;
 const DESC_MIN = 10;
 const DESC_MAX = 10000;
+const DIFFICULTIES = Object.freeze(["EASY", "MEDIUM", "HARD"]);
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,10 @@ function isValidFutureDate(value) {
   return !isNaN(d.getTime()) && d.getTime() > Date.now();
 }
 
+function isValidDifficulty(value) {
+  return typeof value === "string" && DIFFICULTIES.includes(value);
+}
+
 // ─── Create validation ──────────────────────────────────────────────────────
 
 function validateBountyCreate({
@@ -45,6 +50,7 @@ function validateBountyCreate({
   description,
   bountyAmount,
   timeToComplete,
+  difficulty,
 }) {
   // Title
   if (!isNonEmptyString(title)) {
@@ -105,6 +111,13 @@ function validateBountyCreate({
     return {
       valid: false,
       error: "Completion deadline must be a valid future date",
+    };
+  }
+
+  if (difficulty !== undefined && !isValidDifficulty(difficulty)) {
+    return {
+      valid: false,
+      error: `Difficulty must be one of ${DIFFICULTIES.join(", ")}`,
     };
   }
 
@@ -174,6 +187,13 @@ function validateBountyUpdate(body) {
     }
   }
 
+  if (body.difficulty !== undefined && !isValidDifficulty(body.difficulty)) {
+    return {
+      valid: false,
+      error: `Difficulty must be one of ${DIFFICULTIES.join(", ")}`,
+    };
+  }
+
   return { valid: true };
 }
 
@@ -207,8 +227,10 @@ module.exports = {
   isNonEmptyString,
   isFinitePositiveNumber,
   isValidFutureDate,
+  isValidDifficulty,
   TITLE_MIN,
   TITLE_MAX,
   DESC_MIN,
   DESC_MAX,
+  DIFFICULTIES,
 };

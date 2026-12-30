@@ -12,6 +12,7 @@ function loadModule(relativePath, dependencies, DateClass = Date) {
     exports: module.exports,
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "production" } },
@@ -36,6 +37,9 @@ function loadRoutes(prisma) {
   const effects = { broadcasts: [], invalidations: 0, discord: [] };
   const noOp = async () => {};
   const helpers = loadHelpers(prisma);
+  helpers.broadcastBountyEvent = async (...args) => {
+    effects.broadcasts.push(args);
+  };
   const cache = {
     getCache: async () => [],
     bumpVersion: async () => { effects.invalidations++; },
@@ -54,6 +58,7 @@ function loadRoutes(prisma) {
     "../utils/discord/discordAssignWebhook": { notifyAssignment: noOp, notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": { REQUIRED_TEAM_VERIFICATIONS: 3 },
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/validateBounty": require("../../helpers/validateBounty"),
 "../utils/bountySuggestionReview": require("../../utils/bountySuggestionReview"),
     "../utils/suggestionSettings": {
@@ -89,8 +94,12 @@ function loadRoutes(prisma) {
     "../utils/zingo/getZingo": { invalidateZingo: noOp },
     "../helpers/zcash/zcashHelper.js": { getWalletDataDir: noOp },
     "../utils/ipfs/pinata": { uploadToPinata: noOp, pinataUrl: noOp },
+    "../helpers/recoveryOtp": { OtpStore: function () {} },
+    "../utils/recoveryApprovals": {},
+    "../utils/teamInvites": {},
+    "../utils/payoutAudit": { appendAudit: noOp },
   };
-  for (const name of ["Seed", "Balance", "Addresses", "QuickSend", "Transactions", "Rescan", "Sync"]) {
+  for (const name of ["Seed", "Balance", "Addresses", "QuickSend", "Transactions", "Rescan", "Sync", "RecoveryInfo"]) {
     dependencies[`../utils/zingo/zingoLib${name}`] = noOp;
   }
   const handlers = {};

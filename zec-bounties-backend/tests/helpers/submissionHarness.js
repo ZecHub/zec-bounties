@@ -12,6 +12,7 @@ function load(relativePath, dependencies) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
       // Newer upstream routes import this helper; older branch bases do not.
       if (name === "../utils/userIdentity") return require("../../utils/userIdentity");
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "test" } },
@@ -33,11 +34,6 @@ function loadSubmissionRoute(prisma) {
     handleWebSocket() {},
     getClientByUserId() { return null; },
   };
-  const activity = load("utils/bountyActivity.js", {
-    "../prisma/client": prisma,
-    "../middleware/websocket": websocket,
-    "./userSelects": require("../../utils/userSelects"),
-  });
   const cache = {
     delCache: async (key) => effects.invalidations.push(key),
     deleteCacheByPattern: async (key) => effects.invalidations.push(key),
@@ -49,6 +45,12 @@ function loadSubmissionRoute(prisma) {
     "./sendMail": noOp,
     "./notifyUser": noOp,
     "../middleware/websocket": websocket,
+  });
+  const activity = load("utils/bountyActivity.js", {
+    "../prisma/client": prisma,
+    "../middleware/websocket": websocket,
+    "./userSelects": require("../../utils/userSelects"),
+    "./bountyHelpers": helpers,
   });
   let handler;
   const router = Object.fromEntries(["get", "post", "put", "delete", "patch"].map(method => [method,
@@ -69,6 +71,7 @@ function loadSubmissionRoute(prisma) {
     "../utils/discord/discordAssignWebhook": { notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": {},
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/validateBounty": {},
     "../utils/bountySuggestionReview": require("../../utils/bountySuggestionReview"),
     "../utils/suggestionSettings": {

@@ -11,6 +11,7 @@ import {
 } from "@/lib/displayName";
 import { BountyRepoMark } from "@/components/repo-filter";
 import { ZecIcon, ZCASH_YELLOW } from "@/components/zec-icon";
+import { categoryEmoji } from "@/lib/categoryEmoji";
 import { formatDistanceToNowStrict, isPast } from "date-fns";
 
 const difficultyColors: Record<string, string> = {
@@ -43,7 +44,7 @@ export function RevisedBountyCard({
       : `Due in ${formatDistanceToNowStrict(dueDate!)}`
     : null;
 
-  const amount = bounty.bountyAmount;
+  const amount = Number(bounty.bountyAmount).toFixed(4);
   const creator = bountyCreatorName(bounty);
 
   return (
@@ -65,7 +66,7 @@ export function RevisedBountyCard({
         </span>
       )}
 
-      {/* Creator / team logo */}
+      {/* Image */}
       <Avatar className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-lg border">
         <AvatarImage
           src={bountyCreatorAvatarSrc(bounty) || "/placeholder-user.jpg"}
@@ -79,32 +80,48 @@ export function RevisedBountyCard({
         </AvatarFallback>
       </Avatar>
 
-      {/* Title + meta */}
-      <div className="min-w-0 flex-1">
-        <h3 className="truncate text-sm sm:text-base font-semibold leading-tight">
-          {bounty.title}
-        </h3>
-        <p className="mt-0.5 truncate text-xs sm:text-sm text-muted-foreground">
-          {creator}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge
-            variant="secondary"
-            className="h-5 text-[10px] uppercase tracking-wide"
-          >
-            {bounty.categoryId}
-          </Badge>
-          <BountyRepoMark bounty={bounty} />
-          {bounty.difficulty && (
+      {/* Non-image section: 2 rows on mobile, side by side on desktop */}
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
+        {/* Mobile: Row 1 / Desktop: left side */}
+        <div className="flex min-w-0 flex-col sm:flex-1">
+          <h3 className="truncate text-sm sm:text-base font-semibold leading-tight">
+            {bounty.title}
+          </h3>
+          <p className="mt-0.5 truncate text-xs sm:text-sm text-muted-foreground">
+            {creator}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge
-              variant="outline"
-              className={`h-5 text-[10px] uppercase tracking-wide ${
-                difficultyColors[bounty.difficulty] ?? ""
-              }`}
+              variant="secondary"
+              className="h-5 max-w-full text-[10px] uppercase tracking-wide"
             >
-              {bounty.difficulty}
+              {categoryEmoji(bounty.categoryId) && (
+                <span aria-hidden="true" className="mr-1 shrink-0">
+                  {categoryEmoji(bounty.categoryId)}
+                </span>
+              )}
+              <span className="truncate">{bounty.categoryId}</span>
             </Badge>
-          )}
+            <BountyRepoMark bounty={bounty} />
+            {bounty.difficulty && (
+              <Badge
+                variant="outline"
+                className={`h-5 text-[10px] uppercase tracking-wide ${
+                  difficultyColors[bounty.difficulty] ?? ""
+                }`}
+              >
+                {bounty.difficulty}
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile: Row 2 / Desktop: right side */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:shrink-0 sm:flex-nowrap sm:gap-x-1.5">
+          <div className="flex items-center gap-1.5 text-sm sm:text-lg font-bold">
+            <ZecIcon className="h-5 w-5 sm:h-6 sm:w-6" />
+            {amount}
+          </div>
           {dueText && (
             <span
               className={`inline-flex items-center gap-1 text-xs ${
@@ -120,12 +137,6 @@ export function RevisedBountyCard({
             </span>
           )}
         </div>
-      </div>
-
-      {/* Reward */}
-      <div className="flex shrink-0 items-center gap-1.5 text-sm sm:text-lg font-bold">
-        <ZecIcon className="h-5 w-5 sm:h-6 sm:w-6" />
-        {amount}
       </div>
     </div>
   );

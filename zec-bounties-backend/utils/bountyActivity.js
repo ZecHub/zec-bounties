@@ -1,8 +1,10 @@
 const prisma = require("../prisma/client");
 const { sendToUser } = require("../middleware/websocket");
 const { USER_SELECT } = require("./userSelects");
+const { redactBroadcastPayload } = require("./privacy");
+const { bountyManagerIds } = require("./bountyHelpers");
 
-// Same audience as canManageBounty: global admins, creator, team OWNER/ADMIN.
+// Same audience as GET /:id/activity, see bountyManagerIds.
 // The actor is included so their own open modal updates too.
 async function publishActivity(row) {
   if (!row) return;
@@ -13,22 +15,10 @@ async function publishActivity(row) {
     });
     if (!bounty) return;
 
-    const [admins, teamAdmins] = await Promise.all([
-      prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } }),
-      bounty.teamId
-        ? prisma.teamMember.findMany({
-            where: { teamId: bounty.teamId, role: { in: ["OWNER", "ADMIN"] } },
-            select: { userId: true },
-          })
-        : [],
-    ]);
-
-    const audience = new Set([
-      bounty.createdBy,
-      ...admins.map((u) => u.id),
-      ...teamAdmins.map((m) => m.userId),
-    ]);
-    audience.forEach((userId) => sendToUser(userId, "bounty_activity", row));
+    // sendToUser doesn't redact, and these rows describe someone else
+    const payload = redactBroadcastPayload(row);
+    const audience = await bountyManagerIds(bounty);
+    audience.forEach((userId) => sendToUser(userId, "bounty_activity", payload));
   } catch (err) {
     console.error("Failed to publish bounty activity:", err);
   }

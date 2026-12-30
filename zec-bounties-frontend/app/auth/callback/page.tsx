@@ -10,6 +10,7 @@ import {
   clearGithubLoginState,
   readGithubLoginState,
 } from "@/lib/githubLogin";
+import { readInviteToken } from "@/lib/team-invites";
 
 export default function GithubCallback() {
   const { setCurrentUser } = useBounty();
@@ -37,6 +38,10 @@ export default function GithubCallback() {
       return;
     }
 
+    // Provider-agnostic CSRF binding: accept the token only if it carries the
+    // state nonce this tab generated before starting the OAuth flow. Runs for
+    // every provider so a link carrying someone else's token cannot fixate a
+    // session.
     if (!expectedState || searchParams.get("state") !== expectedState) {
       clearGithubLoginState();
       router.push("/login?error=invalid_state");
@@ -66,8 +71,14 @@ export default function GithubCallback() {
       })
       .then((user) => {
         clearGithubLoginState();
+        localStorage.setItem(
+          "lastAuthProvider",
+          searchParams.get("provider") === "discord" ? "discord" : "github",
+        );
         setCurrentUser(user);
-        router.push(user.role === "ADMIN" ? "/admin" : "/home");
+        // Came from an emailed team invite: go back and answer it
+        if (readInviteToken()) router.push("/team-invites");
+        else router.push(user.role === "ADMIN" ? "/admin" : "/home");
       })
       .catch((error) => {
         clearGithubLoginState();

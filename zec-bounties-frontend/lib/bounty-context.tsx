@@ -32,12 +32,36 @@ import type {
 import { backendUrl, backendWebSpocketUrl } from "./configENV";
 import { displayName } from "./displayName";
 import { bountyUpdatedAt, mergeBounty } from "./bounty-merge";
+import { isSyncDone, SYNC_POLL_MS } from "./sync-progress";
 import { signPayoutVote } from "./payout-passkeys";
+import {
+  PasskeyRequiredError,
+  signAddressStepUp,
+  signRecoveryStepUp,
+} from "./wallet-recovery-passkeys";
 import { signRecoveryApproval } from "./recovery-passkeys";
 
 interface BountyCategory {
   id: number;
   name: string;
+}
+
+export interface RecoveryApproval {
+  id: string;
+  teamId: string;
+  requesterId: string;
+  status: "OPEN" | "APPROVED" | "CONSUMED" | "CANCELLED" | "EXPIRED";
+  threshold: number;
+  expiresAt: string;
+  approvers: {
+    id: string;
+    name?: string;
+    nickname?: string;
+    avatar?: string;
+  }[];
+  signedIds: string[];
+  /** Signatures that count toward the threshold (requester included). */
+  signedCount?: number;
 }
 
 // interface ZcashParams {
@@ -115,22 +139,6 @@ export interface PayoutRound {
   createdById: string;
   tally: { candidateId: string; votes: number }[];
   myVote: string | null;
-}
-
-export interface RecoveryApproval {
-  id: string;
-  teamId: string;
-  requesterId: string;
-  status: "OPEN" | "APPROVED" | "CONSUMED" | "CANCELLED" | "EXPIRED";
-  threshold: number;
-  expiresAt: string;
-  approvers: {
-    id: string;
-    name?: string;
-    nickname?: string;
-    avatar?: string;
-  }[];
-  signedIds: string[];
 }
 
 // Moves the caller's vote locally so the UI updates before the server answers.
@@ -260,8 +268,8 @@ interface BountyContextType {
   fetchBounties: (
     reset?: boolean,
     opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
-  ) => Promise<void>;
-  loadMoreBounties: () => Promise<void>;
+  ) => Promise<boolean>;
+  loadMoreBounties: () => Promise<boolean>;
   loadAllBounties: () => Promise<boolean>;
   hasMoreBounties: boolean;
   bountiesPage: number;
@@ -444,11 +452,6 @@ interface BountyContextType {
     },
   ) => Promise<Team>;
   deleteTeam: (id: string) => Promise<void>;
-  addTeamMembers: (
-    teamId: string,
-    userIds: string[],
-    role?: string,
-  ) => Promise<TeamMember[]>;
   updateTeamMemberRole: (
     teamId: string,
     userId: string,
@@ -491,8 +494,8 @@ interface BountyContextType {
   fetchTeamBounties: (
     teamId: string,
     opts?: { reset?: boolean; chain?: "MAIN" | "TEST" | "ALL" },
-  ) => Promise<void>;
-  loadMoreTeamBounties: (teamId: string) => Promise<void>;
+  ) => Promise<boolean>;
+  loadMoreTeamBounties: (teamId: string) => Promise<boolean>;
   fetchTeamWalletBalance: (teamId: string) => Promise<any | null>;
   communities: Community[];
   communitiesLoading: boolean;
@@ -585,7 +588,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
   const [bounties, setBounties] = useState<Bounty[]>([]);
-  const [bountiesLoading, setBountiesLoading] = useState(false);
+  // True from the start: the first load begins as soon as the app mounts.
+  const [bountiesLoading, setBountiesLoading] = useState(true);
   const [users, setUsers] = useState<User[]>([]);
   const [nonAdminUsers, setNonAdminUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
@@ -648,9 +652,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
   const [myBounties, setMyBounties] = useState<Bounty[]>([]);
   const [myBountiesLoading, setMyBountiesLoading] = useState(false);
-  const [recoveryApprovals, setRecoveryApprovals] = useState<
-    Record<string, RecoveryApproval | null>
-  >({});
 
   const fetchBountiesReqId = useRef(0);
   const fetchMyBountiesReqId = useRef(0);
@@ -752,6 +753,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [recoveryApprovals, setRecoveryApprovals] = useState<
+    Record<string, RecoveryApproval | null>
+  >({});
 
   // Helper function to get auth headers
   const getAuthHeaders = () => {
@@ -1798,18 +1802,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       return bountyApplications[bountyId];
     }
 
-    if (allApplications.length > 0) {
-      return allApplications.filter((app) => app.bountyId === bountyId);
-    }
-
-    fetchBountyApplications(bountyId);
-    return [];
+    // Called while rendering every row, so it must never start a request.
+    // Opening a bounty's applications fetches them in full.
+    return allApplications.filter((app) => app.bountyId === bountyId);
   };
 
   const fetchTeamBounties = async (
     teamId: string,
     opts?: { reset?: boolean; chain?: "MAIN" | "TEST" | "ALL" },
-  ) => {
+  ): Promise<boolean> => {
     const reset = opts?.reset ?? true;
 
     setTeamBountiesLoading((prev) => ({ ...prev, [teamId]: true }));
@@ -1849,16 +1850,19 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       });
 
       teamBountiesPageRef.current[teamId] = page + 1;
+      return true;
     } catch (error) {
       console.error("Failed to fetch team bounties:", error);
+      return false;
     } finally {
       setTeamBountiesLoading((prev) => ({ ...prev, [teamId]: false }));
     }
   };
 
-  const loadMoreTeamBounties = async (teamId: string) => {
-    if (teamBountiesLoading[teamId] || !teamBountiesHasMore[teamId]) return;
-    await fetchTeamBounties(teamId, { reset: false });
+  const loadMoreTeamBounties = async (teamId: string): Promise<boolean> => {
+    if (teamBountiesLoading[teamId] || !teamBountiesHasMore[teamId])
+      return false;
+    return fetchTeamBounties(teamId, { reset: false });
   };
 
   // Used by the WS handlers below to keep a loaded team's cache in sync
@@ -2474,35 +2478,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setTeams((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const addTeamMembers = async (
-    teamId: string,
-    userIds: string[],
-    role = "MEMBER",
-  ): Promise<TeamMember[]> => {
-    if (!currentUser) throw new Error("Unauthorized");
-    const res = await fetch(`${backendUrl}/api/teams/${teamId}/members`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ userIds, role }),
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || "Failed to add members");
-    const { members } = json;
-    setTeams((prev) =>
-      prev.map((t) => {
-        if (t.id !== teamId) return t;
-        const merged = [
-          ...t.members.filter(
-            (m) => !members.find((nm: TeamMember) => nm.userId === m.userId),
-          ),
-          ...members,
-        ];
-        return { ...t, members: merged };
-      }),
-    );
-    return members;
-  };
-
   const updateTeamMemberRole = async (
     teamId: string,
     userId: string,
@@ -2671,16 +2646,25 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             headers: { Authorization: `Bearer ${savedToken}` },
           });
 
-          if (!res.ok) throw new Error("Token invalid");
+          if (res.status === 401 || res.status === 404) {
+            localStorage.removeItem("authToken");
+            localStorage.removeItem("currentUser");
+            throw new Error("Token invalid");
+          }
+          if (!res.ok) throw new Error(`Sign-in check failed: ${res.status}`);
 
           const data = await res.json();
           setCurrentUser(data.user);
           localStorage.setItem("currentUser", JSON.stringify(data.user));
         } catch (error) {
           console.error("Token validation failed:", error);
-          localStorage.removeItem("authToken");
-          localStorage.removeItem("currentUser");
-          setCurrentUser(null);
+          // A busy or restarting backend is not a sign-out: keep the session
+          // unless the token itself was refused (cleared above).
+          let saved: User | null = null;
+          try {
+            saved = JSON.parse(localStorage.getItem("currentUser") ?? "null");
+          } catch {}
+          setCurrentUser(saved);
         }
       }
 
@@ -2735,6 +2719,27 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentUser]);
 
+  // Keep an unfinished wallet sync on screen up to date until it completes.
+  useEffect(() => {
+    if (!syncStatus || isSyncDone(syncStatus)) return;
+    const timer = setTimeout(fetchSyncStatus, SYNC_POLL_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncStatus, syncStatusError]);
+
+  useEffect(() => {
+    const pending = Object.keys(teamSyncStatus).filter(
+      (id) => teamSyncStatus[id] && !isSyncDone(teamSyncStatus[id]),
+    );
+    if (pending.length === 0) return;
+    const timer = setTimeout(
+      () => pending.forEach((id) => fetchTeamSyncStatus(id)),
+      SYNC_POLL_MS,
+    );
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamSyncStatus, teamSyncStatusError]);
+
   // WebSocket connection
   useEffect(() => {
     if (!currentUser) return;
@@ -2771,6 +2776,17 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         const msg = JSON.parse(event.data);
 
         switch (msg.type) {
+          case "recovery_approval_updated":
+            setRecoveryApprovals((prev) => ({
+              ...prev,
+              [msg.payload.teamId]: ["OPEN", "APPROVED"].includes(
+                msg.payload.status,
+              )
+                ? msg.payload
+                : null,
+            }));
+            break;
+
           case "bounty_chat_message":
             window.dispatchEvent(
               new CustomEvent("bounty-chat-message", { detail: msg.payload }),
@@ -3245,17 +3261,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             }));
             setTeamActivityVersion((v) => v + 1);
             break;
-
-          case "recovery_approval_updated":
-            setRecoveryApprovals((prev) => ({
-              ...prev,
-              [msg.payload.teamId]: ["OPEN", "APPROVED"].includes(
-                msg.payload.status,
-              )
-                ? msg.payload
-                : null,
-            }));
-            break;
         }
       };
 
@@ -3290,16 +3295,41 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   // getPublicHeaders() here.
   const listUserRef = useRef("");
 
+  // The bounty lists only answer 403 when this page believes in a role the
+  // backend no longer agrees with (switched in another tab, or changed by an
+  // admin). Ask who we are now; the route guards then do the rest.
+  const refreshSession = async () => {
+    try {
+      const res = await fetch(`${backendUrl}/auth/me`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.status === 401 || res.status === 404) {
+        localStorage.removeItem("authToken");
+        localStorage.removeItem("currentUser");
+        setCurrentUser(null);
+        return;
+      }
+      if (!res.ok) return;
+      const { user } = await res.json();
+      if (user.role === currentUser?.role) return;
+      setCurrentUser(user);
+      localStorage.setItem("currentUser", JSON.stringify(user));
+    } catch (error) {
+      console.error("Failed to refresh session:", error);
+    }
+  };
+
   const fetchBounties = async (
     reset = true,
     opts?: { chain?: "MAIN" | "TEST" | "ALL"; teamId?: string; user?: string },
-  ) => {
+  ): Promise<boolean> => {
     if (opts && "user" in opts) {
       listUserRef.current = String(opts.user || "").trim();
     }
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
     setBountiesLoading(true);
+    let failed = false;
     try {
       const page = reset ? 1 : bountiesPage;
 
@@ -3316,14 +3346,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (opts?.teamId) params.set("teamId", opts.teamId);
       if (listUserRef.current) params.set("user", listUserRef.current);
 
-      const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+      const res = await fetch(`/api/bounties?${params}`, {
         headers: getAuthHeaders(),
       });
 
+      if (res.status === 403) void refreshSession();
       if (!res.ok) throw new Error("Failed to fetch bounties");
 
       const data = await res.json();
-      if (requestId !== fetchBountiesReqId.current) return;
+      if (requestId !== fetchBountiesReqId.current) return false;
       const incoming = reconcileFetchedBounties(
         Array.isArray(data) ? data : (data.data ?? []),
         updatesAtStart,
@@ -3348,17 +3379,26 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         incoming.length === BOUNTIES_PER_PAGE &&
           page * BOUNTIES_PER_PAGE < total,
       );
+      return true;
     } catch (error) {
+      failed = true;
       console.error("Failed to fetch bounties:", error);
+      return false;
     } finally {
-      if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      // Infinite scroll asks again as soon as loading ends, so after a failure
+      // wait a little instead of hammering a backend that is struggling.
+      const finish = () => {
+        if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      };
+      if (failed) setTimeout(finish, 5000);
+      else finish();
     }
   };
 
   /** Appends the next page of bounties to the existing list */
-  const loadMoreBounties = async () => {
-    if (!hasMoreBounties || bountiesLoading) return;
-    await fetchBounties(false);
+  const loadMoreBounties = async (): Promise<boolean> => {
+    if (!hasMoreBounties || bountiesLoading) return false;
+    return fetchBounties(false);
   };
 
   /** Fetches every page (limit 50, backend cap) and replaces the list. */
@@ -3367,6 +3407,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     const requestId = ++fetchBountiesReqId.current;
     const updatesAtStart = new Map(bountyUpdates.current);
     setBountiesLoading(true);
+    let failed = false;
     try {
       const resolvedChain = currentUser?.role === "ADMIN" ? "ALL" : "MAIN";
       const limit = 50;
@@ -3381,9 +3422,10 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           chain: resolvedChain,
         });
         if (listUserRef.current) params.set("user", listUserRef.current);
-        const res = await fetch(`${backendUrl}/api/bounties?${params}`, {
+        const res = await fetch(`/api/bounties?${params}`, {
           headers: getAuthHeaders(),
         });
+        if (res.status === 403) void refreshSession();
         if (!res.ok) throw new Error("Failed to fetch bounties");
 
         const data = await res.json();
@@ -3413,10 +3455,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       setHasMoreBounties(false);
       return true;
     } catch (error) {
+      failed = true;
       console.error("Failed to fetch all bounties:", error);
       return false;
     } finally {
-      if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      const finish = () => {
+        if (requestId === fetchBountiesReqId.current) setBountiesLoading(false);
+      };
+      if (failed) setTimeout(finish, 5000);
+      else finish();
     }
   };
 
@@ -3631,6 +3678,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
               : data.assignee,
           categoryId: data.category,
           chain: data.chain,
+          difficulty: data.difficulty,
           targetRepo: data.targetRepo || null,
           ...(!useTeamRoute && { teamId: data.teamId ?? null }),
         }),
@@ -3710,6 +3758,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
           ...(data.bountyAmount && { bountyAmount: data.bountyAmount }),
           ...(data.timeToComplete && { timeToComplete: data.timeToComplete }),
           ...(data.chain && { chain: data.chain }),
+          ...(data.difficulty !== undefined && {
+            difficulty: data.difficulty,
+          }),
           ...(data.targetRepo !== undefined && {
             targetRepo: data.targetRepo || null,
           }),
@@ -3969,10 +4020,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) return;
 
     try {
+      const stepUp = await signAddressStepUp("z_address", z_address);
       const res = await fetch(`${backendUrl}/auth/update-zaddress`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ z_address }),
+        body: JSON.stringify({ z_address, stepUp }),
       });
 
       if (!res.ok) {
@@ -4053,10 +4105,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const uaAddressUpdate = async (UA_address: string) => {
     if (!currentUser) return;
     try {
+      const stepUp = await signAddressStepUp("UA_address", UA_address);
       const res = await fetch(`${backendUrl}/auth/update-ua-address`, {
         method: "PATCH",
         headers: getAuthHeaders(),
-        body: JSON.stringify({ UA_address }),
+        body: JSON.stringify({ UA_address, stepUp }),
       });
       if (!res.ok) {
         const err = await res.json();
@@ -4096,7 +4149,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   ): Promise<any[]> => {
     if (!currentUser || currentUser.role !== "ADMIN") return [];
     const params = new URLSearchParams(
-      Object.entries(filters).filter(([, v]) => v !== ""),
+      Object.entries(filters).filter(([, value]) => value !== ""),
     );
     const res = await fetch(
       `${backendUrl}/api/bounties/export-all?${params.toString()}`,
@@ -4306,12 +4359,20 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     message: string;
     email: string;
   }> => {
+    // The passkey must sign BEFORE a code is emailed.
+    const stepUp = await signRecoveryStepUp({ purpose: "request" });
     const res = await fetch(`${backendUrl}/auth/recovery/request-otp`, {
       method: "POST",
       headers: getAuthHeaders(),
+      body: JSON.stringify({
+        challengeId: stepUp.challengeId,
+        assertion: stepUp.assertion,
+      }),
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
+      if (err.code === "PASSKEY_REQUIRED")
+        throw new PasskeyRequiredError(err.error, err.pendingActivatesAt);
       throw new Error(err.error || "Failed to send OTP");
     }
     return res.json();
@@ -4321,10 +4382,20 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     otp: string,
     accountName: string,
   ): Promise<RecoveryData> => {
+    // The server wants a fresh passkey signature for this wallet as well as the code.
+    const stepUp = await signRecoveryStepUp({
+      purpose: "recover",
+      accountName,
+    });
     const res = await fetch(`${backendUrl}/auth/recovery/verify-otp`, {
       method: "POST",
       headers: getAuthHeaders(),
-      body: JSON.stringify({ otp, accountName }),
+      body: JSON.stringify({
+        otp,
+        accountName,
+        challengeId: stepUp.challengeId,
+        assertion: stepUp.assertion,
+      }),
     });
     if (!res.ok) {
       const err = await res.json();
@@ -4346,11 +4417,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ approvalId }),
       },
     );
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || "Failed to send OTP");
-    }
-    return res.json();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Failed to send OTP");
+    return json;
   };
 
   const verifyTeamRecoveryOtp = async (
@@ -4366,27 +4435,20 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ otp, approvalId }),
       },
     );
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || "Verification failed");
-    }
-    const { data } = await res.json();
-    return data;
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "Verification failed");
+    return json.data;
   };
 
   const fetchRecoveryApproval = async (teamId: string) => {
     if (!currentUser) return;
-    try {
-      const res = await fetch(
-        `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/current`,
-        { headers: getAuthHeaders() },
-      );
-      if (!res.ok) throw new Error("Failed to fetch recovery approval");
-      const data = await res.json();
-      setRecoveryApprovals((p) => ({ ...p, [teamId]: data.approval ?? null }));
-    } catch (error) {
-      console.error("Failed to fetch recovery approval:", error);
-    }
+    const res = await fetch(
+      `${backendUrl}/api/teams/${teamId}/wallet/recovery/requests/current`,
+      { headers: getAuthHeaders() },
+    );
+    if (!res.ok) throw new Error("Failed to fetch recovery approval");
+    const data = await res.json();
+    setRecoveryApprovals((p) => ({ ...p, [teamId]: data.approval ?? null }));
   };
 
   const requestRecoveryApproval = async (teamId: string) => {
@@ -4396,35 +4458,40 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       { method: "POST", headers: getAuthHeaders() },
     );
     const json = await res.json().catch(() => ({}));
-    if (json.approval) {
+    if (json.approval)
       setRecoveryApprovals((p) => ({ ...p, [teamId]: json.approval }));
-    }
-    if (!res.ok && !json.approval) {
+    if (!res.ok && !json.approval)
       throw new Error(json.error || "Failed to request approval");
-    }
+  };
+
+  /** Who is asking, by name. The payload lists every approver, requester included. */
+  const requesterName = (round: RecoveryApproval, id: string) => {
+    const person =
+      round.approvers.find((a) => a.id === id) ??
+      users.find((u) => u.id === id);
+    const name = person?.nickname || person?.name;
+    return name || `an unrecognised account (${id})`;
   };
 
   const approveRecoveryApproval = async (teamId: string) => {
     const prev = recoveryApprovals[teamId];
     if (!currentUser || !prev) throw new Error("No open approval round");
     if (prev.signedIds.includes(currentUser.id)) return;
-
     const { challengeId, assertion } = await signRecoveryApproval(
       teamId,
       prev.id,
       (m) =>
         window.confirm(
-          `Approve ${displayName(
-            (users.find((u) => u.id === m.requester) ?? {}) as any,
-          )} to view this team wallet's seed phrase?\n\n` +
-            `This needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}. ` +
-            `Only approve if you expected this request.`,
+          `Approve ${requesterName(prev, m.requester)} to view this team wallet's seed phrase?\n\nThis needs ${m.threshold} passkey approval${m.threshold === 1 ? "" : "s"}, including the person asking. Only approve if you expected this request.`,
         ),
     );
-
     setRecoveryApprovals((p) => ({
       ...p,
-      [teamId]: { ...prev, signedIds: [...prev.signedIds, currentUser.id] },
+      [teamId]: {
+        ...prev,
+        signedIds: [...prev.signedIds, currentUser.id],
+        signedCount: (prev.signedCount ?? prev.signedIds.length) + 1,
+      },
     }));
     try {
       const res = await fetch(
@@ -4439,7 +4506,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) throw new Error(json.error || "Failed to approve");
       setRecoveryApprovals((p) => ({ ...p, [teamId]: json.approval }));
     } catch (error) {
-      setRecoveryApprovals((p) => ({ ...p, [teamId]: prev })); // rollback
+      setRecoveryApprovals((p) => ({ ...p, [teamId]: prev }));
       throw error;
     }
   };
@@ -4711,11 +4778,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         verifyRecoveryOtp,
         requestTeamRecoveryOtp,
         verifyTeamRecoveryOtp,
+        recoveryApprovals,
+        fetchRecoveryApproval,
+        requestRecoveryApproval,
         approveRecoveryApproval,
         cancelRecoveryApproval,
-        fetchRecoveryApproval,
-        recoveryApprovals,
-        requestRecoveryApproval,
         nicknameUpdate,
         selectRole,
         disconnectDiscord,
@@ -4831,7 +4898,6 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         createTeam,
         updateTeam,
         deleteTeam,
-        addTeamMembers,
         updateTeamMemberRole,
         removeTeamMember,
         createTeamWallet,

@@ -10,6 +10,7 @@ function loadModule(relativePath, dependencies, DateClass = Date) {
     exports: module.exports,
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "production" } },
@@ -62,6 +63,7 @@ function loadRoutes(prisma) {
     "../utils/discord/discordAssignWebhook": { notifyAssignment: noOp, notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": { REQUIRED_TEAM_VERIFICATIONS: 3 },
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/validateBounty": require("../../helpers/validateBounty"),
 "../utils/bountySuggestionReview": require("../../utils/bountySuggestionReview"),
     "../utils/suggestionSettings": {
@@ -96,8 +98,15 @@ function loadRoutes(prisma) {
     "../utils/zingo/getZingo": { invalidateZingo: noOp },
     "../helpers/zcash/zcashHelper.js": { getWalletDataDir: noOp },
     "../utils/ipfs/pinata": { uploadToPinata: noOp, pinataUrl: noOp },
+    // Team recovery + payout-audit deps required by routes/teams.js. Only loaded
+    // here (handlers are not invoked by this harness); OtpStore is constructed at
+    // teams.js module scope, so it must be a constructable stub.
+    "../helpers/recoveryOtp": { OtpStore: function () {} },
+    "../utils/recoveryApprovals": {},
+    "../utils/teamInvites": {},
+    "../utils/payoutAudit": { appendAudit: noOp },
   };
-  for (const name of ["Seed", "Balance", "Addresses", "QuickSend", "Transactions", "Rescan", "Sync"]) {
+  for (const name of ["Seed", "Balance", "Addresses", "QuickSend", "Transactions", "Rescan", "Sync", "RecoveryInfo"]) {
     dependencies[`../utils/zingo/zingoLib${name}`] = noOp;
   }
   const handlers = {};

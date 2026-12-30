@@ -1,5 +1,6 @@
 "use client";
 
+import { isSuggestedTask as isSuggested } from "@/lib/bounty-filters";
 import { getErrorMessage } from "@/lib/errors";
 import { Bounty, WorkSubmission, User, Notice } from "@/lib/types";
 import {
@@ -53,7 +54,6 @@ import {
 } from "@/lib/displayName";
 import { ProfileLink } from "@/components/profile-link";
 import { ZecToUsd } from "./ZecToUsd";
-import { ZecIcon } from "@/components/zec-icon";
 import { BountyChat } from "@/components/bounty-chat";
 import { LinkListInput } from "@/components/link-list-input";
 import {
@@ -256,7 +256,7 @@ export function BountyDetailModal({
     (bounty.assignees?.some((a) => a.userId === currentUser.id) ||
       bounty.assignee === currentUser.id);
 
-  const isSuggestedTask = bounty.createdByUser?.role === "HUNTER";
+  const isSuggestedTask = isSuggested(bounty);
 
   const isTeamMember =
     !!currentUser &&
@@ -273,7 +273,7 @@ export function BountyDetailModal({
     "design-and-videos";
 
   const isCommunityMember =
-    currentUser?.role === "HUNTER" &&
+    (currentUser?.role === "HUNTER" || currentUser?.role === "TEAM") &&
     bounty.teamId != null &&
     favoriteTeamIds.has(bounty.teamId);
 
@@ -310,7 +310,8 @@ export function BountyDetailModal({
   const bountyEditMsRemaining =
     EDIT_WINDOW_MS - (now - new Date(bounty.dateCreated).getTime());
   const canEditBounty =
-    currentUser?.role === "HUNTER" &&
+    (currentUser?.role === "HUNTER" ||
+      (currentUser?.role === "TEAM" && isSuggestedTask)) &&
     bounty.createdBy === currentUser.id &&
     bountyEditMsRemaining > 0;
 
@@ -473,6 +474,13 @@ export function BountyDetailModal({
       };
     }
     if (!isAssignedToCurrentUser && !hasApplied) {
+      if (isSuggestedTask && bounty.createdBy !== currentUser?.id) {
+        return {
+          type: "info",
+          title: "Suggested task",
+          message: "This is a suggested task and isn't open to applications.",
+        };
+      }
       if (!currentUser) {
         return {
           type: "info",
@@ -503,20 +511,16 @@ export function BountyDetailModal({
             "This bounty belongs to a private team. Favorite the team to join its community and apply.",
         };
       }
-      if (isSuggestedTask) {
-        return {
-          type: "info",
-          title: "Suggested task",
-          message: "This is a suggested task and isn't open to applications.",
-        };
-      }
       if (bounty.chain === "MAIN" && !currentUser.UA_address) {
         return {
           type: "warning",
           title: "Unified Address required",
           message:
             "This bounty pays out on mainnet. You need a Unified Address (UA) set on your profile before you can apply.",
-          action: { label: "Set your UA", href: "/profile" },
+          action: {
+            label: "Set your UA",
+            href: currentUser.role === "TEAM" ? "/teams/profile" : "/profile",
+          },
         };
       }
       if (bounty.status === "DONE" || bounty.status === "CANCELLED") {
@@ -701,7 +705,9 @@ export function BountyDetailModal({
         <ProfileLink user={a.user}>
           <p
             className={`truncate text-xs font-semibold ${
-              isWinner ? "text-amber-700 dark:text-amber-300" : "text-primary"
+              isWinner
+                ? "text-amber-700 dark:text-amber-300"
+                : "text-primary"
             }`}
           >
             {a.user?.nickname || a.user?.name || "Unknown"}
@@ -877,10 +883,9 @@ export function BountyDetailModal({
         {/* ── Reward + issuer ── */}
         <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-3">
           <div>
-            <div className="flex items-center gap-2 text-xl sam:text-2xl font-bold tabular-nums">
+            <div className="flex items-baseline gap-1.5 text-xl sam:text-2xl font-bold tabular-nums">
               {isEditingBounty ? (
                 <>
-                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" />
                   <input
                     type="number"
                     min="0"
@@ -890,12 +895,10 @@ export function BountyDetailModal({
                     className={`w-24 ${inlineEditCls}`}
                     aria-label="Reward in ZEC"
                   />
+                  <span>ZEC</span>
                 </>
               ) : (
-                <>
-                  <ZecIcon className="h-6 w-6 sam:h-7 sam:w-7" />
-                  <span>{bounty.bountyAmount}</span>
-                </>
+                <span>{bounty.bountyAmount} ZEC</span>
               )}
             </div>
             <p className="text-xs text-muted-foreground">

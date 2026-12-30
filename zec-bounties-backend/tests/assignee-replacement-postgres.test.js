@@ -99,18 +99,18 @@ function loadRoute(prisma) {
     const module = { exports: {} }, filename = path.join(backend, file);
     vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
       module, exports: module.exports,
-      require(name) { if (Object.hasOwn(dependencies, name)) return dependencies[name]; throw new Error(`Unexpected dependency ${name}`); },
+      require(name) { if (Object.hasOwn(dependencies, name)) return dependencies[name]; if (/^(\.|\.\.\/utils)\/(privacy|urls)$/.test(name)) return require(path.join(backend, "utils", path.basename(name))); throw new Error(`Unexpected dependency ${name}`); },
       process: { env: { NODE_ENV: "test" } }, console: { log() {}, error(...args) { errors.push(args.map(String)); } }, setTimeout,
     }, { filename });
     return module.exports;
   }
-  const activity = load("utils/bountyActivity.js", {
-    "../prisma/client": trackedPrisma, "../middleware/websocket": { sendToUser: noOp },
-    "./userSelects": require(path.join(backend, "utils/userSelects")),
-  });
   const helpers = load("utils/bountyHelpers.js", {
     "../prisma/client": trackedPrisma, "./cache": cache, "./sendMail": noOp, "./notifyUser": noOp,
     "../middleware/websocket": { sendRealtimeUpdate: (...args) => broadcasts.push(args) },
+  });
+  const activity = load("utils/bountyActivity.js", {
+    "../prisma/client": trackedPrisma, "../middleware/websocket": { sendToUser: noOp },
+    "./userSelects": require(path.join(backend, "utils/userSelects")), "./bountyHelpers": helpers,
   });
   const router = Object.fromEntries(["get", "post", "put", "patch", "delete"].map(method => [method,
     (url, ...callbacks) => routes.set(`${method} ${url}`, callbacks.at(-1)),

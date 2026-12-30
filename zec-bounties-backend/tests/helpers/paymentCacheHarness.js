@@ -11,6 +11,7 @@ function load(relativePath, dependencies) {
     require(name) {
       const key = name.replace(/\.js$/, "");
       if (Object.hasOwn(dependencies, key)) return dependencies[key];
+      if (name === "./privacy") return require("../../utils/privacy");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     process: { env: { NODE_ENV: "production" } },
@@ -83,6 +84,7 @@ function createPaymentCacheHarness({ sendError = null } = {}) {
       updateMany: async () => ({ count: 0 }),
       findMany: async () => [],
     },
+    user: { count: async () => 0 },
     transaction: {
       createMany: async ({ data }) => { records.push(...data); return { count: data.length }; },
       updateMany: async ({ where, data }) => {
@@ -134,6 +136,7 @@ function createPaymentCacheHarness({ sendError = null } = {}) {
     "../utils/discord/discordNotify": {}, "../utils/discord/discordAssignWebhook": { notifyBountyAssignees: noOp, notifyBountyState: noOp },
     "../utils/constants": {},
     "../utils/exportableBounty": require("../../utils/exportableBounty"),
+    "../utils/urls": require("../../utils/urls"),
     "../helpers/db-query": {},
     "../zcash/init": {}, "../helpers/zcash/zcashHelper": {},
     "../helpers/zcash/resolvePayingWallet": {},

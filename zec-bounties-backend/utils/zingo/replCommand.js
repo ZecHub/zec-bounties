@@ -7,6 +7,7 @@ const FIXED_COMMANDS = new Set([
   "quit",
   "rescan",
   "sync status",
+  "sync run",
   "addresses",
   "balance",
   "transactions",

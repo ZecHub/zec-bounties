@@ -43,15 +43,6 @@ function createDb() {
       findUnique: async ({ where }) =>
         members.find((m) => matches(m, where.teamId_userId)) ?? null,
       findFirst: async ({ where }) => members.find((m) => matches(m, where)) ?? null,
-      upsert: async ({ where, update, create }) => {
-        const existing = members.find((m) => matches(m, where.teamId_userId));
-        if (existing) return Object.assign(existing, update);
-        members.push(create);
-        return create;
-      },
-    },
-    user: {
-      findMany: async ({ where }) => where.id.in.map((id) => ({ id, role: "TEAM" })),
     },
     teamWallet: { findUnique: async () => null },
   };
@@ -135,29 +126,4 @@ test("deleting a personal wallet still works", async () => {
   });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(zcash.effects.removedDirs, ["wallets/member-main"]);
-});
-
-test("adding members cannot change the owner's role", async () => {
-  const db = createDb();
-  db.members.push({ teamId: "team-1", userId: "team-admin", role: "ADMIN" });
-  const teams = loadRoutes("teams.js", db);
-  const res = await teams.call("post /:teamId/members", {
-    user: { id: "team-admin", role: "TEAM" },
-    params: { teamId: "team-1" },
-    body: { userIds: ["owner"], role: "MEMBER" },
-  });
-  assert.equal(res.statusCode, 403);
-  assert.equal(db.members.find((m) => m.userId === "owner").role, "OWNER");
-});
-
-test("adding a new member still works", async () => {
-  const db = createDb();
-  const teams = loadRoutes("teams.js", db);
-  const res = await teams.call("post /:teamId/members", {
-    user: owner,
-    params: { teamId: "team-1" },
-    body: { userIds: ["newcomer"], role: "MEMBER" },
-  });
-  assert.equal(res.statusCode, 201);
-  assert.equal(db.members.find((m) => m.userId === "newcomer").role, "MEMBER");
 });

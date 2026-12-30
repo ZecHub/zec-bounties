@@ -7,10 +7,12 @@ const {
   isNonEmptyString,
   isFinitePositiveNumber,
   isValidFutureDate,
+  isValidDifficulty,
   TITLE_MIN,
   TITLE_MAX,
   DESC_MIN,
   DESC_MAX,
+  DIFFICULTIES,
 } = require("../helpers/validateBounty");
 
 // ─── Helper unit tests ─────────────────────────────────────────────────────
@@ -83,6 +85,24 @@ describe("isValidFutureDate", () => {
   it("returns true for a future ISO string", () => {
     const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     assert.equal(isValidFutureDate(future.toISOString()), true);
+  });
+});
+
+describe("isValidDifficulty", () => {
+  it("accepts every enum value", () => {
+    for (const difficulty of DIFFICULTIES) {
+      assert.equal(isValidDifficulty(difficulty), true);
+    }
+  });
+  it("rejects lowercase values", () => {
+    assert.equal(isValidDifficulty("easy"), false);
+  });
+  it("rejects unknown values", () => {
+    assert.equal(isValidDifficulty("EXTREME"), false);
+  });
+  it("rejects non-strings", () => {
+    assert.equal(isValidDifficulty(null), false);
+    assert.equal(isValidDifficulty(1), false);
   });
 });
 
@@ -228,6 +248,32 @@ describe("validateBountyCreate", () => {
     assert.equal(result.valid, false);
     assert.match(result.error, /future/i);
   });
+
+  it("accepts every valid difficulty", () => {
+    for (const difficulty of DIFFICULTIES) {
+      const result = validateBountyCreate({ ...validPayload, difficulty });
+      assert.deepStrictEqual(result, { valid: true });
+    }
+  });
+  it("accepts a missing difficulty for the schema default", () => {
+    const result = validateBountyCreate(validPayload);
+    assert.deepStrictEqual(result, { valid: true });
+  });
+  it("rejects an unknown difficulty", () => {
+    const result = validateBountyCreate({
+      ...validPayload,
+      difficulty: "EXTREME",
+    });
+    assert.equal(result.valid, false);
+    assert.match(result.error, /difficulty/i);
+  });
+  it("rejects a lowercase difficulty", () => {
+    const result = validateBountyCreate({
+      ...validPayload,
+      difficulty: "hard",
+    });
+    assert.equal(result.valid, false);
+  });
 });
 
 // ─── Update validation ─────────────────────────────────────────────────────
@@ -302,6 +348,22 @@ describe("validateBountyUpdate", () => {
   });
   it("rejects invalid date string when provided", () => {
     const result = validateBountyUpdate({ timeToComplete: "garbage" });
+    assert.equal(result.valid, false);
+  });
+
+  it("accepts a valid difficulty when provided", () => {
+    for (const difficulty of DIFFICULTIES) {
+      const result = validateBountyUpdate({ difficulty });
+      assert.deepStrictEqual(result, { valid: true });
+    }
+  });
+  it("rejects an unknown difficulty when provided", () => {
+    const result = validateBountyUpdate({ difficulty: "EXTREME" });
+    assert.equal(result.valid, false);
+    assert.match(result.error, /difficulty/i);
+  });
+  it("rejects a lowercase difficulty when provided", () => {
+    const result = validateBountyUpdate({ difficulty: "medium" });
     assert.equal(result.valid, false);
   });
 

@@ -456,8 +456,8 @@ export default function AdminDashboard() {
   useRoleGuard("ADMIN");
   const {
     bounties,
-    currentUser,
     nonAdminUsers,
+    currentUser,
     totalBountyAmount,
     bountiesLoading,
     hasMoreBounties,
@@ -501,6 +501,10 @@ export default function AdminDashboard() {
 
   const [showAdminBountyModal, setShowAdminBountyModal] = useState(false);
   const [selectedBounty, setSelectedBounty] = useState<string | null>(null);
+  const [proxyBounty, setProxyBounty] = useState<Bounty | null>(null);
+  const [editingProxySub, setEditingProxySub] = useState<WorkSubmission | null>(
+    null,
+  );
   const [isManagingApplications, setIsManagingApplications] = useState(false);
   const [isManagingSubmissions, setIsManagingSubmissions] = useState(false);
   const [workSubmissions, setWorkSubmissions] = useState<WorkSubmission[]>([]);
@@ -516,10 +520,6 @@ export default function AdminDashboard() {
   const [assigneeSectionBounty, setAssigneeSectionBounty] =
     useState<Bounty | null>(null);
   const [winnerBounty, setWinnerBounty] = useState<Bounty | null>(null);
-  const [proxyBounty, setProxyBounty] = useState<Bounty | null>(null);
-  const [editingProxySub, setEditingProxySub] = useState<WorkSubmission | null>(
-    null,
-  );
   const [chainFilter, setChainFilter] = useState<"MAIN" | "TEST">("MAIN");
   const [showCancelledBounties, setShowCancelledBounties] = useState(false);
   const [suggestionOnly, setSuggestionOnly] = useState(false);
@@ -555,7 +555,7 @@ export default function AdminDashboard() {
       );
       if (cancelled || !serverUser) return;
       await loadAllBounties();
-    }, 250);
+    }, serverUser ? 250 : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -595,16 +595,6 @@ export default function AdminDashboard() {
     }, 250);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  const PROXY_EDIT_WINDOW_MS = 15 * 60 * 1000;
-
-  const canEditProxySubmission = (s: WorkSubmission) =>
-    !!currentUser &&
-    s.filedBy === currentUser.id &&
-    (s.status === "needs_revision" ||
-      (s.status === "pending" &&
-        Date.now() - new Date(s.submittedAt).getTime() <=
-          PROXY_EDIT_WINDOW_MS));
 
   // Filtered bounties for the table
   const chainFilteredBounties = useMemo(
@@ -866,6 +856,9 @@ export default function AdminDashboard() {
 
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
+  // An empty table only means "no bounties" once every page has been checked.
+  const stillLoadingBounties = bountiesLoading || hasMoreBounties;
+
   useEffect(() => {
     if (!hasMoreBounties) return;
 
@@ -979,14 +972,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const proxyCandidates = proxyBounty
-    ? proxyBounty.assignees?.length
-      ? proxyBounty.assignees.map((a) => ({ id: a.userId, user: a.user }))
-      : proxyBounty.assignee && proxyBounty.assigneeUser
-        ? [{ id: proxyBounty.assignee, user: proxyBounty.assigneeUser }]
-        : []
-    : [];
-
   const handleSubmissionReview = async (
     submissionId: string,
     action: "approved" | "rejected" | "needs_revision",
@@ -1002,6 +987,16 @@ export default function AdminDashboard() {
       setIsUpdating(false);
     }
   };
+
+  const PROXY_EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+  const canEditProxySubmission = (s: WorkSubmission) =>
+    !!currentUser &&
+    s.filedBy === currentUser.id &&
+    (s.status === "needs_revision" ||
+      (s.status === "pending" &&
+        Date.now() - new Date(s.submittedAt).getTime() <=
+          PROXY_EDIT_WINDOW_MS));
 
   const loadWorkSubmissions = async () => {
     if (!selectedBounty) return;
@@ -1392,7 +1387,15 @@ export default function AdminDashboard() {
                   {/* Mobile: stacked cards (below sm)                */}
                   {/* ============================================== */}
                   <div className="sm:hidden divide-y divide-border">
-                    {bountyRows.length === 0 ? (
+                    {bountyRows.length === 0 && stillLoadingBounties ? (
+                      <div
+                        role="status"
+                        className="flex items-center justify-center gap-2 px-4 py-16 text-sm text-muted-foreground"
+                      >
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                        Loading bounties…
+                      </div>
+                    ) : bountyRows.length === 0 ? (
                       <div className="flex flex-col items-center px-4 py-16 text-center">
                         <FileText className="mb-3 h-9 w-9 text-muted-foreground/40" />
                         <p className="text-sm text-muted-foreground">
@@ -1656,7 +1659,19 @@ export default function AdminDashboard() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {bountyRows.length === 0 ? (
+                        {bountyRows.length === 0 && stillLoadingBounties ? (
+                          <TableRow>
+                            <TableCell colSpan={7} className="py-16">
+                              <div
+                                role="status"
+                                className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
+                              >
+                                <Loader2 className="h-5 w-5 animate-spin" />
+                                Loading bounties…
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ) : bountyRows.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={7} className="py-16">
                               <div className="flex flex-col items-center text-center">
@@ -1950,9 +1965,7 @@ export default function AdminDashboard() {
                                       setSelectedBounty(bounty.id);
                                       setIsManagingSubmissions(true);
                                     }}
-                                    onSubmitOnBehalf={() =>
-                                      setProxyBounty(bounty)
-                                    }
+                                    onSubmitOnBehalf={() => setProxyBounty(bounty)}
                                     onCancel={() =>
                                       handleStatusChange(bounty.id, "CANCELLED")
                                     }
@@ -2383,31 +2396,20 @@ export default function AdminDashboard() {
                           </p>
                         </div>
                       </div>
-                      <div className="flex flex-shrink-0 items-center gap-1.5">
-                        {submission.editedAt && (
-                          <Badge
-                            variant="outline"
-                            className="rounded-full px-2 py-0.5 text-[10px] text-muted-foreground"
-                            title={`Edited ${format(new Date(submission.editedAt), "MMM d, yyyy HH:mm")}`}
-                          >
-                            Edited
-                          </Badge>
-                        )}
-                        <Badge
-                          variant="outline"
-                          className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
-                            submission.status === "approved"
-                              ? "border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400"
-                              : submission.status === "rejected"
-                                ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400"
-                                : submission.status === "needs_revision"
-                                  ? "border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400"
-                                  : "border-yellow-300 bg-yellow-50 text-yellow-700 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-400"
-                          }`}
-                        >
-                          {submission.status}
-                        </Badge>
-                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
+                          submission.status === "approved"
+                            ? "border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400"
+                            : submission.status === "rejected"
+                              ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400"
+                              : submission.status === "needs_revision"
+                                ? "border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-400"
+                                : "border-yellow-300 bg-yellow-50 text-yellow-700 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-400"
+                        }`}
+                      >
+                        {submission.status}
+                      </Badge>
                     </div>
 
                     <p className="ml-[14px] overflow-wrap-anywhere whitespace-pre-wrap break-words border-l-2 border-border pl-[42px] text-xs leading-relaxed text-muted-foreground">

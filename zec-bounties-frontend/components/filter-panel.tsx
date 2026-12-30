@@ -181,14 +181,14 @@ export function FilterPanel({
         type="button"
         variant={activeCount > 0 || open ? "secondary" : "outline"}
         size="sm"
-        className="h-8 gap-1.5 rounded-full px-3"
+        className="h-11 gap-1.5 rounded-full px-3 imd:h-8"
         onClick={() => setOpen((o) => !o)}
         aria-label={title}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <SlidersHorizontal className="h-4 w-4" />
-        <span className="hidden sam:inline">{title}</span>
+        <span className="hidden imd:inline">{title}</span>
         {activeCount > 0 && (
           <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">
             {activeCount}
@@ -241,6 +241,7 @@ export function FilterChip({
   onClick,
   count,
   dotClassName,
+  activeClassName,
   children,
 }: {
   active: boolean;
@@ -248,6 +249,8 @@ export function FilterChip({
   count?: number;
   /** Tailwind bg class for a small leading status dot, e.g. "bg-blue-500" */
   dotClassName?: string;
+  /** Replaces the default selected colors, e.g. to match a status */
+  activeClassName?: string;
   children: ReactNode;
 }) {
   return (
@@ -255,10 +258,11 @@ export function FilterChip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm transition ${
+      className={`flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm transition ${
         active
-          ? "border-primary bg-primary/10 font-semibold text-primary"
-          : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary"
+          ? (activeClassName ??
+            "border-[color:var(--info)] bg-[color-mix(in_oklab,var(--info)_10%,transparent)] font-semibold text-[var(--info)]")
+          : "border-border text-muted-foreground hover:border-[color:var(--info)] hover:text-[var(--info)]"
       }`}
     >
       {dotClassName && (

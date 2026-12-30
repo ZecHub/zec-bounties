@@ -24,7 +24,16 @@ import {
 } from "@/components/ui/select";
 import { useBounty } from "@/lib/bounty-context";
 import type { BountyFormData } from "@/lib/types";
-import { Loader2, Plus, Clock, Tag, AlignLeft, Users, Ban } from "lucide-react";
+import {
+  Loader2,
+  Plus,
+  Clock,
+  Tag,
+  AlignLeft,
+  Users,
+  Ban,
+  Gauge,
+} from "lucide-react";
 import { SiZcash } from "react-icons/si";
 import { toast } from "sonner";
 import { toDateInputValue, parseDateInputValue } from "@/lib/utils";
@@ -62,12 +71,13 @@ export function NewBountyModal({
     favoriteTeamIds,
   } = useBounty();
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<BountyFormData>({
     title: "",
     description: "",
     bountyAmount: 0,
     timeToComplete: new Date(),
     category: "",
+    difficulty: "EASY",
     teamId: "",
     targetRepo: "",
   });
@@ -94,8 +104,11 @@ export function NewBountyModal({
   }, [open, currentUser?.role]);
   const isAdmin = currentUser?.role === "ADMIN";
   const isHunter = currentUser?.role === "HUNTER";
+  // Team accounts follow the hunter rules here; team bounties are posted from
+  // the team's own page.
+  const isSuggestion = isHunter || currentUser?.role === "TEAM";
   const blocked = currentUser?.canCreateTasks === false;
-  const eligibility = isHunter ? bountyQuota?.postEligibility : null;
+  const eligibility = isSuggestion ? bountyQuota?.postEligibility : null;
   const notEligible = eligibility?.allowed === false;
   const atLimit =
     !isAdmin &&
@@ -185,8 +198,8 @@ export function NewBountyModal({
         ...formData,
         teamId: formData.teamId || undefined,
       });
-      toast.success(isHunter ? "Suggestion sent" : "Bounty created!", {
-        description: isHunter
+      toast.success(isSuggestion ? "Suggestion sent" : "Bounty created!", {
+        description: isSuggestion
           ? formData.teamId
             ? `"${formData.title}" was sent to the selected team for review.`
             : `"${formData.title}" was submitted for review.`
@@ -199,6 +212,7 @@ export function NewBountyModal({
         bountyAmount: 0,
         timeToComplete: new Date(),
         category: "",
+        difficulty: "EASY",
         teamId: "",
         targetRepo: "",
       });
@@ -510,6 +524,35 @@ export function NewBountyModal({
                     {fieldErrors.reward}
                   </p>
                 )}
+              </div>
+
+              <div className="space-y-2">
+                <Label
+                  htmlFor="difficulty"
+                  className="flex items-center gap-2 text-sm font-medium"
+                >
+                  <Gauge className="h-3.5 w-3.5 text-muted-foreground" />
+                  Difficulty
+                </Label>
+                <Select
+                  value={formData.difficulty}
+                  onValueChange={(value) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      difficulty: value as BountyFormData["difficulty"],
+                    }))
+                  }
+                  required
+                >
+                  <SelectTrigger id="difficulty" className="h-11 rounded-xl">
+                    <SelectValue placeholder="Select difficulty" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="EASY">Easy</SelectItem>
+                    <SelectItem value="MEDIUM">Medium</SelectItem>
+                    <SelectItem value="HARD">Hard</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

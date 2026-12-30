@@ -1,5 +1,25 @@
 /** @type {import('next').NextConfig} */
+const backendOrigin =
+  process.env.NEXT_PUBLIC_BACKEND_URL?.replace(/\/+$/, "") ||
+  // Same fallback as lib/configENV.ts. If they differ, local sign-ins go to one
+  // backend and the bounty list to another, which rejects the token.
+  (process.env.NODE_ENV === "production"
+    ? "https://zechub.zone"
+    : "http://localhost:9000");
+
 const nextConfig = {
+  async rewrites() {
+    return [
+      {
+        source: "/api/bounties/:path*",
+        destination: `${backendOrigin}/api/bounties/:path*`,
+      },
+      {
+        source: "/_backend/:path*",
+        destination: `${backendOrigin}/:path*`,
+      },
+    ];
+  },
   typescript: {
     ignoreBuildErrors: true,
   },

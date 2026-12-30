@@ -168,11 +168,12 @@ export interface Bounty {
   // locked out of the payable set server-side until it settles.
   paymentInFlight?: boolean;
   createdByUser?: User; // Populated user data
+  isSuggestedTask?: boolean; // Created by a hunter; set by the list routes
   assigneeUser?: User; // Populated user data
   applications?: BountyApplication[];
   categoryId?: string;
   category?: BountyCategory;
-  difficulty: "Easy" | "Medium" | "Hard";
+  difficulty: "EASY" | "MEDIUM" | "HARD";
   chain: "MAIN" | "TEST";
   assignees?: BountyAssignee[];
   teamId?: string | null;
@@ -213,6 +214,7 @@ export interface BountyFormData {
   timeToComplete: Date;
   category: string;
   chain?: "MAIN" | "TEST";
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
   teamId?: string;
   targetRepo?: string | null;
 }
@@ -259,7 +261,7 @@ export interface WorkSubmission {
   submitterUser?: User; // Populated user data
   reviewerUser?: User; // Populated user data
   bounty?: { id: string; title: string };
-  filedBy?: string | null;
+  filedBy?: string | null; // admin who submitted on behalf of the hunter
   editedAt?: string | null;
 }
 
@@ -403,10 +405,10 @@ export interface ZaddrModuleAny {
 }
 
 export interface TopContributor extends User {
-  submitted: number;
-  cancelled: number;
-  completed: number;
-  totalEarned: number;
+  submitted: number | null;
+  cancelled: number | null;
+  completed: number | null;
+  totalEarned: number | null;
   addressType?: string;
   receivers?: {
     ironwood?: boolean | undefined;

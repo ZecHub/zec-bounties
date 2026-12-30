@@ -8,6 +8,7 @@ import {
   AlertCircle,
   BarChart2,
   Loader2,
+  Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -24,6 +25,7 @@ import { useState, useMemo } from "react";
 import { Bounty } from "@/lib/types";
 import type { BountyStatus } from "@/lib/types";
 import { useTaskCreationBlocked } from "@/hooks/use-task-creation-blocked";
+import { escapeCsvValue } from "@/lib/csv";
 
 const STATUS_COLUMNS: {
   status: BountyStatus;
@@ -96,9 +98,19 @@ export default function MyBountiesPage() {
   const [hasSeenEarnings, setHasSeenEarnings] = useState(false);
   const router = useRouter();
 
-  const userBounties = myBounties;
+  // Bounties a team account posted for a team are managed on that team's page
+  const isTeam = currentUser?.role === "TEAM";
+  const userBounties = useMemo(
+    () =>
+      isTeam
+        ? myBounties.filter(
+            (b) => !(b.teamId && b.createdBy === currentUser?.id),
+          )
+        : myBounties,
+    [myBounties, isTeam, currentUser?.id],
+  );
 
-  // Earnings: mainnet, paid, and you were an assignee (solo or team).
+  // Earnings: mainnet, paid, and you were the winner.
   // Creating a bounty does not count. Testnet does not count.
   // The bounty list itself stays unfiltered so hunters still see everything.
   const mainnetEarned = useMemo(() => {
@@ -108,9 +120,8 @@ export default function MyBountiesPage() {
       if (b.status !== "DONE" || b.chain !== "MAIN") return false;
       // Paid on-platform, or exported for an off-platform payout
       if (!b.isPaid && !b.exportedAt) return false;
-      if (b.assignee === uid) return true;
-      if (b.assignees?.some((a) => a.userId === uid)) return true;
-      return false;
+      // Once DONE, `assignee` is the chosen winner and only they are paid
+      return b.assignee === uid;
     });
   }, [userBounties, currentUser?.id]);
 
@@ -172,6 +183,41 @@ export default function MyBountiesPage() {
     [mainnetEarned],
   );
 
+  const exportEarningsCsv = () => {
+    const rows = [
+      ["Title", "Amount (ZEC)", "Date", "Payout"],
+      ...mainnetEarned.map((b) => {
+        const raw =
+          (b as any).paidAt ??
+          (b as any).completedAt ??
+          (b as any).updatedAt ??
+          (b as any).dateCreated ??
+          (b as any).createdAt;
+        const date = raw ? new Date(raw) : null;
+        const dateString =
+          date && !isNaN(date.getTime())
+            ? date.toISOString().slice(0, 10)
+            : "";
+        const payout = b.isPaid ? "paid" : b.exportedAt ? "exported" : "pending";
+        return [
+          escapeCsvValue(b.title),
+          escapeCsvValue(b.bountyAmount),
+          escapeCsvValue(dateString),
+          escapeCsvValue(payout),
+        ];
+      }),
+    ];
+    const csv = rows.map((row) => row.join(",")).join("\n");
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "zec-earnings.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const missingUA = !currentUser?.UA_address;
 
   const openBounty = (bounty: Bounty) => {
@@ -179,10 +225,18 @@ export default function MyBountiesPage() {
     setIsDetailModalOpen(true);
   };
 
+  const newBountyTitle = !taskCreationBlocked
+    ? undefined
+    : bountyQuota?.postEligibility?.mode === "closed"
+      ? "Bounty suggestions are currently closed"
+      : bountyQuota?.postEligibility?.allowed === false
+        ? `Complete ${bountyQuota.postEligibility.required} bounties to post your own`
+        : "An admin has disabled task creation for your account";
+
   const handleNewBounty = () => {
     if (taskCreationBlocked) {
       toast.error("Task creation disabled", {
-        description: "An admin has blocked your account from creating tasks.",
+        description: newBountyTitle,
       });
       return;
     }
@@ -191,7 +245,7 @@ export default function MyBountiesPage() {
         description: "Add a UA to your profile before creating a bounty.",
         action: {
           label: "Go to profile",
-          onClick: () => router.push("/profile"),
+          onClick: () => router.push(isTeam ? "/teams/profile" : "/profile"),
         },
         duration: 5000,
       });
@@ -233,16 +287,9 @@ export default function MyBountiesPage() {
               </p>
             </div>
             <Button
-              title={
-                taskCreationBlocked
-                  ? bountyQuota?.postEligibility?.mode === "closed"
-                    ? "Bounty suggestions are currently closed"
-                    : bountyQuota?.postEligibility?.allowed === false
-                      ? `Complete ${bountyQuota.postEligibility.required} bounties to post your own`
-                      : "An admin has disabled task creation for your account"
-                  : undefined
-              }
-              className={`hidden imd:flex gap-2 rounded-full shadow-lg shadow-primary/20 shrink-0 ${
+              title={newBountyTitle}
+              // Phones have the bottom bar's button, except in the team console
+              className={`${isTeam ? "flex w-fit" : "hidden imd:flex"} gap-2 rounded-full shadow-lg shadow-primary/20 shrink-0 ${
                 taskCreationBlocked ? "opacity-50" : ""
               }`}
               onClick={handleNewBounty}
@@ -433,11 +480,21 @@ export default function MyBountiesPage() {
                   </p>
                 </div>
                 {!myBountiesLoading && yearTotal > 0 && (
-                  <div className="text-right shrink-0">
-                    <p className="text-xs text-muted-foreground">Year total</p>
-                    <p className="text-lg sam:text-xl imd:text-2xl font-bold">
-                      {yearTotal.toLocaleString()} ZEC
-                    </p>
+                  <div className="flex items-start gap-2 shrink-0">
+                    <div className="text-right">
+                      <p className="text-xs text-muted-foreground">Year total</p>
+                      <p className="text-lg sam:text-xl imd:text-2xl font-bold">
+                        {yearTotal.toLocaleString()} ZEC
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      title="Export earnings as CSV"
+                      onClick={exportEarningsCsv}
+                    >
+                      <Download className="h-4 w-4" />
+                    </Button>
                   </div>
                 )}
               </div>

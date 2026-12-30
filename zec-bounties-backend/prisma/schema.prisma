@@ -21,6 +21,8 @@ model User {
   email                String?              @unique
   emailNotifications   Boolean             @default(true)
   password             String?
+  // Bumped to end every session this user has (see POST /auth/logout-all).
+  tokenVersion         Int                 @default(0)
   nickname             String?             @unique
   role                 UserRole            @default(CLIENT)
   createdAt            DateTime            @default(now())
@@ -59,9 +61,11 @@ model User {
   notifications        InAppNotification[]  @relation("InAppNotificationRecipient")
   communities          CommunityMember[] @relation("UserCommunities")
   teamVerifications    TeamVerification[] @relation("TeamVerificationsByAdmin")
+  teamInvites          TeamInvite[]       @relation("TeamInvitee")
+  sentTeamInvites      TeamInvite[]       @relation("TeamInviter")
   bountyActivity    BountyActivity[]    @relation("BountyActivityActor")
   approverKeys  ApproverKey[]
-
+  walletRecoveryKeys WalletRecoveryKey[]
 
 }
 
@@ -121,6 +125,8 @@ model Bounty {
   @@index([isPrivate])
   @@index([targetRepo])
   @@index([status, timeToComplete])
+  @@index([status, chain, dateCreated])
+
 }
 
 model BountyAssignee {
@@ -248,7 +254,7 @@ model Team {
   recoveryApprovals RecoveryApproval[]
 
   payoutProposals     PayoutProposal[]
-
+  invites             TeamInvite[]
 
   @@map("teams")
 }
@@ -322,6 +328,22 @@ model ApproverKey {
   @@index([userId])
 }
 
+model WalletRecoveryKey {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      Int       @default(0)
+  transports   String[]
+  label        String?
+  createdAt    DateTime  @default(now())
+  activatesAt  DateTime
+  revokedAt    DateTime?
+
+  @@index([userId])
+}
+
 model PayoutChallenge {
   id          String   @id @default(cuid())
   userId      String
@@ -383,8 +405,9 @@ model TeamMember {
   id       String   @id @default(cuid())
   teamId   String
   userId   String
-  // SQLite has no native enum — store as String and validate in app layer
-  role     String   @default("MEMBER") // OWNER | ADMIN | MEMBER
+  // Everyone on a team leads it: OWNER | ADMIN. People in its community are
+  // not here, they are TeamFavorite rows.
+  role     String   @default("ADMIN")
   joinedAt DateTime @default(now())
 
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -392,6 +415,30 @@ model TeamMember {
 
   @@unique([teamId, userId])
   @@map("team_members")
+}
+
+// An invitation to lead a team, see utils/teamInvites.js.
+model TeamInvite {
+  id           String    @id @default(cuid())
+  teamId       String
+  invitedById  String?
+  userId       String?   // the invited account, when there is one
+  email        String?   // the address typed, when invited by email
+  tokenHash    String?   @unique // sha256 of the link's token, when there is no account
+  status       String    @default("PENDING") // PENDING | ACCEPTED | DECLINED | REVOKED
+  acceptedById String?
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime
+  respondedAt  DateTime?
+
+  team      Team  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User? @relation("TeamInvitee", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy User? @relation("TeamInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([teamId, status])
+  @@index([userId, status])
+  @@index([invitedById, createdAt])
+  @@map("team_invites")
 }
 
 model TeamWallet {
