@@ -18,9 +18,16 @@ function render(file, exportName, context, props = {}) {
   assert.deepEqual(result.diagnostics, []);
   const module = { exports: {} };
   const dependencies = {
-    react: { useState: (initial) => [initial, () => {}], useRef: (initial) => ({ current: initial }) },
+    react: {
+      // Effects don't run here, so start with the payout rounds already loaded.
+      useState: (initial) => [initial === "loading" ? "ready" : initial, () => {}],
+      useRef: (initial) => ({ current: initial }),
+      useEffect: () => {},
+    },
     "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     "@/lib/bounty-context": { useBounty: () => context },
+    "@/lib/displayName": { displayName: (user) => user.nickname || user.name },
+    "@/lib/payout-passkeys": {},
     sonner: { toast: {} },
     "@/components/nym-sending-indicator": { setNymSending() {} },
   };
@@ -77,7 +84,7 @@ test("Payments Due lists only the bounties its header counts as due", () => {
 
 test("Payments Due shows nothing to pay when every completed bounty was exported", () => {
   const rendered = adminPanel([bounty("exported", { exportedAt: EXPORTED })]);
-  assert.match(rendered, /No bounties ready for payment/);
+  assert.match(rendered, /Nothing left to approve/);
 });
 
 test("Payments Due does not offer to switch wallets to pay an exported bounty", () => {

@@ -28,7 +28,6 @@ import {
   Loader2,
   RefreshCw,
   CreditCard,
-  Download,
   Plus,
   Eye,
   Pencil,
@@ -1994,28 +1993,13 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "payments" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold">Payments Due</h2>
-                  <p className="text-xs text-muted-foreground">
-                    {unpaidDoneCount} completed{" "}
-                    {unpaidDoneCount === 1 ? "bounty" : "bounties"} awaiting
-                    payout
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-2"
-                  onClick={() => setShowExportModal(true)}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Export Completed
-                </Button>
-              </div>
-              <AuthorizePaymentPanel />
-            </div>
+            <AuthorizePaymentPanel
+              onExport={() => setShowExportModal(true)}
+              onOpenTransactions={() => {
+                setTxSubTab("payouts");
+                setActiveTab("txids");
+              }}
+            />
           )}
 
           <ExportCompletedModal

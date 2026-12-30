@@ -162,6 +162,7 @@ export interface Bounty {
   suggestionReviewReason?: string | null;
   paymentAuthorized: boolean;
   paymentBatchId?: string;
+  completedAt?: string | null;
   paidAt?: Date;
   paymentTxId?: string;
   // True while a send is in flight or its outcome is unknown — the bounty is

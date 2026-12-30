@@ -162,6 +162,7 @@ export interface Bounty {
   suggestionReviewReason?: string | null;
   paymentAuthorized: boolean;
   paymentBatchId?: string;
+  completedAt?: string | null;
   paidAt?: Date;
   paymentTxId?: string;
   // True while a send is in flight or its outcome is unknown — the bounty is
@@ -180,6 +181,18 @@ export interface Bounty {
   team?: { id: string; name: string; logo?: string | null } | null;
   targetRepo?: string | null;
 }
+
+/** A row of GET /api/bounties/due-payments. */
+export type DuePayment = Pick<
+  Bounty,
+  | "id"
+  | "title"
+  | "bountyAmount"
+  | "chain"
+  | "paymentInFlight"
+  | "completedAt"
+  | "assigneeUser"
+>;
 
 // One row per bounty per payout attempt, from /api/transactions/records.
 // PENDING/UNKNOWN rows are unsettled sends that need manual resolution.

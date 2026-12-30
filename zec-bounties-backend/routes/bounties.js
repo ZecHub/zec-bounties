@@ -1056,6 +1056,60 @@ router.get("/", optionalAuthenticate, listBounties());
 
 router.get("/open", optionalAuthenticate, listBounties("TO_DO", { all: true }));
 
+// ─── Platform bounties waiting to be paid (Admin) ────────────────────────────
+// Everything the admin Payments Due tab shows, in one unpaginated response.
+// ?chain=MAIN or ?chain=TEST narrows it; without it both chains come back and
+// each row says which one it is on. Eligibility matches what
+// POST /api/transactions/authorize-payment accepts, plus in-flight payments,
+// which the tab lists as awaiting settlement. Not cached: this decides payouts.
+router.get("/due-payments", authenticate, isAdmin, async (req, res) => {
+  try {
+    const chain = String(req.query.chain || "ALL").toUpperCase();
+    if (!["MAIN", "TEST", "ALL"].includes(chain)) {
+      return res.status(400).json({ error: "Invalid chain value" });
+    }
+
+    const data = await prisma.bounty.findMany({
+      where: {
+        ...(chain !== "ALL" && { chain }),
+        teamId: null,
+        status: "DONE",
+        isPaid: false,
+        OR: [
+          { paymentInFlight: true },
+          { isApproved: true, exportedAt: null },
+        ],
+      },
+      orderBy: [
+        { completedAt: { sort: "desc", nulls: "last" } },
+        { dateCreated: "desc" },
+      ],
+      select: {
+        id: true,
+        title: true,
+        bountyAmount: true,
+        chain: true,
+        paymentInFlight: true,
+        completedAt: true,
+        assigneeUser: {
+          select: {
+            id: true,
+            name: true,
+            nickname: true,
+            UA_address: true,
+            z_address: true,
+          },
+        },
+      },
+    });
+
+    res.json({ data, total: data.length });
+  } catch (error) {
+    console.error("Failed to fetch due payments:", error);
+    res.status(500).json({ error: "Failed to fetch due payments" });
+  }
+});
+
 router.get("/applicable", authenticate, async (req, res) => {
   try {
     const user = req.user;

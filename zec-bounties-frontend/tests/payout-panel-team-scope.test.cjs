@@ -24,7 +24,8 @@ function render(file, exportName, context, props = {}) {
   const module = { exports: {} };
   const dependencies = {
     react: {
-      useState: (initial) => [initial, () => {}],
+      // Effects don't run here, so start with the payout rounds already loaded.
+      useState: (initial) => [initial === "loading" ? "ready" : initial, () => {}],
       useRef: (initial) => ({ current: initial }),
       useEffect: () => {},
     },
@@ -33,6 +34,8 @@ function render(file, exportName, context, props = {}) {
       jsxs: (type, props) => ({ type, props }),
     },
     "@/lib/bounty-context": { useBounty: () => context },
+    "@/lib/displayName": { displayName: (user) => user.nickname || user.name },
+    "@/lib/payout-passkeys": {},
     sonner: { toast: {} },
     "@/components/nym-sending-indicator": { setNymSending() {} },
   };
@@ -128,4 +131,14 @@ test("an in-flight platform payment still triggers the awaiting-settlement warni
     bounty("platform-in-flight", { paymentInFlight: true }),
   ]);
   assert.ok(rendered.includes("awaiting settlement"), rendered);
+});
+
+test("warnings still show when nothing is payable", () => {
+  const rendered = adminPanel([
+    bounty("platform-in-flight", { paymentInFlight: true }),
+    bounty("platform-off-chain", { chain: "TEST" }),
+  ]);
+  assert.ok(rendered.includes("Nothing left to approve"), rendered);
+  assert.ok(rendered.includes("awaiting settlement"), rendered);
+  assert.ok(rendered.includes("hidden"), rendered);
 });

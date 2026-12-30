@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useBounty } from "@/lib/bounty-context";
+import { displayName } from "@/lib/displayName";
+import { listPayoutKeys, type PayoutKey } from "@/lib/payout-passkeys";
+import { confirmedTotal } from "@/components/layout/nav-parts/wallet-utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -12,38 +15,108 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { AlertTriangle, CheckCircle2, Coins, Loader2 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Download,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { setNymSending } from "@/components/nym-sending-indicator";
 import { PayoutKeysCard } from "@/components/payout-keys-card";
-import { PayoutOpenCard, PayoutRoundCard } from "@/components/payout-round-row";
 import type { Bounty } from "@/lib/types";
 
-export function AuthorizePaymentPanel() {
+// The backend refuses a round with more bounties than this (MAX_BATCH).
+const MAX_BATCH = 50;
+// ...and reads at most this many ids per rounds request.
+const ROUNDS_PER_FETCH = 100;
+
+const zec = (n: number) => n.toFixed(4);
+const count = (n: number) => `${n} bount${n === 1 ? "y" : "ies"}`;
+
+const NOTICE =
+  "flex flex-col gap-x-4 gap-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 imd:flex-row imd:items-center imd:justify-between dark:text-amber-200";
+const NOTICE_ACTION =
+  "h-auto shrink-0 self-start p-0 text-amber-900 underline underline-offset-4 imd:self-auto dark:text-amber-200";
+
+function timeUntil(iso: string, now: number) {
+  const minutes = Math.max(
+    1,
+    Math.ceil((new Date(iso).getTime() - now) / 60000),
+  );
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.ceil(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.ceil(hours / 24)} days`;
+}
+
+// False only when we can see that the assignee can't be paid on this chain. If
+// the address isn't visible to this viewer, the backend decides.
+function canBePaid(b: Bounty) {
+  const user = b.assigneeUser;
+  if (!user) return false;
+  const field = b.chain === "MAIN" ? "UA_address" : "z_address";
+  return !(field in user) || Boolean(user[field]);
+}
+
+export function AuthorizePaymentPanel({
+  onExport,
+  onOpenTransactions,
+}: {
+  onExport?: () => void;
+  onOpenTransactions?: () => void;
+}) {
   const {
     bounties,
     authorizeDuePayment,
     zcashParams,
+    balance,
     unpaidDoneCount,
     hasMoreBounties,
     loadMoreBounties,
     bountiesLoading,
     payoutRounds = {},
     fetchPayoutRounds,
+    openPayoutRound,
+    votePayoutRound,
+    cancelPayoutRound,
     isLoading,
     currentUser,
   } = useBounty();
 
-  // A round is a batch, so the selection is by round, not by bounty.
-  const [selectedRoundIds, setSelectedRoundIds] = useState<Set<string>>(
+  // Both track what's UNticked, so anything that turns up later is included.
+  const [excludedBounties, setExcludedBounties] = useState<Set<string>>(
     new Set(),
   );
+  const [excludedRounds, setExcludedRounds] = useState<Set<string>>(new Set());
+
+  const [roundsState, setRoundsState] = useState<"loading" | "ready">(
+    "loading",
+  );
+  const [keys, setKeys] = useState<{
+    mine: PayoutKey[];
+    pending: PayoutKey[];
+  } | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
+  const [approving, setApproving] = useState(false);
+  // Bounties whose round was just opened and still needs my signature.
+  const [signNext, setSignNext] = useState<string[] | null>(null);
+  const [busyRound, setBusyRound] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [sentCount, setSentCount] = useState(0);
+  // Read on every render; the timer only keeps the countdowns moving.
+  const now = Date.now();
+  const [, setTick] = useState(0);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30000);
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
     return () => clearInterval(t);
   }, []);
 
@@ -65,57 +138,45 @@ export function AuthorizePaymentPanel() {
     return attemptKey.current.key;
   };
 
+  // --- What is due -----------------------------------------------------------
+
   const defaultWallet = zcashParams.find((p) => p.isDefault);
-
-  const walletChainToBountyChain = (
-    walletChain?: string,
-  ): "TEST" | "MAIN" | null => {
-    if (walletChain === "testnet") return "TEST";
-    if (walletChain === "mainnet") return "MAIN";
-    return null;
-  };
-
-  const activeChain = walletChainToBountyChain(defaultWallet?.chain);
+  const activeChain =
+    defaultWallet?.chain === "testnet"
+      ? "TEST"
+      : defaultWallet?.chain === "mainnet"
+        ? "MAIN"
+        : null;
 
   // Exported bounties are paid outside the app (Export Completed).
-  const payableBounties = bounties.filter(
+  const dueBounties = bounties.filter(
     (b) =>
       !b.teamId &&
       b.status === "DONE" &&
       b.isApproved &&
       !b.isPaid &&
       !b.paymentInFlight &&
-      !b.exportedAt &&
-      b.chain === activeChain,
+      !b.exportedAt,
   );
-
-  const blockedBounties = bounties.filter(
-    (b) =>
-      !b.teamId &&
-      b.status === "DONE" &&
-      b.isApproved &&
-      !b.isPaid &&
-      !b.paymentInFlight &&
-      !b.exportedAt &&
-      b.chain !== activeChain,
-  );
+  const payableBounties = dueBounties.filter((b) => b.chain === activeChain);
+  const blockedBounties = dueBounties.filter((b) => b.chain !== activeChain);
 
   // Sends whose outcome the backend couldn't confirm — locked server-side
   // until someone resolves them from the Transactions tab.
   const inFlightBounties = bounties.filter(
-    (b) =>
-      !b.teamId && b.status === "DONE" && !b.isPaid && b.paymentInFlight,
+    (b) => !b.teamId && b.status === "DONE" && !b.isPaid && b.paymentInFlight,
   );
 
   // unpaidDoneCount is only tracked server-side for MAIN chain today, so we can
   // only detect "there's more than what's loaded" when paying from a mainnet wallet.
   // Note this also doesn't filter on isApproved, so it can slightly overcount
   // vs. payableBounties if some DONE/unpaid bounties aren't yet approved.
-  const totalUnpaidOnChain = activeChain === "MAIN" ? unpaidDoneCount : null;
   const hasUnloadedEligible =
-    totalUnpaidOnChain !== null &&
-    totalUnpaidOnChain > payableBounties.length &&
+    activeChain === "MAIN" &&
+    unpaidDoneCount > payableBounties.length &&
     hasMoreBounties;
+
+  // --- Loading ---------------------------------------------------------------
 
   // isLoading from context is the auth guard; no timeouts
   const payableKey = payableBounties
@@ -124,55 +185,213 @@ export function AuthorizePaymentPanel() {
     .join(",");
   useEffect(() => {
     if (isLoading || !currentUser || !payableKey) return;
-    fetchPayoutRounds(payableKey.split(","));
+    let cancelled = false;
+    (async () => {
+      const ids = payableKey.split(",");
+      for (let i = 0; i < ids.length; i += ROUNDS_PER_FETCH)
+        await fetchPayoutRounds(ids.slice(i, i + ROUNDS_PER_FETCH));
+      if (!cancelled) setRoundsState("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [isLoading, currentUser?.id, payableKey]);
 
-  const bountyById = new Map(bounties.map((b) => [b.id, b]));
-  const bountiesOf = (r: { bountyIds: string[] }) =>
-    r.bountyIds.map((id) => bountyById.get(id)).filter((b): b is Bounty => !!b);
+  // Re-read when the passkey dialog closes, since it adds, revokes and vetoes.
+  useEffect(() => {
+    if (isLoading || !currentUser || showKeys) return;
+    let cancelled = false;
+    listPayoutKeys()
+      .then((data) => {
+        if (!cancelled) setKeys(data);
+      })
+      .catch(() => {}); // unknown: leave approving open, the backend decides
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, currentUser?.id, showKeys]);
 
+  // --- Rounds ----------------------------------------------------------------
+
+  const bountyById = new Map(bounties.map((b) => [b.id, b]));
   const payableIds = new Set(payableBounties.map((b) => b.id));
   const rounds = Object.values(payoutRounds).filter((r) =>
     r.bountyIds.some((id) => payableIds.has(id)),
   );
-  const coveredIds = new Set(rounds.flatMap((r) => r.bountyIds));
-  const uncovered = payableBounties.filter((b) => !coveredIds.has(b.id));
+  type Round = (typeof rounds)[number];
 
-  // Bounties whose assignee has no payout address are left out of a round.
-  const hasAddress = (b: Bounty) =>
-    b.chain === "MAIN"
-      ? !!b.assigneeUser?.UA_address
-      : !!b.assigneeUser?.z_address;
-  const uncoveredNoAddress = uncovered.filter((b) => !hasAddress(b));
+  // Amounts come from the round: they were locked when it opened.
+  const linesOf = (r: Round) =>
+    r.items.map((item) => {
+      const bounty = bountyById.get(item.bountyId);
+      return {
+        id: item.bountyId,
+        title: bounty?.title ?? "Untitled bounty",
+        payee: bounty?.assigneeUser
+          ? displayName(bounty.assigneeUser)
+          : `${item.recipient.slice(0, 12)}…`,
+        amount: Number(item.amountZat) / 1e8,
+      };
+    });
+  const nameOf = (r: Round, id: string | null) => {
+    const person = r.candidates.find((c) => c.id === id);
+    return person ? displayName(person) : "Another admin";
+  };
+
+  const coveredIds = new Set(rounds.flatMap((r) => r.bountyIds));
+  const toApprove = payableBounties.filter((b) => !coveredIds.has(b.id));
+  const eligible = toApprove.filter(canBePaid);
+  const selected = eligible.filter((b) => !excludedBounties.has(b.id));
+  const batch = selected.slice(0, MAX_BATCH);
+  const batchTotal = batch.reduce((sum, b) => sum + b.bountyAmount, 0);
+
+  // Until the rounds have loaded, a bounty that is already in one would look
+  // like it still needs approving.
+  const checkingRounds = roundsState === "loading" && payableBounties.length > 0;
 
   // Ready: decided for ME as the executor (so MY default wallet pays), past the lock delay.
-  const isReady = (r: (typeof rounds)[number]) =>
+  const isReady = (r: Round) =>
     r.status === "DECIDED" &&
     r.executorId === currentUser?.id &&
     (!r.executableAt || new Date(r.executableAt).getTime() <= now);
   const readyRounds = rounds.filter(isReady);
   const waitingRounds = rounds.filter((r) => !isReady(r));
+  const needsMySignature = (r: Round) =>
+    r.status === "OPEN" &&
+    !r.myVote &&
+    r.canVote &&
+    r.candidates.some((c) => c.id === currentUser?.id);
 
-  const selectedRounds = readyRounds.filter((r) => selectedRoundIds.has(r.id));
-  const selectedIds = new Set(selectedRounds.flatMap((r) => r.bountyIds));
-  const totalSelected = selectedRounds.reduce(
-    (sum, r) => sum + r.totalZat / 1e8,
-    0,
-  );
+  const sendRounds = readyRounds.filter((r) => !excludedRounds.has(r.id));
+  const sendLines = sendRounds.flatMap(linesOf);
+  const sendTotal = sendRounds.reduce((sum, r) => sum + r.totalZat / 1e8, 0);
 
-  const toggleOne = (roundId: string) => {
-    setSelectedRoundIds((prev) => {
-      const next = new Set(prev);
-      next.has(roundId) ? next.delete(roundId) : next.add(roundId);
-      return next;
-    });
+  const statusOf = (r: Round) => {
+    if (r.status === "EXECUTED") return "Payment in progress";
+    if (r.status === "OPEN") {
+      if (needsMySignature(r)) return "Needs your passkey to approve it";
+      if (r.myVote) return `Approved by you, ${r.threshold} approvals needed`;
+      return `${nameOf(r, r.createdById)} hasn't approved this yet`;
+    }
+    if (r.executorId !== currentUser?.id)
+      return `${nameOf(r, r.executorId)} approved this and will send it`;
+    return `You can send in ${timeUntil(r.executableAt!, now)}`;
   };
 
-  const toggleAll = () => {
-    if (selectedRoundIds.size === readyRounds.length) {
-      setSelectedRoundIds(new Set());
-    } else {
-      setSelectedRoundIds(new Set(readyRounds.map((r) => r.id)));
+  // --- Passkey ---------------------------------------------------------------
+
+  const activeKey = keys?.mine.some(
+    (k) => new Date(k.activatesAt).getTime() <= now,
+  );
+  const nextKey = keys?.mine
+    .map((k) => k.activatesAt)
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+  const keyText = !keys
+    ? "Passkey"
+    : activeKey
+      ? "Active"
+      : nextKey
+        ? `Active in ${timeUntil(nextKey, now)}`
+        : "None yet";
+  const needsKey = !!keys && !activeKey;
+  const keysToReview = keys?.pending.length ?? 0;
+
+  // --- Actions ---------------------------------------------------------------
+
+  const toggle = (
+    set: React.Dispatch<React.SetStateAction<Set<string>>>,
+    id: string,
+  ) =>
+    set((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  const allSelected =
+    eligible.length > 0 && selected.length === eligible.length;
+  const toggleAll = () =>
+    setExcludedBounties(
+      allSelected ? new Set(eligible.map((b) => b.id)) : new Set(),
+    );
+
+  const sign = async (round: Round) => {
+    setBusyRound(round.id);
+    try {
+      await votePayoutRound(round.id, currentUser!.id);
+    } catch (e: any) {
+      const dismissed =
+        e?.message === "Vote cancelled" || e?.name === "NotAllowedError";
+      if (dismissed)
+        toast.message("Not approved yet", {
+          description: "The payout is waiting for your passkey.",
+        });
+      else toast.error(e?.message || "Couldn't approve the payout");
+    } finally {
+      setBusyRound(null);
+    }
+  };
+
+  // Approving is two calls: open a round for the ticked bounties, then sign it.
+  // The signature waits for the next render, when the new round is in context.
+  const approve = async () => {
+    setApproving(true);
+    try {
+      const { skipped } = await openPayoutRound(batch.map((b) => b.id));
+      if (skipped.length > 0)
+        toast.message(`${count(skipped.length)} left out`, {
+          description: skipped
+            .map((s) => `${s.title ?? s.id} (${s.reason})`)
+            .join("; "),
+          duration: 10000,
+        });
+      const left = new Set(skipped.map((s) => s.id));
+      setSignNext(batch.map((b) => b.id).filter((id) => !left.has(id)));
+    } catch (e: any) {
+      const skipped = e?.skipped as
+        | { id: string; title?: string; reason: string }[]
+        | undefined;
+      toast.error(e?.message || "Couldn't start the payout", {
+        description: skipped
+          ?.map((s) => `${s.title ?? s.id} (${s.reason})`)
+          .join("; "),
+      });
+      setApproving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!signNext) return;
+    setSignNext(null);
+    const round = rounds.find(
+      (r) => needsMySignature(r) && r.bountyIds.some((id) => signNext.includes(id)),
+    );
+    if (!round) {
+      toast.error("Couldn't load the new payout", {
+        description: "Refresh the page, then approve it with your passkey.",
+      });
+      setApproving(false);
+      return;
+    }
+    sign(round).finally(() => setApproving(false));
+  }, [signNext]);
+
+  const cancel = async (round: Round) => {
+    const mine = round.createdById === currentUser?.id;
+    if (
+      !mine &&
+      !confirm(
+        `Cancel ${nameOf(round, round.createdById)}'s payout of ${zec(round.totalZat / 1e8)} ZEC?`,
+      )
+    )
+      return;
+    setBusyRound(round.id);
+    try {
+      await cancelPayoutRound(round.id);
+    } catch (e: any) {
+      toast.error(e?.message || "Couldn't cancel the payout");
+    } finally {
+      setBusyRound(null);
     }
   };
 
@@ -180,7 +399,8 @@ export function AuthorizePaymentPanel() {
     setShowConfirm(false);
     setIsProcessing(true);
     setNymSending(true);
-    const ids = Array.from(selectedIds);
+    setSentCount(0);
+    const ids = sendRounds.flatMap((r) => r.bountyIds);
     try {
       const result = await authorizeDuePayment(ids, keyForSelection(ids));
       const txid = result.txids[0];
@@ -196,7 +416,8 @@ export function AuthorizePaymentPanel() {
         duration: 12000,
       });
       attemptKey.current = null;
-      setSelectedRoundIds(new Set());
+      setExcludedRounds(new Set());
+      setSentCount(result.paidCount);
     } catch (error: any) {
       const [title, ...rest] = error.message?.split(": ") ?? [];
       const description =
@@ -208,297 +429,490 @@ export function AuthorizePaymentPanel() {
     }
   };
 
-  const hasReady = readyRounds.length > 0;
-  const hasAwaiting = uncovered.length > 0 || waitingRounds.length > 0;
+  // --- View ------------------------------------------------------------------
 
-  if (!hasReady && !hasAwaiting) {
-    if (hasUnloadedEligible) {
-      return (
-        <div className="text-center py-8 text-muted-foreground space-y-3">
-          <Coins className="w-8 h-8 mx-auto mb-2 opacity-40" />
-          <p className="text-sm">
-            {totalUnpaidOnChain} bount
-            {totalUnpaidOnChain === 1 ? "y is" : "ies are"} ready for payment,
-            but not loaded into this view yet.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={loadMoreBounties}
-            disabled={bountiesLoading}
-            className="gap-2"
-          >
-            {bountiesLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : null}
-            {bountiesLoading ? "Loading…" : "Load more bounties"}
-          </Button>
-        </div>
-      );
-    }
-    return (
-      <div className="text-center py-8 text-muted-foreground">
-        <Coins className="w-8 h-8 mx-auto mb-2 opacity-40" />
-        <p className="text-sm">No bounties ready for payment</p>
-      </div>
-    );
-  }
+  const available = balance ? confirmedTotal(balance) : null;
+  const showSide =
+    readyRounds.length > 0 || waitingRounds.length > 0 || sentCount > 0;
 
   return (
-    <div className="space-y-4">
-      {/* Default wallet indicator */}
-      {defaultWallet ? (
-        <div className="flex items-center gap-2 text-sm p-3 bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800 rounded-lg">
-          <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
-          <span>
-            Paying from{" "}
-            <span className="font-medium">{defaultWallet.accountName}</span> (
-            {defaultWallet.chain})
-          </span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 text-sm p-3 bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-          <AlertTriangle className="w-4 h-4 text-yellow-600 shrink-0" />
-          <span>No default wallet set. Go to Settings to configure one.</span>
-        </div>
-      )}
+    <div className="space-y-5">
+      <h2 className="sr-only">Payments due</h2>
 
+      {/* Wallet, passkey and export on one line */}
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
+        <div className="min-w-0 grow basis-full imd:basis-0">
+          <p className="text-xs text-muted-foreground">Paying from</p>
+          {defaultWallet ? (
+            <p className="truncate text-lg font-semibold">
+              {defaultWallet.accountName}{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                {defaultWallet.chain}
+              </span>
+            </p>
+          ) : (
+            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+              No default wallet set. Go to Settings to configure one.
+            </p>
+          )}
+        </div>
+        {defaultWallet && available !== null && (
+          <div>
+            <p className="text-xs text-muted-foreground">Available</p>
+            <p className="font-mono text-lg font-semibold tabular-nums">
+              {zec(available)} ZEC
+            </p>
+          </div>
+        )}
+        <div>
+          <p className="text-xs text-muted-foreground">Your passkey</p>
+          <p className="flex h-7 items-center gap-1.5 text-sm font-medium">
+            {activeKey ? (
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <KeyRound className="h-4 w-4 text-muted-foreground" />
+            )}
+            {keyText}
+            <Button
+              variant="link"
+              className="h-auto p-0 pl-1 font-normal text-muted-foreground underline"
+              onClick={() => setShowKeys(true)}
+            >
+              Manage
+            </Button>
+          </p>
+        </div>
+        {onExport && (
+          <Button variant="outline" className="gap-2" onClick={onExport}>
+            <Download className="h-4 w-4" />
+            Export completed
+          </Button>
+        )}
+      </div>
+
+      {/* Warnings: shown whether or not anything is payable */}
       {inFlightBounties.length > 0 && (
-        <div className="flex items-start gap-2.5 text-sm p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-lg">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <span className="text-amber-800 dark:text-amber-200">
-            <span className="font-medium">
+        <div className={NOTICE}>
+          <p>
+            <span className="font-semibold">
               {inFlightBounties.length} payment
-              {inFlightBounties.length > 1 ? "s" : ""} awaiting settlement
+              {inFlightBounties.length > 1 ? "s" : ""} awaiting settlement.
             </span>{" "}
-            — the wallet didn't confirm the send, so{" "}
-            {inFlightBounties.length > 1 ? "they are" : "it is"} locked against
-            retry. Check the wallet history and resolve from the Transactions
-            tab.
-          </span>
+            The wallet didn't confirm{" "}
+            {inFlightBounties.length > 1 ? "them, so they" : "it, so it"} can't
+            be sent again yet.
+          </p>
+          {onOpenTransactions && (
+            <Button
+              variant="link"
+              className={NOTICE_ACTION}
+              onClick={onOpenTransactions}
+            >
+              Resolve in Transactions
+            </Button>
+          )}
         </div>
       )}
 
       {defaultWallet && blockedBounties.length > 0 && (
-        <div className="flex items-start gap-2.5 text-sm p-3 bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-          <AlertTriangle className="w-4 h-4 text-yellow-600 shrink-0 mt-0.5" />
-          <span className="text-yellow-800 dark:text-yellow-200">
-            <span className="font-medium">
-              {blockedBounties.length} bount
-              {blockedBounties.length > 1 ? "ies" : "y"} hidden
+        <div className={NOTICE}>
+          <p>
+            <span className="font-semibold">
+              {count(blockedBounties.length)} hidden.
             </span>{" "}
-            — your default wallet is on{" "}
-            <span className="font-medium">{defaultWallet.chain}</span> but{" "}
-            {blockedBounties.length > 1
-              ? "those bounties are"
-              : "that bounty is"}{" "}
-            on{" "}
-            <span className="font-medium">
-              {activeChain === "TEST" ? "mainnet" : "testnet"}
-            </span>
-            . Switch your default wallet to pay them.
-          </span>
+            {blockedBounties.length > 1 ? "They're" : "It's"} on{" "}
+            {activeChain === "TEST" ? "mainnet" : "testnet"}, but your default
+            wallet is on {defaultWallet.chain}. Switch your default wallet to
+            pay {blockedBounties.length > 1 ? "them" : "it"}.
+          </p>
         </div>
       )}
 
-      {/* Pagination warning — a round covers what's loaded */}
-      {hasUnloadedEligible && (
-        <div className="flex items-start gap-2.5 text-sm p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-          <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          <span className="text-blue-800 dark:text-blue-200 flex-1">
-            Showing {payableBounties.length} of {totalUnpaidOnChain} unpaid
-            bounties. A payout round only covers what's currently loaded, so
-            load the rest first if you want them in the same round.
-          </span>
+      {keysToReview > 0 && (
+        <div className={NOTICE}>
+          <p>
+            <span className="font-semibold">
+              {keysToReview} new passkey{keysToReview > 1 ? "s" : ""} to review.
+            </span>{" "}
+            Veto any you don't recognise before{" "}
+            {keysToReview > 1 ? "they activate" : "it activates"}.
+          </p>
           <Button
-            size="sm"
-            variant="outline"
-            onClick={loadMoreBounties}
-            disabled={bountiesLoading}
-            className="shrink-0 gap-1.5"
+            variant="link"
+            className={NOTICE_ACTION}
+            onClick={() => setShowKeys(true)}
           >
-            {bountiesLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : null}
-            Load more
+            Review
           </Button>
         </div>
       )}
 
-      {hasAwaiting && (
-        <div className="grid grid-cols-1 gap-4 imd:grid-cols-2 imd:space-y-2">
-          <PayoutKeysCard />
-          {/* On phones the payouts come first, passkeys below them */}
-          <div className="order-first min-w-0 imd:order-none">
-            <p className="text-xs font-medium text-muted-foreground">
-              Awaiting approval
-            </p>
-            {uncoveredNoAddress.length > 0 && (
-              <div className="flex items-start gap-2.5 text-xs p-2.5 bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-                <AlertTriangle className="w-3.5 h-3.5 text-yellow-600 shrink-0 mt-0.5" />
-                <span className="text-yellow-800 dark:text-yellow-200">
-                  {uncoveredNoAddress.length} bount
-                  {uncoveredNoAddress.length > 1 ? "ies have" : "y has"} an
-                  assignee with no payout address and will be left out of the
-                  round: {uncoveredNoAddress.map((b) => b.title).join(", ")}
-                </span>
+      <div
+        className={`grid grid-cols-1 items-start gap-5 ${
+          showSide ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""
+        }`}
+      >
+        {/* To approve */}
+        <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
+          <header className="flex items-baseline justify-between gap-3 px-5 pb-3.5 pt-4">
+            <h3 className="text-base font-semibold">To approve</h3>
+            {!checkingRounds && toApprove.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {count(eligible.length)} payable
+              </p>
+            )}
+          </header>
+
+          {checkingRounds ? (
+            <div
+              className="flex items-center justify-center gap-2 border-t px-5 py-14 text-sm text-muted-foreground"
+              role="status"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Checking what's already approved…
+            </div>
+          ) : toApprove.length === 0 ? (
+            <div className="border-t px-5 py-14 text-center">
+              <p className="text-sm font-semibold">Nothing left to approve</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Bounties appear here once they're marked done.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex min-h-11 items-center gap-3.5 border-t px-5">
+                <Checkbox
+                  id="approve-all"
+                  checked={allSelected}
+                  onCheckedChange={toggleAll}
+                  disabled={eligible.length === 0 || approving}
+                />
+                <label
+                  htmlFor="approve-all"
+                  className="flex-1 cursor-pointer py-2 text-xs text-muted-foreground"
+                >
+                  Select all ({eligible.length})
+                </label>
+                <span className="text-xs text-muted-foreground">ZEC</span>
+              </div>
+
+              <ul>
+                {toApprove.map((b) => {
+                  const payable = canBePaid(b);
+                  const who = b.assigneeUser && displayName(b.assigneeUser);
+                  return (
+                    <li
+                      key={b.id}
+                      className="flex items-center gap-3.5 border-t px-5"
+                    >
+                      <Checkbox
+                        id={`approve-${b.id}`}
+                        checked={payable && !excludedBounties.has(b.id)}
+                        onCheckedChange={() =>
+                          toggle(setExcludedBounties, b.id)
+                        }
+                        disabled={!payable || approving}
+                      />
+                      <label
+                        htmlFor={`approve-${b.id}`}
+                        className={`min-w-0 flex-1 py-3 ${
+                          payable ? "cursor-pointer" : "text-muted-foreground"
+                        }`}
+                      >
+                        <span className="block text-sm font-medium [overflow-wrap:anywhere]">
+                          {b.title}
+                        </span>
+                        {payable ? (
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            {who}
+                            {b.completedAt &&
+                              `, done ${new Date(
+                                b.completedAt,
+                              ).toLocaleDateString(undefined, {
+                                day: "numeric",
+                                month: "short",
+                              })}`}
+                          </span>
+                        ) : (
+                          <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-300">
+                            {who
+                              ? `${who} hasn't added a payout address`
+                              : "No assignee to pay"}
+                          </span>
+                        )}
+                      </label>
+                      <span
+                        className={`shrink-0 font-mono text-sm font-medium tabular-nums ${
+                          payable ? "" : "text-muted-foreground"
+                        }`}
+                      >
+                        {zec(b.bountyAmount)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <footer className="flex flex-col gap-3 border-t px-5 py-4 imd:flex-row imd:items-center imd:justify-between">
+                <div>
+                  <p className="font-mono text-xl font-semibold tabular-nums">
+                    {zec(batchTotal)} ZEC
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {selected.length > MAX_BATCH
+                      ? `Up to ${MAX_BATCH} at a time. Approve the rest after these.`
+                      : needsKey && nextKey
+                        ? `Your passkey can approve in ${timeUntil(nextKey, now)}`
+                        : "Sending unlocks shortly after you approve"}
+                  </p>
+                </div>
+                {needsKey && !nextKey ? (
+                  <Button className="h-11" onClick={() => setShowKeys(true)}>
+                    Add a passkey to approve
+                  </Button>
+                ) : (
+                  <Button
+                    className="h-11 gap-2"
+                    onClick={approve}
+                    disabled={batch.length === 0 || approving || needsKey}
+                    aria-busy={approving}
+                  >
+                    {approving && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {approving
+                      ? "Approving…"
+                      : batch.length > 0
+                        ? `Approve ${batch.length} with passkey`
+                        : "Select bounties to approve"}
+                  </Button>
+                )}
+              </footer>
+            </>
+          )}
+
+          {/* A payout covers what's loaded, so say when there's more */}
+          {hasUnloadedEligible && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3">
+              <p className="text-sm text-muted-foreground">
+                {payableBounties.length} of {unpaidDoneCount} due bounties
+                loaded.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={loadMoreBounties}
+                disabled={bountiesLoading}
+                className="gap-1.5"
+              >
+                {bountiesLoading && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                {bountiesLoading ? "Loading…" : "Load more"}
+              </Button>
+            </div>
+          )}
+        </section>
+
+        {/* On phones these come first: money that's ready to move */}
+        {showSide && (
+          <div className="order-first min-w-0 space-y-5 lg:order-none">
+            {readyRounds.length > 0 && (
+              <div className="rounded-xl border border-emerald-600/40 bg-emerald-500/[0.07] p-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-base font-semibold">Ready to send</h3>
+                  <p className="text-sm text-emerald-700 dark:text-emerald-300">
+                    Unlocked
+                  </p>
+                </div>
+                <p className="mt-3 font-mono text-[28px] font-semibold leading-tight tracking-tight tabular-nums">
+                  {zec(sendTotal)} ZEC
+                </p>
+
+                <div className="mt-3.5 max-h-80 space-y-4 overflow-y-auto">
+                  {readyRounds.map((r) => (
+                    <div key={r.id}>
+                      {readyRounds.length > 1 && (
+                        <label
+                          htmlFor={`send-${r.id}`}
+                          className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium"
+                        >
+                          <Checkbox
+                            id={`send-${r.id}`}
+                            checked={!excludedRounds.has(r.id)}
+                            onCheckedChange={() =>
+                              toggle(setExcludedRounds, r.id)
+                            }
+                            disabled={isProcessing}
+                          />
+                          Payout of {count(r.bountyIds.length)}
+                        </label>
+                      )}
+                      <ul className="space-y-2.5">
+                        {linesOf(r).map((line) => (
+                          <li
+                            key={line.id}
+                            className="flex justify-between gap-3 text-sm"
+                          >
+                            <span className="min-w-0 [overflow-wrap:anywhere]">
+                              {line.title}
+                              <span className="block text-xs text-muted-foreground">
+                                to {line.payee}
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-mono tabular-nums">
+                              {zec(line.amount)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+
+                <Button
+                  className="mt-4 h-11 w-full gap-2 bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-400 dark:text-emerald-950 dark:hover:bg-emerald-300"
+                  onClick={() => setShowConfirm(true)}
+                  disabled={
+                    sendRounds.length === 0 || isProcessing || !defaultWallet
+                  }
+                  aria-busy={isProcessing}
+                >
+                  {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {isProcessing ? "Sending…" : "Review and send"}
+                </Button>
               </div>
             )}
-            {uncovered.length > 0 && <PayoutOpenCard bounties={uncovered} />}
-            {waitingRounds.map((r) => (
-              <PayoutRoundCard key={r.id} round={r} bounties={bountiesOf(r)} />
-            ))}
-          </div>
-        </div>
-      )}
 
-      {hasReady && (
-        <>
-          {/* Select all + summary */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                checked={selectedRoundIds.size === readyRounds.length}
-                onCheckedChange={toggleAll}
-                id="select-all"
-              />
-              <label
-                htmlFor="select-all"
-                className="text-sm font-medium cursor-pointer"
-              >
-                Select all ({readyRounds.length})
-              </label>
-            </div>
-            {selectedIds.size > 0 && (
-              <span className="text-sm text-muted-foreground">
-                {selectedIds.size} bount{selectedIds.size === 1 ? "y" : "ies"} ·{" "}
-                {totalSelected.toFixed(4)} ZEC
-              </span>
+            {sentCount > 0 && (
+              <section className="rounded-xl border bg-card p-5">
+                <h3 className="text-base font-semibold">
+                  {sentCount} payment{sentCount > 1 ? "s" : ""} sent
+                </h3>
+                {onOpenTransactions && (
+                  <Button
+                    variant="link"
+                    className="mt-1 h-auto p-0 font-normal text-muted-foreground underline"
+                    onClick={onOpenTransactions}
+                  >
+                    Track in Transactions
+                  </Button>
+                )}
+              </section>
+            )}
+
+            {waitingRounds.length > 0 && (
+              <section className="rounded-xl border bg-card px-5 pb-2 pt-4">
+                <h3 className="text-base font-semibold">
+                  {waitingRounds.some((r) => r.status === "OPEN")
+                    ? "Waiting"
+                    : "Approved, waiting"}
+                </h3>
+                <ul className="divide-y">
+                  {waitingRounds.map((r) => (
+                    <li key={r.id} className="py-3">
+                      <div className="flex justify-between gap-3 text-sm font-medium">
+                        <span>{count(r.bountyIds.length)}</span>
+                        <span className="font-mono tabular-nums">
+                          {zec(r.totalZat / 1e8)} ZEC
+                        </span>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                        {linesOf(r)
+                          .map((line) => line.title)
+                          .join(", ")}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-3">
+                        <p className="text-xs">{statusOf(r)}</p>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {needsMySignature(r) && (
+                            <Button
+                              size="sm"
+                              disabled={busyRound !== null || approving}
+                              onClick={() => sign(r)}
+                            >
+                              Approve
+                            </Button>
+                          )}
+                          {/* Any admin can stop a payout before it's sent */}
+                          {(r.status === "OPEN" || r.status === "DECIDED") && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="-mr-3 text-red-700 hover:text-red-700 dark:text-red-300 dark:hover:text-red-300"
+                              disabled={busyRound !== null || approving}
+                              onClick={() => cancel(r)}
+                            >
+                              Cancel
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
           </div>
+        )}
+      </div>
 
-          {/* Approved batches, ready for you to pay */}
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {readyRounds.map((round) => {
-              const list = bountiesOf(round);
-              return (
-                <div
-                  key={round.id}
-                  onClick={() => toggleOne(round.id)}
-                  className={`flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition-colors ${
-                    selectedRoundIds.has(round.id)
-                      ? "border-primary bg-primary/5"
-                      : "hover:bg-muted/50"
-                  }`}
-                >
-                  <Checkbox
-                    checked={selectedRoundIds.has(round.id)}
-                    onCheckedChange={() => toggleOne(round.id)}
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium">
-                      Batch of {round.bountyIds.length} bount
-                      {round.bountyIds.length === 1 ? "y" : "ies"}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {list.map((b) => b.title).join(", ")}
-                    </p>
-                  </div>
-                  <span className="text-sm font-mono font-medium shrink-0">
-                    {(round.totalZat / 1e8).toFixed(4)} ZEC
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Authorize button */}
-          <Button
-            onClick={() => setShowConfirm(true)}
-            disabled={selectedIds.size === 0 || isProcessing || !defaultWallet}
-            className="w-full"
-            aria-busy={isProcessing}
-          >
-            {isProcessing
-              ? "Sending…"
-              : `Authorize ${selectedIds.size > 0 ? `${selectedIds.size} Payment${selectedIds.size > 1 ? "s" : ""}` : "Payment"}`}
-          </Button>
-        </>
-      )}
+      <Dialog open={showKeys} onOpenChange={setShowKeys}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto imd:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Manage passkeys</DialogTitle>
+            <DialogDescription>
+              Add or revoke yours, and veto new ones from other admins.
+            </DialogDescription>
+          </DialogHeader>
+          <PayoutKeysCard />
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={showConfirm} onOpenChange={setShowConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm Payment</AlertDialogTitle>
+            <AlertDialogTitle>
+              Send {zec(sendTotal)} ZEC for {count(sendLines.length)}?
+            </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
                 <p>
-                  You are about to authorize{" "}
-                  <span className="font-semibold text-foreground">
-                    {selectedIds.size} payment{selectedIds.size > 1 ? "s" : ""}
-                  </span>{" "}
-                  totalling{" "}
-                  <span className="font-semibold text-foreground">
-                    {totalSelected.toFixed(4)} ZEC
-                  </span>{" "}
-                  from wallet{" "}
-                  <span className="font-semibold text-foreground">
-                    {defaultWallet?.accountName}
-                  </span>{" "}
-                  on{" "}
-                  <span className="font-semibold text-foreground">
-                    {defaultWallet?.chain}
+                  From {defaultWallet?.accountName} on {defaultWallet?.chain}
+                  {available !== null && available >= sendTotal
+                    ? `, leaving ${zec(available - sendTotal)} ZEC before fees`
+                    : ""}
+                  .{" "}
+                  <span className="font-medium text-foreground">
+                    This can't be undone.
                   </span>
-                  .
                 </p>
-
-                <div className="rounded-lg border bg-muted/40 divide-y max-h-48 overflow-y-auto">
-                  {bounties
-                    .filter((b) => selectedIds.has(b.id))
-                    .map((b) => (
-                      <div
-                        key={b.id}
-                        className="flex items-center justify-between px-3 py-2 text-sm"
-                      >
-                        <span className="truncate text-foreground font-medium max-w-[60%]">
-                          {b.title}
+                <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border bg-muted/40">
+                  {sendLines.map((line) => (
+                    <li
+                      key={line.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                    >
+                      <span className="min-w-0 text-left">
+                        <span className="block truncate font-medium text-foreground">
+                          {line.title}
                         </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-xs text-muted-foreground">
-                            {b.assigneeUser?.name ?? "Unknown"}
-                          </span>
-                          <span className="font-mono text-xs font-semibold">
-                            {b.bountyAmount.toFixed(4)} ZEC
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-
-                <p className="text-xs text-destructive font-medium">
-                  This action cannot be undone.
-                </p>
+                        <span className="block text-xs">to {line.payee}</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-xs font-semibold text-foreground">
+                        {zec(line.amount)} ZEC
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isProcessing}>
-              Cancel
-            </AlertDialogCancel>
+            <AlertDialogCancel>Go back</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleConfirmAuthorize}
-              disabled={isProcessing}
-              className="bg-primary hover:bg-primary/90"
+              disabled={sendRounds.length === 0}
             >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Processing...
-                </>
-              ) : (
-                "Confirm & Send"
-              )}
+              Send {zec(sendTotal)} ZEC
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

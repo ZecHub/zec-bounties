@@ -10,6 +10,7 @@ import {
   useRef,
 } from "react";
 import type {
+  DuePayment,
   User,
   Bounty,
   BountyFormData,
@@ -266,6 +267,10 @@ interface BountyContextType {
   uaAddressUpdate: (UA_address: string) => Promise<boolean | undefined>;
   verifyZaddress: (z_address: string) => Promise<boolean | undefined>;
   verifyUaddress: (z_address: string) => Promise<boolean | undefined>;
+  /** Platform bounties waiting to be paid, on both chains. Null until loaded. */
+  duePayments: DuePayment[] | null;
+  /** Resolves to false when the request failed. */
+  fetchDuePayments: () => Promise<boolean>;
   fetchBounties: (
     reset?: boolean,
     opts?: {
@@ -640,6 +645,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [totalActiveCount, setTotalActiveCount] = useState(0);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [unpaidDoneCount, setUnpaidDoneCount] = useState(0);
+  const [duePayments, setDuePayments] = useState<DuePayment[] | null>(null);
   const [zcashParams, setZcashParams] = useState<ZcashParams[]>([]);
   const [zcashParamsLoading, setZcashParamsLoading] = useState(false);
 
@@ -701,6 +707,39 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         : bounty;
     });
 
+  const fetchDuePaymentsReqId = useRef(0);
+  // Set once the Payments Due tab has asked, so other pages never fetch this.
+  const duePaymentsWanted = useRef(false);
+  const duePaymentsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+
+  const fetchDuePayments = async () => {
+    if (currentUser?.role !== "ADMIN") return false;
+    duePaymentsWanted.current = true;
+    const requestId = ++fetchDuePaymentsReqId.current;
+    try {
+      const res = await fetch(
+        `${backendUrl}/api/bounties/due-payments?chain=ALL`,
+        { headers: getAuthHeaders() },
+      );
+      if (!res.ok) throw new Error("Failed to fetch due payments");
+      const { data } = await res.json();
+      if (requestId === fetchDuePaymentsReqId.current) setDuePayments(data);
+      return true;
+    } catch (error) {
+      console.error("Failed to fetch due payments:", error);
+      return false;
+    }
+  };
+
+  // For live updates, which can arrive in bursts.
+  const refreshDuePayments = () => {
+    if (!duePaymentsWanted.current) return;
+    clearTimeout(duePaymentsTimer.current);
+    duePaymentsTimer.current = setTimeout(() => void fetchDuePayments(), 300);
+  };
+
   const applyBountyUpdate = (update: Bounty) => {
     if (!update.updatedAt) return;
     const previous = bountyUpdates.current.get(update.id);
@@ -715,6 +754,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setMyBounties(patch);
     setOpenBounties(patch);
     patchTeamBounty(latest);
+    refreshDuePayments();
     // Admin totals cover unloaded pages, so keep using the authoritative stats.
     void fetchTotalStats();
   };
@@ -1299,14 +1339,22 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         // Refresh regardless: on an unknown outcome (502) the bounties are
         // now locked server-side and should drop out of the payable list.
-        await Promise.all([fetchBounties(), fetchPaymentRecords()]);
+        await Promise.all([
+          fetchDuePayments(),
+          fetchBounties(),
+          fetchPaymentRecords(),
+        ]);
         const message = data.details
           ? `${data.error}: ${data.details}`
           : data.error || "Failed to authorize payment";
         throw new Error(message);
       }
 
-      await Promise.all([fetchBounties(), fetchPaymentRecords()]);
+      await Promise.all([
+        fetchDuePayments(),
+        fetchBounties(),
+        fetchPaymentRecords(),
+      ]);
 
       return {
         success: true,
@@ -1388,6 +1436,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       throw new Error(data.error || "Failed to resolve payment record");
     }
 
+    refreshDuePayments();
     await Promise.all([fetchBounties(), fetchPaymentRecords()]);
   };
 
@@ -2801,6 +2850,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
       ws.onopen = () => {
         retryDelay = 1000; // reset backoff on successful connect
+        refreshDuePayments(); // catch up on events missed while offline
         // No "join" message needed — the server already knows who you are
         // from the verified token used during the handshake.
       };
@@ -2907,6 +2957,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             break;
 
           case "payment_authorized":
+            refreshDuePayments();
             // Two payload shapes share this event: the per-bounty authorize
             // (a full bounty object, has .id) and the bulk payout (bountyIds
             // + txids, no .id). The old handler only knew the first shape, so
@@ -3015,11 +3066,13 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
           case "bounties_exported":
             fetchTotalStats();
+            refreshDuePayments();
             fetchMyBounties();
             if (msg.payload?.teamId) fetchTeamBounties(msg.payload.teamId);
             break;
 
           case "bounty_assignees_updated":
+            refreshDuePayments();
             if (!msg.payload.assignees && !msg.payload.removedUserId) {
               patchOneBounty(msg.payload.bountyId);
             }
@@ -3169,7 +3222,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
               );
             } else {
               // Opened, decided, cancelled or expired: need the full round
-              fetchPayoutRounds([bountyIds]);
+              fetchPayoutRounds(bountyIds);
             }
             break;
           }
@@ -3199,6 +3252,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
             }
             fetchBounties();
             fetchUsers();
+            refreshDuePayments(); // names and payout addresses
             break;
 
           case "submission_edited":
@@ -3355,6 +3409,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem("authToken");
         localStorage.removeItem("currentUser");
         setCurrentUser(null);
+        duePaymentsWanted.current = false;
+        fetchDuePaymentsReqId.current++; // drop a reply still on its way
+        setDuePayments(null);
         return;
       }
       if (!res.ok) return;
@@ -3978,6 +4035,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
       setBounties((prev) => prev.filter((bounty) => bounty.id !== id));
       setOpenBounties((prev) => prev.filter((bounty) => bounty.id !== id));
+      refreshDuePayments();
       setTeamBounties((prev) =>
         Object.fromEntries(
           Object.entries(prev).map(([k, v]) => [
@@ -4032,6 +4090,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem("authToken");
     localStorage.removeItem("currentUser");
     setCurrentUser(null);
+    duePaymentsWanted.current = false;
+    fetchDuePaymentsReqId.current++; // drop a reply still on its way
+    setDuePayments(null);
     setApplications([]);
     setAllApplications([]);
     setZcashParams([]);
@@ -4300,6 +4361,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) {
       throw new Error(json.error || "Failed to mark bounties exported");
     }
+    refreshDuePayments();
     await fetchTotalStats();
     return {
       exportedAt: json.exportedAt,
@@ -4948,6 +5010,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         fetchPaymentRecords,
         resolvePaymentRecord,
         deleteBounty,
+        duePayments,
+        fetchDuePayments,
         fetchBounties,
         loadMoreBounties,
         loadAllBounties,

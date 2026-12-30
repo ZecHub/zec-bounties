@@ -281,3 +281,39 @@ test("the admin export list leaves out teams that pay their own bounties", async
 
   assert.deepEqual(res.body.data.map((b) => b.id), ["platform"]);
 });
+
+const dueIds = async (rows, query = {}) => {
+  const res = await loadRoutes("bounties.js", createDb(rows)).call(
+    "get /due-payments",
+    { query },
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.total, res.body.data.length);
+  return res.body.data.map((b) => b.id);
+};
+
+test("due payments lists only platform bounties the admin payout accepts", async () => {
+  const ids = await dueIds([
+    bounty("due"),
+    bounty("in-flight", { paymentInFlight: true }),
+    bounty("paid", { isPaid: true }),
+    bounty("exported", { exportedAt: new Date() }),
+    bounty("unapproved", { isApproved: false }),
+    bounty("in-progress", { status: "IN_PROGRESS" }),
+    bounty("team", { teamId: "team-1" }),
+  ]);
+  assert.deepEqual(ids, ["due", "in-flight"]);
+});
+
+test("due payments covers both chains unless one is asked for", async () => {
+  const rows = [bounty("main"), bounty("test", { chain: "TEST" })];
+  assert.deepEqual(await dueIds(rows), ["main", "test"]);
+  assert.deepEqual(await dueIds(rows, { chain: "MAIN" }), ["main"]);
+  assert.deepEqual(await dueIds(rows, { chain: "test" }), ["test"]);
+
+  const res = await loadRoutes("bounties.js", createDb(rows)).call(
+    "get /due-payments",
+    { query: { chain: "nope" } },
+  );
+  assert.equal(res.statusCode, 400);
+});

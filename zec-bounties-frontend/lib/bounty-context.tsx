@@ -3161,7 +3161,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
               );
             } else {
               // Opened, decided, cancelled or expired: need the full round
-              fetchPayoutRounds([bountyIds]);
+              fetchPayoutRounds(bountyIds);
             }
             break;
           }
