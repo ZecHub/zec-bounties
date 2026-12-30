@@ -284,6 +284,8 @@ interface BountyContextType {
   fetchBountyById: (id: string) => Promise<Bounty | null>;
   fetchBountyActivity: (bountyId: string) => Promise<BountyActivity[]>;
   fetchTransactionHashes: () => Promise<void>;
+  /** True while any wallet history request is running, automatic or manual. */
+  transactionsLoading: boolean;
   applyToBounty: (bountyId: string, message: string) => Promise<void>;
   editBounty: (id: string, data: Partial<BountyFormData>) => void;
 
@@ -507,6 +509,8 @@ interface BountyContextType {
   uploadTeamLogo: (teamId: string, file: File) => Promise<Team>;
   removeTeamLogo: (teamId: string) => Promise<void>;
   fetchTeamTransactionHashes: (teamId: string) => Promise<void>;
+  /** Wallet history requests running per team; 0 or missing means idle. */
+  teamTransactionLoads: Record<string, number>;
   teamPaymentIDs: string[] | undefined;
   teamPaymentChain: string | undefined;
   teamPaymentServerUrl: string | undefined;
@@ -609,6 +613,12 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const [address, setAddress] = useState<string | undefined>(undefined);
   const [addresses, setAddresses] = useState<string[]>([]);
   const [paymentIDs, setPaymentIDs] = useState<string[] | undefined>(undefined);
+  // Counts, not booleans: an automatic load and another one can overlap, and
+  // the first to finish must not report the list as loaded.
+  const [transactionLoads, setTransactionLoads] = useState(0);
+  const [teamTransactionLoads, setTeamTransactionLoads] = useState<
+    Record<string, number>
+  >({});
   const [paymentRecords, setPaymentRecords] = useState<PaymentRecord[]>([]);
   const [categories, setCategories] = useState<BountyCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
@@ -1295,6 +1305,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   };
 
   const fetchTransactionHashes = async () => {
+    setTransactionLoads((n) => n + 1);
     try {
       const response = await fetch(`${backendUrl}/api/transactions/`, {
         headers: getAuthHeaders(),
@@ -1309,6 +1320,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       console.error("Failed to fetch transaction hashes:", error);
+    } finally {
+      setTransactionLoads((n) => n - 1);
     }
   };
 
@@ -1363,6 +1376,12 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
   const fetchTeamTransactionHashes = async (teamId: string) => {
     if (!currentUser) return;
+    const addLoad = (delta: number) =>
+      setTeamTransactionLoads((prev) => ({
+        ...prev,
+        [teamId]: (prev[teamId] ?? 0) + delta,
+      }));
+    addLoad(1);
     try {
       const res = await fetch(
         `${backendUrl}/api/teams/${teamId}/wallet/transactions`,
@@ -1375,6 +1394,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       setTeamPaymentServerUrl(data.serverUrl);
     } catch (error) {
       console.error("Failed to fetch team transaction hashes:", error);
+    } finally {
+      addLoad(-1);
     }
   };
 
@@ -4811,6 +4832,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         getUserSubmissionForBounty,
         getAllSubmissionsForBounty,
         fetchTransactionHashes,
+        transactionsLoading: transactionLoads > 0,
         authorizeDuePayment,
         paymentRecords,
         fetchPaymentRecords,
@@ -4933,6 +4955,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         removeTeamLogo,
         uploadTeamLogo,
         fetchTeamTransactionHashes,
+        teamTransactionLoads,
         teamPaymentChain,
         teamPaymentIDs,
         teamPaymentServerUrl,

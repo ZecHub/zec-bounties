@@ -153,6 +153,9 @@ function parseZingoBalance(output) {
   return JSON.stringify(result);
 }
 
+// The `wallet_kind` reply, which marks the end of the transactions list.
+const LIST_END = /\{\s*"kind":\s*"[^"\n]*"[^{}]*\}\s*$/;
+
 function parseTransactionBlock(block) {
   const root = {};
   const stack = [{ obj: root, key: null }];
@@ -910,67 +913,85 @@ class ZingoProcess {
     }, "quicksend");
   }
 
+  // The list has no end marker and arrives in several chunks once a wallet has
+  // more than a few transactions. `wallet_kind` is sent right behind it: zingo
+  // answers in order, so its short JSON reply means the whole list has arrived.
   transactions(timeout = 360000) {
     const command = "transactions";
     return new Promise((resolve, reject) => {
-      let buffer = "";
+      const chunks = []; // decoded together, so no character is split
+      let tail = "";
+      let stderr = "";
+      let graceTimer;
 
       log("transactions", `sending "${command}" (timeout ${timeout}ms)`);
 
-      const onData = (chunk) => {
-        buffer += chunk.toString();
+      const finish = (list) => {
+        cleanup();
+        const blocks = list.match(/^\{\n[\s\S]*?\n\}/gm) || [];
 
-        const clean = buffer.replace(ANSI, "");
+        const parsed = blocks
+          .map((block) => {
+            try {
+              return parseTransactionBlock(block);
+            } catch (e) {
+              console.error("Parse error:", e);
+              log("transactions", `block parse error: ${e.message}`, block);
+              return null;
+            }
+          })
+          .filter(Boolean);
 
-        const blocks = clean.match(/\{\n[\s\S]*?\n\}/g) || [];
-
-        if (blocks.length > 0) {
-          cleanup();
-          log("transactions", `matched ${blocks.length} raw block(s)`, blocks);
-
-          const parsed = blocks
-            .map((block) => {
-              try {
-                return parseTransactionBlock(block);
-              } catch (e) {
-                console.error("Parse error:", e);
-                log("transactions", `block parse error: ${e.message}`, block);
-                return null;
-              }
-            })
-            .filter(Boolean);
-
-          log(
-            "transactions",
-            `resolved with ${parsed.length} transaction(s)`,
-            parsed,
-          );
-          resolve(parsed);
-        }
+        log("transactions", `resolved with ${parsed.length} transaction(s)`);
+        resolve(parsed);
       };
 
-      const onError = (err) => {
-        cleanup();
-        log("transactions", "stderr rejection", err.toString());
-        reject(err);
+      const onData = (chunk) => {
+        chunks.push(chunk);
+        // Only the tail can hold the marker, so don't rescan the whole list.
+        tail = (tail + chunk.toString()).slice(-500);
+        if (graceTimer || !LIST_END.test(tail)) return;
+
+        const list = Buffer.concat(chunks)
+          .toString()
+          .replace(LIST_END, "")
+          .replace(ANSI, "");
+        if (list.trim()) return finish(list);
+
+        // Nothing listed: an empty wallet, or a failure reported on stderr,
+        // which can arrive just after stdout.
+        graceTimer = setTimeout(() => {
+          if (!/error/i.test(stderr)) return finish("");
+          cleanup();
+          reject(new Error(`zingo-cli: ${stderr.trim()}`));
+        }, 250);
+      };
+
+      // Sync progress also goes to stderr, so output there is not a failure
+      // by itself.
+      const onStderr = (data) => {
+        stderr += data.toString().replace(ANSI, "");
       };
 
       const cleanup = () => {
         clearTimeout(timer);
+        clearTimeout(graceTimer);
         this.proc.stdout.off("data", onData);
-        this.proc.stderr.off("data", onError);
+        this.proc.stderr.off("data", onStderr);
       };
 
       const timer = setTimeout(() => {
         cleanup();
-        log("transactions", "TIMEOUT, output so far:", buffer);
+        log("transactions", `TIMEOUT after ${chunks.length} chunk(s)`);
         reject(new Error("Zingo transactions timeout"));
       }, timeout);
 
       this.proc.stdout.on("data", onData);
-      this.proc.stderr.on("data", onError);
+      this.proc.stderr.on("data", onStderr);
 
-      this.proc.stdin.write(assertFixedCommand(command) + "\n");
+      this.proc.stdin.write(
+        `${assertFixedCommand(command)}\n${assertFixedCommand("wallet_kind")}\n`,
+      );
     });
   }
 

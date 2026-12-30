@@ -2923,6 +2923,7 @@ function TreasuryTab({
     deleteTeamWallet,
     fetchTeamBounties,
     fetchTeamTransactionHashes,
+    teamTransactionLoads,
     teamPaymentIDs,
     teamPaymentChain,
     teamPaymentServerUrl,
@@ -2947,7 +2948,6 @@ function TreasuryTab({
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [deletingWallet, setDeletingWallet] = useState(false);
-  const [isFetchingTxHashes, setIsFetchingTxHashes] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [txSubTab, setTxSubTab] = useState<"payouts" | "wallet">("wallet");
   const [treasuryView, setTreasuryView] = useState<
@@ -2965,6 +2965,7 @@ function TreasuryTab({
       : "transactions";
 
   const syncStatus = teamSyncStatus[team.id] ?? null;
+  const transactionsLoading = (teamTransactionLoads[team.id] ?? 0) > 0;
   const rescanHidden = useRescanCooldown(`walletImportedAt:${team.id}`);
 
   useEffect(() => {
@@ -2979,16 +2980,6 @@ function TreasuryTab({
     setTreasuryView("transactions");
     // Transactions/payment records refetch via the activeView effect.
     fetchTeamBounties(team.id).catch(() => {});
-  };
-  const handleFetchTransactions = async () => {
-    setIsFetchingTxHashes(true);
-    try {
-      await fetchTeamTransactionHashes(team.id);
-    } catch (error) {
-      console.error("Failed to fetch team transaction hashes:", error);
-    } finally {
-      setIsFetchingTxHashes(false);
-    }
   };
 
   const handleSyncStatus = async () => {
@@ -3079,32 +3070,23 @@ function TreasuryTab({
               </button>
             </div>
 
-            {txSubTab === "payouts" && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-2"
-                disabled={isFetchingTxHashes}
-                onClick={async () => {
-                  setIsFetchingTxHashes(true);
-                  try {
-                    await Promise.all([
-                      fetchTeamTransactionHashes(team.id),
-                      fetchTeamPaymentRecords(team.id),
-                    ]);
-                  } finally {
-                    setIsFetchingTxHashes(false);
-                  }
-                }}
-              >
-                {isFetchingTxHashes ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-                Refresh
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-2"
+              disabled={transactionsLoading}
+              onClick={() => {
+                fetchTeamTransactionHashes(team.id);
+                fetchTeamPaymentRecords(team.id);
+              }}
+            >
+              {transactionsLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Refresh
+            </Button>
           </div>
 
           {txSubTab === "wallet" ? (

@@ -11,6 +11,7 @@ const FIXED_COMMANDS = new Set([
   "addresses",
   "balance",
   "transactions",
+  "wallet_kind",
   "recovery_info",
   "info",
 ]);

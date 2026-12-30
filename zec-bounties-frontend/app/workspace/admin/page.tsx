@@ -478,6 +478,7 @@ export default function AdminDashboard() {
     paymentChain,
     paymentServerUrl,
     fetchTransactionHashes,
+    transactionsLoading,
     paymentRecords,
     fetchPaymentRecords,
     allSubmissions,
@@ -508,7 +509,6 @@ export default function AdminDashboard() {
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [showGlobalSettings, setShowGlobalSettings] = useState(false);
-  const [isFetchingTxHashes, setIsFetchingTxHashes] = useState(false);
 
   // Read-only detail view — kept for the "View Details" menu action, but
   // no longer the default click target for a bounty's title/row.
@@ -1028,14 +1028,7 @@ export default function AdminDashboard() {
   }, [isManagingSubmissions, selectedBounty]);
 
   const handleFetchTransactionHashes = async () => {
-    setIsFetchingTxHashes(true);
-    try {
-      await Promise.all([fetchTransactionHashes(), fetchPaymentRecords()]);
-    } catch (error) {
-      console.error("Failed to fetch transaction hashes:", error);
-    } finally {
-      setIsFetchingTxHashes(false);
-    }
+    await Promise.all([fetchTransactionHashes(), fetchPaymentRecords()]);
   };
 
   // The tab used to sit empty until someone clicked Refresh, which made it
@@ -2102,22 +2095,20 @@ export default function AdminDashboard() {
                       </CardDescription>
                     </div>
 
-                    {txSubTab === "payouts" && (
-                      <Button
-                        onClick={handleFetchTransactionHashes}
-                        disabled={isFetchingTxHashes}
-                        size="sm"
-                        variant="outline"
-                        className="w-full gap-2 sam:w-auto imd:shrink-0"
-                      >
-                        {isFetchingTxHashes ? (
-                          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                        ) : (
-                          <RefreshCw className="h-4 w-4 shrink-0" />
-                        )}
-                        {isFetchingTxHashes ? "Fetching..." : "Refresh"}
-                      </Button>
-                    )}
+                    <Button
+                      onClick={handleFetchTransactionHashes}
+                      disabled={transactionsLoading}
+                      size="sm"
+                      variant="outline"
+                      className="w-full gap-2 sam:w-auto imd:shrink-0"
+                    >
+                      {transactionsLoading ? (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-4 w-4 shrink-0" />
+                      )}
+                      {transactionsLoading ? "Fetching..." : "Refresh"}
+                    </Button>
                   </div>
                 </CardHeader>
 
