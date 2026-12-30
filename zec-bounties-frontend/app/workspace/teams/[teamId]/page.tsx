@@ -3349,6 +3349,9 @@ function SettingsTab({
       await uploadTeamLogo(team.id, file);
     } catch (err) {
       console.error(err);
+      toast.error("Failed to upload logo", {
+        description: err instanceof Error ? err.message : undefined,
+      });
     } finally {
       setLogoUploading(false);
       e.target.value = "";
@@ -3361,6 +3364,9 @@ function SettingsTab({
       await removeTeamLogo(team.id);
     } catch (err) {
       console.error(err);
+      toast.error("Failed to remove logo", {
+        description: err instanceof Error ? err.message : undefined,
+      });
     } finally {
       setLogoUploading(false);
     }
