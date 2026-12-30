@@ -76,6 +76,11 @@ export function PaymentRecordsTable({
     }
   };
 
+  const canResolve = (record: PaymentRecord) =>
+    record.status === "UNKNOWN" ||
+    (record.status === "PENDING" &&
+      Date.now() - new Date(record.createdAt).getTime() > STALE_MS);
+
   if (records.length === 0) {
     return (
       <p className="text-sm text-muted-foreground py-4">
@@ -87,7 +92,75 @@ export function PaymentRecordsTable({
 
   return (
     <>
-      <div className="overflow-x-auto rounded-lg border">
+      {/* Phones: one row per payout, nothing to scroll sideways */}
+      <ul className="divide-y rounded-lg border imd:hidden">
+        {records.map((record) => (
+          <li key={record.id} className="space-y-1.5 px-3 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="line-clamp-2 min-w-0 break-words text-sm font-medium">
+                {record.bounty?.title ?? record.bountyId}
+              </span>
+              <span className="shrink-0 font-mono text-sm font-semibold">
+                {(record.amountZat / 1e8).toFixed(4)} ZEC
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+              <span className="truncate">
+                {record.bounty?.assigneeUser?.nickname ??
+                  record.bounty?.assigneeUser?.name ??
+                  "—"}
+              </span>
+              <Badge className={`shrink-0 ${STATUS_STYLES[record.status]}`}>
+                {record.status}
+              </Badge>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{new Date(record.createdAt).toLocaleString()}</span>
+              {record.txid && (
+                <span className="flex shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9"
+                    aria-label="Copy transaction ID"
+                    onClick={() => copy(record.txid!)}
+                  >
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9"
+                    aria-label="View on explorer"
+                    onClick={() =>
+                      window.open(
+                        getExplorerUrl(record.txid!, { chain: record.chain }),
+                        "_blank",
+                        "noopener,noreferrer",
+                      )
+                    }
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </Button>
+                </span>
+              )}
+            </div>
+            {canResolve(record) && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full gap-1.5"
+                onClick={() => setResolving(record)}
+              >
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                Resolve
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <div className="hidden overflow-x-auto rounded-lg border imd:block">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50 text-left">
@@ -102,11 +175,6 @@ export function PaymentRecordsTable({
           </thead>
           <tbody>
             {records.map((record) => {
-              const canResolve =
-                record.status === "UNKNOWN" ||
-                (record.status === "PENDING" &&
-                  Date.now() - new Date(record.createdAt).getTime() > STALE_MS);
-
               return (
                 <tr key={record.id} className="border-b last:border-0">
                   <td className="px-3 py-2 max-w-[200px]">
@@ -164,7 +232,7 @@ export function PaymentRecordsTable({
                     {new Date(record.createdAt).toLocaleString()}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    {canResolve && (
+                    {canResolve(record) && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -215,7 +283,7 @@ export function PaymentRecordsTable({
             />
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 max-imd:flex-col-reverse">
             <Button
               variant="destructive"
               disabled={isSubmitting}

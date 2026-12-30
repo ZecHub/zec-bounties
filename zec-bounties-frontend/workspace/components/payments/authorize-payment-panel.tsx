@@ -318,9 +318,10 @@ export function AuthorizePaymentPanel() {
       )}
 
       {hasAwaiting && (
-        <div className="space-y-2 grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 imd:grid-cols-2 imd:space-y-2">
           <PayoutKeysCard />
-          <div>
+          {/* On phones the payouts come first, passkeys below them */}
+          <div className="order-first min-w-0 imd:order-none">
             <p className="text-xs font-medium text-muted-foreground">
               Awaiting approval
             </p>

@@ -162,8 +162,8 @@ export function PayoutKeysCard() {
   const isActive = (k: PayoutKey) => new Date(k.activatesAt) <= new Date();
 
   return (
-    <section className="flex h-full min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card">
-      <header className="flex items-start justify-between gap-3 p-4">
+    <section className="flex h-full flex-col imd:min-h-[24rem] overflow-hidden rounded-xl border bg-card">
+      <header className="flex flex-col gap-3 p-4 imd:flex-row imd:items-start imd:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <KeyRound className="h-4 w-4" />

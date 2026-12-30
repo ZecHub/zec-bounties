@@ -330,8 +330,8 @@ export function BountyEditModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-4">
-        <DialogHeader className="px-6 pt-6 pb-4 border-b shrink-0">
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-0 imd:p-4">
+        <DialogHeader className="px-4 pt-5 pb-4 border-b shrink-0 imd:px-6 imd:pt-6">
           <DialogTitle className="text-xl font-bold flex items-center gap-2">
             <FileText className="w-5 h-5 text-muted-foreground" />
             Edit Bounty
@@ -348,20 +348,20 @@ export function BountyEditModal({
               key={tab}
               type="button"
               onClick={() => setActiveSection(tab)}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium border-b-2 transition-colors capitalize ${
+              className={`flex-1 flex items-center justify-center gap-1 py-3 imd:gap-2 text-sm font-medium border-b-2 transition-colors capitalize ${
                 activeSection === tab
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
               {tab === "details" ? (
-                <FileText className="h-4 w-4" />
+                <FileText className="hidden h-4 w-4 imd:block" />
               ) : tab === "assignees" ? (
-                <Users className="h-4 w-4" />
+                <Users className="hidden h-4 w-4 imd:block" />
               ) : tab === "activity" ? (
-                <History className="h-4 w-4" />
+                <History className="hidden h-4 w-4 imd:block" />
               ) : (
-                <MessageSquare className="h-4 w-4" />
+                <MessageSquare className="hidden h-4 w-4 imd:block" />
               )}
               {tab}
               {tab === "assignees" && selectedUserIds.length > 0 && (
@@ -374,7 +374,7 @@ export function BountyEditModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-5 imd:px-6">
           {activeSection === "details" && (
             <div className="space-y-5">
               <div className="space-y-1.5">
@@ -412,7 +412,7 @@ export function BountyEditModal({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 imd:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label
                     htmlFor="edit-amount"
@@ -770,7 +770,7 @@ export function BountyEditModal({
 
         {/* Footer: only where there is something to save */}
         {showFooter && (
-          <div className="px-6 py-4 border-t flex flex-col gap-3 shrink-0 bg-muted/20">
+          <div className="px-4 py-4 border-t flex imd:px-6 flex-col gap-3 shrink-0 bg-muted/20">
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               <input
                 type="checkbox"

@@ -964,7 +964,7 @@ export default function KpisDashboard() {
             </div>
           </div>
           {/* Top Stats Cards */}
-          <div className="grid grid-cols-1 imd:grid-cols-4 xl:grid-cols-6 gap-4 mb-8">
+          <div className="grid grid-cols-2 imd:grid-cols-4 xl:grid-cols-6 gap-3 imd:gap-4 mb-8">
             {[
               { label: "Total Bounties", value: totalBounties },
               {
@@ -997,7 +997,7 @@ export default function KpisDashboard() {
                 </CardHeader>
                 <CardContent>
                   <div
-                    className={`text-4xl font-bold tracking-tighter ${stat.color || ""}`}
+                    className={`text-2xl font-bold tracking-tighter imd:text-4xl ${stat.color || ""}`}
                   >
                     {stat.value}
                   </div>
@@ -1567,7 +1567,7 @@ export default function KpisDashboard() {
                     value={selectedWalletId}
                     onValueChange={handleWalletChange}
                   >
-                    <SelectTrigger className="w-full min-w-[280px] bg-background border-input h-auto py-2.5">
+                    <SelectTrigger className="w-full imd:min-w-[280px] bg-background border-input h-auto py-2.5">
                       <SelectValue>
                         {currentWallet ? (
                           <div className="flex items-center gap-3">

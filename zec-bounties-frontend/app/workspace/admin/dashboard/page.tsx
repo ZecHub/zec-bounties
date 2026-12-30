@@ -88,9 +88,9 @@ export default function ClientDashboard() {
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           {/* Key Metrics */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-8">
             <Card className="bg-card border-border">
-              <CardContent className="pt-6">
+              <CardContent className="px-4 md:px-6 md:pt-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-muted-foreground">
@@ -106,7 +106,7 @@ export default function ClientDashboard() {
             </Card>
 
             <Card className="bg-card border-border">
-              <CardContent className="pt-6">
+              <CardContent className="px-4 md:px-6 md:pt-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-muted-foreground">
@@ -122,7 +122,7 @@ export default function ClientDashboard() {
             </Card>
 
             <Card className="bg-card border-border">
-              <CardContent className="pt-6">
+              <CardContent className="px-4 md:px-6 md:pt-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-muted-foreground">Completed</p>
@@ -136,7 +136,7 @@ export default function ClientDashboard() {
             </Card>
 
             <Card className="bg-card border-border">
-              <CardContent className="pt-6">
+              <CardContent className="px-4 md:px-6 md:pt-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-muted-foreground">
@@ -191,8 +191,8 @@ export default function ClientDashboard() {
                       key={bounty.id}
                       className="flex items-center justify-between p-4 border border-border rounded-lg hover:bg-accent/50 transition-colors"
                     >
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                           <h3 className="font-semibold text-foreground">
                             {bounty.title}
                           </h3>
@@ -214,7 +214,7 @@ export default function ClientDashboard() {
                           {bounty.applications?.length || 0} applications
                         </p>
                       </div>
-                      <div className="text-right">
+                      <div className="shrink-0 pl-3 text-right">
                         <p className="font-bold text-foreground">
                           {bounty.bountyAmount}
                         </p>
