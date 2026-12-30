@@ -162,8 +162,8 @@ export function PaymentTxIdsTable({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between pt-4">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+      <div className="flex items-center justify-between max-imd:flex-wrap max-imd:gap-2 pt-4">
+        <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 imd:text-lg">
           Payment Transaction IDs
         </h3>
         <div className="flex items-center gap-2">
@@ -181,7 +181,73 @@ export function PaymentTxIdsTable({
         </div>
       </div>
 
-      <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden bg-white dark:bg-slate-800 shadow-sm">
+      {/* Phones: one row per transaction, nothing to scroll sideways */}
+      <ul className="divide-y rounded-lg border imd:hidden">
+        {sortedPaymentIDs.map((item, index) => {
+          const metadata = getPaymentMetadata(item, index);
+          const txHash = metadata.txHash;
+          const sent = metadata.kind === "sent";
+          const received = metadata.kind === "received";
+
+          return (
+            <li key={metadata.id} className="px-3 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <span
+                  className={`text-sm font-medium ${
+                    sent
+                      ? "text-red-600 dark:text-red-400"
+                      : received
+                        ? "text-green-600 dark:text-green-400"
+                        : "text-muted-foreground"
+                  }`}
+                >
+                  {sent ? "↑ Sent" : received ? "↓ Received" : "Unknown"}
+                </span>
+                <span className="font-mono text-sm font-semibold">
+                  {formatAmount(metadata.amount) ?? "N/A"}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>{formatDate(metadata.createdAt)}</span>
+                <span className="capitalize">{metadata.status}</span>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <code className="truncate font-mono text-xs text-muted-foreground">
+                  {truncateTxId(txHash)}
+                </code>
+                <div className="flex shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9"
+                    onClick={() => handleCopyTxId(txHash)}
+                    aria-label="Copy transaction ID"
+                    disabled={txHash === "N/A"}
+                  >
+                    {copiedTxId === txHash ? (
+                      <CheckCircle className="h-4 w-4 text-green-600" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9"
+                    onClick={() => handleViewOnExplorer(txHash)}
+                    aria-label={`View on ${explorerName}`}
+                    disabled={txHash === "N/A"}
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="hidden border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden bg-white dark:bg-slate-800 shadow-sm imd:block">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-slate-50 dark:bg-slate-700">

@@ -169,11 +169,11 @@ function StatCard({
   return (
     <Wrapper
       onClick={onClick}
-      className={`group text-left w-full rounded-xl border bg-card/50 p-4 transition-colors ${
+      className={`group flex w-full flex-col text-left rounded-xl border bg-card/50 p-3 imd:p-4 transition-colors ${
         onClick ? "hover:bg-muted/40 cursor-pointer" : ""
       } ${emphasis ? "border-primary/20" : "border-border"}`}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex w-full items-center justify-between gap-2">
         <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
           {label}
         </span>
@@ -181,7 +181,7 @@ function StatCard({
           className={`h-4 w-4 ${emphasis ? "text-primary" : "text-muted-foreground"}`}
         />
       </div>
-      <div className="mt-3 text-2xl font-bold leading-none tabular-nums">
+      <div className="mt-3 text-xl font-bold leading-none imd:text-2xl tabular-nums">
         {value}
       </div>
       {hint && (
@@ -215,7 +215,7 @@ function CountPill({
   return (
     <button
       onClick={onClick}
-      className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors ${
+      className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium transition-colors ${
         pending > 0
           ? "border border-yellow-500/50 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 hover:bg-yellow-500/20"
           : count > 0
@@ -1127,11 +1127,11 @@ export default function AdminDashboard() {
         {/* ---------------------------------------------------------- */}
         {/* Sticky command bar: identity + environment + primary action */}
         {/* ---------------------------------------------------------- */}
-        <div className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-          <div className="imd:container mx-auto max-w-7xl px-4 pt-4 sm:pt-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-6 sm:mb-12 py-3">
+        <div className="border-b border-border imd:sticky imd:top-0 imd:z-30 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+          <div className="imd:container mx-auto max-w-7xl px-4 pt-2 imd:pt-8">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-1 imd:mb-12 py-3">
               <div className="min-w-0">
-                <h1 className="text-2xl sm:text-3xl font-extrabold">
+                <h1 className="text-2xl imd:text-3xl font-extrabold">
                   Admin Console
                 </h1>
                 <p className="text-sm text-muted-foreground">
@@ -1139,11 +1139,11 @@ export default function AdminDashboard() {
                 </p>
               </div>
 
-              <div className="flex-1 flex justify-center px-4">
+              <div className="order-last flex basis-full justify-center max-imd:empty:hidden imd:order-none imd:flex-1 imd:basis-0 imd:px-4">
                 <NymSendingBanner />
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex w-full items-center gap-2 imd:w-auto">
                 {/* Environment switch reads as a setting, not a CTA */}
                 <div className="flex items-center gap-2 rounded-full border bg-muted/40 px-3 py-1.5">
                   <span
@@ -1192,10 +1192,11 @@ export default function AdminDashboard() {
 
                 <Button
                   onClick={() => setShowAdminBountyModal(true)}
-                  className="h-9 gap-2"
+                  className="ml-auto h-9 gap-2 imd:ml-0"
+                  aria-label="New bounty"
                 >
                   <Plus className="h-4 w-4" />
-                  <span className="hidden sm:inline">New Bounty</span>
+                  <span className="hidden sam:inline">New Bounty</span>
                 </Button>
               </div>
             </div>
@@ -1215,13 +1216,13 @@ export default function AdminDashboard() {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                    className={`relative flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+                    className={`relative flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 px-1.5 py-2.5 text-sm font-medium transition-colors imd:flex-none imd:gap-2 imd:px-3 ${
                       active
                         ? "border-primary text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className="hidden h-4 w-4 imd:block" />
                     {tab.label}
                     {tab.badge ? (
                       <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
@@ -1280,9 +1281,9 @@ export default function AdminDashboard() {
               </div>
 
               {/* ---------------- Bounties workspace ---------------- */}
-              <Card className="mt-6 overflow-hidden border-muted bg-card/50 gap-0">
-                <CardHeader className="gap-4 border-b p-4 sm:p-5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <Card className="mt-4 overflow-hidden border-muted bg-card/50 gap-0 py-0 imd:mt-6 imd:py-6">
+                <CardHeader className="gap-4 border-b p-4 [.border-b]:pb-4 imd:p-5 imd:[.border-b]:pb-6">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
                       <CardTitle className="text-base">Bounties</CardTitle>
                       <CardDescription>
@@ -1440,7 +1441,7 @@ export default function AdminDashboard() {
                                   </AvatarFallback>
                                 </Avatar>
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-sm font-medium leading-tight">
+                                  <p className="line-clamp-2 break-words text-sm font-medium leading-snug">
                                     {bounty.title}
                                   </p>
                                   <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1507,7 +1508,7 @@ export default function AdminDashboard() {
                               {bounty.assignees &&
                               bounty.assignees.length > 0 ? (
                                 <button
-                                  className="flex items-center gap-1.5"
+                                  className="flex min-w-0 items-center gap-1.5"
                                   onClick={() =>
                                     setAssigneeSectionBounty(bounty)
                                   }
@@ -1536,7 +1537,7 @@ export default function AdminDashboard() {
                                         </Avatar>
                                       ))}
                                   </div>
-                                  <span className="text-[11px] font-medium text-muted-foreground">
+                                  <span className="truncate text-[11px] font-medium text-muted-foreground">
                                     {bounty.assignees.length === 1
                                       ? displayName(bounty.assignees[0].user)
                                       : `${bounty.assignees.length} assignees`}
@@ -2058,9 +2059,9 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              <Card className="overflow-hidden border-muted bg-card/50 gap-0">
-                <CardHeader className="flex flex-col imd:block gap-4 border-b p-3 sam:p-4 imd:p-5">
-                  <div className="flex flex-col gap-4 imd:flex-row imd:items-start imd:justify-between">
+              <Card className="overflow-hidden border-muted bg-card/50 gap-0 py-0 imd:py-6">
+                <CardHeader className="flex flex-col imd:block gap-4 border-b p-3 sam:p-4 [.border-b]:pb-4 imd:p-5 imd:[.border-b]:pb-6">
+                  <div className="flex w-full items-center justify-between gap-3 imd:items-start imd:gap-4">
                     <div className="min-w-0">
                       <CardTitle className="text-sm sam:text-base">
                         Transactions
@@ -2077,7 +2078,7 @@ export default function AdminDashboard() {
                       disabled={transactionsLoading}
                       size="sm"
                       variant="outline"
-                      className="w-full gap-2 sam:w-auto imd:shrink-0"
+                      className="shrink-0 gap-2"
                     >
                       {transactionsLoading ? (
                         <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -2092,7 +2093,7 @@ export default function AdminDashboard() {
                 <CardContent className="p-0">
                   {txSubTab === "wallet" ? (
                     paymentIDs && paymentIDs.length > 0 ? (
-                      <div className="w-full max-w-full overflow-x-auto">
+                      <div className="w-full max-w-full px-3 pb-3 imd:overflow-x-auto imd:p-0">
                         <PaymentTxIdsTable
                           paymentIDs={paymentIDs}
                           chain={paymentChain}
@@ -2111,7 +2112,7 @@ export default function AdminDashboard() {
                       </div>
                     )
                   ) : paymentRecords.length > 0 ? (
-                    <div className="w-full max-w-full overflow-x-auto">
+                    <div className="w-full max-w-full p-3 imd:overflow-x-auto imd:p-0">
                       <PaymentRecordsTable records={paymentRecords} />
                     </div>
                   ) : (
