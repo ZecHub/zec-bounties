@@ -143,6 +143,8 @@ export function BountyDetailModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [workSubmissions, setWorkSubmissions] = useState<WorkSubmission[]>([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
+  const [submissionsError, setSubmissionsError] = useState(false);
+  const [submissionsRetry, setSubmissionsRetry] = useState(0);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editDescription, setEditDescription] = useState("");
@@ -173,6 +175,7 @@ export function BountyDetailModal({
     setBountyOverrides({});
     setIsEditingBounty(false);
     setWorkSubmissions([]);
+    setSubmissionsError(false);
     setAssigneesExpanded(false);
     setDescExpanded(false);
   }, [bountyProp?.id]);
@@ -202,14 +205,18 @@ export function BountyDetailModal({
     setSubmissionsLoading(true);
     fetchWorkSubmissions(bounty.id)
       .then((data) => {
-        if (!cancelled) setWorkSubmissions(data ?? []);
+        if (cancelled) return;
+        setWorkSubmissions(data ?? []);
+        setSubmissionsError(false);
       })
       .catch((err) => {
         if (cancelled) return;
         if (!err?.message?.includes("permission")) {
           console.error("Failed to load submissions:", err);
         }
-        setWorkSubmissions([]);
+        // Keep what is already loaded: an empty list would read as "nothing
+        // submitted yet" and bring back the empty form.
+        setSubmissionsError(true);
       })
       .finally(() => {
         if (!cancelled) setSubmissionsLoading(false);
@@ -217,7 +224,7 @@ export function BountyDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [open, bounty?.id, bounty?.status, currentUser?.id]);
+  }, [open, bounty?.id, bounty?.status, currentUser?.id, submissionsRetry]);
 
   if (!bounty) return null;
 
@@ -278,6 +285,7 @@ export function BountyDetailModal({
 
   const canEditSubmission =
     hasCurrentUserSubmitted &&
+    !submissionsError &&
     (isNeedsRevision ||
       (userWorkSubmission?.status === "pending" && editMsRemaining > 0));
 
@@ -419,6 +427,7 @@ export function BountyDetailModal({
     bounty.isApproved &&
     !hasCurrentUserSubmitted &&
     !submissionsLoading &&
+    !submissionsError &&
     bounty.status !== "TO_DO" &&
     bounty.status !== "DONE" &&
     bounty.status !== "CANCELLED";
@@ -1039,6 +1048,28 @@ export function BountyDetailModal({
         )}
 
         {/* ── Contextual action: only the one relevant right now ── */}
+
+        {/* Submissions failed to load */}
+        {isAssignedToCurrentUser && submissionsError && (
+          <section
+            role="alert"
+            className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3"
+          >
+            <p className="text-sm text-red-700 dark:text-red-300">
+              Could not load your submitted work. Retry to see its latest status
+              or to submit new work.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={submissionsLoading}
+              onClick={() => setSubmissionsRetry((attempt) => attempt + 1)}
+            >
+              {submissionsLoading ? "Loading…" : "Retry"}
+            </Button>
+          </section>
+        )}
 
         {/* Submit work */}
         {canSubmitWork && (
