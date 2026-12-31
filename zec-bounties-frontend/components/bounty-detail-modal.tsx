@@ -325,7 +325,8 @@ export function BountyDetailModal({
 
   const cancelBountyEdit = () => setIsEditingBounty(false);
 
-  // Optimistic: apply immediately, roll back if the request fails.
+  // The form stays open until the server answers, so a refused save doesn't
+  // lose the typed text. The overrides are rolled back if it fails.
   const handleSaveBountyEdit = async () => {
     const amount = parseFloat(bEditAmount);
     if (
@@ -350,7 +351,6 @@ export function BountyDetailModal({
       timeToComplete: new Date(bEditDate),
     };
     setBountyOverrides((prev) => ({ ...prev, ...next }));
-    setIsEditingBounty(false);
     setIsSavingBounty(true);
     try {
       await updateBounty(bounty.id, {
@@ -359,11 +359,14 @@ export function BountyDetailModal({
         bountyAmount: next.bountyAmount,
         timeToComplete: new Date(bEditDate),
       });
+      setIsEditingBounty(false);
       toast.success("Bounty updated");
     } catch (error) {
       console.error("Failed to update bounty:", error);
       setBountyOverrides((prev) => ({ ...prev, ...previous }));
-      toast.error("Failed to update bounty");
+      toast.error("Failed to update bounty", {
+        description: getErrorMessage(error),
+      });
     } finally {
       setIsSavingBounty(false);
     }
@@ -781,6 +784,7 @@ export function BountyDetailModal({
                 <input
                   value={bEditTitle}
                   onChange={(e) => setBEditTitle(e.target.value)}
+                  disabled={isSavingBounty}
                   placeholder="Title"
                   autoFocus
                   className={`w-full pb-0.5 ${inlineEditCls}`}
@@ -797,6 +801,7 @@ export function BountyDetailModal({
                     size="icon"
                     className="h-7 w-7 text-muted-foreground"
                     onClick={cancelBountyEdit}
+                    disabled={isSavingBounty}
                     aria-label="Cancel editing"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -806,6 +811,7 @@ export function BountyDetailModal({
                     size="icon"
                     className="h-7 w-7 text-emerald-500 hover:text-emerald-600"
                     onClick={handleSaveBountyEdit}
+                    disabled={isSavingBounty}
                     aria-label="Save changes"
                   >
                     <Check className="h-3.5 w-3.5" />
@@ -868,6 +874,7 @@ export function BountyDetailModal({
                     type="date"
                     value={bEditDate}
                     onChange={(e) => setBEditDate(e.target.value)}
+                    disabled={isSavingBounty}
                     className={inlineEditCls}
                   />
                 </label>
@@ -892,6 +899,7 @@ export function BountyDetailModal({
                     step="any"
                     value={bEditAmount}
                     onChange={(e) => setBEditAmount(e.target.value)}
+                    disabled={isSavingBounty}
                     className={`w-24 ${inlineEditCls}`}
                     aria-label="Reward in ZEC"
                   />
@@ -936,6 +944,7 @@ export function BountyDetailModal({
             <Textarea
               value={bEditDescription}
               onChange={(e) => setBEditDescription(e.target.value)}
+              disabled={isSavingBounty}
               className="min-h-[120px] text-sm border-dashed border-primary/50"
               aria-label="Description"
             />
