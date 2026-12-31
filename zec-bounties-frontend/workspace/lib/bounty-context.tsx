@@ -4141,47 +4141,35 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   const verifyZaddress = async (z_address: string) => {
     if (!currentUser) return;
 
-    try {
-      const res = await fetch(`${backendUrl}/auth/verify-zaddress`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ z_address }),
-      });
+    const res = await fetch(`${backendUrl}/auth/verify-zaddress`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ z_address }),
+    });
 
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error || "Failed to verify zaddress");
-      }
+    // 400 means the address itself was refused. Any other failure says nothing
+    // about the address, so it is thrown for the caller to report.
+    if (res.status === 400) return false;
+    if (!res.ok) throw new Error("Failed to verify address");
 
-      const data = await res.json();
-      return data.isVerified as boolean;
-    } catch (error) {
-      console.error("Failed to verify zaddress:", error);
-      return false;
-    }
+    const data = await res.json();
+    return data.isVerified as boolean;
   };
 
   const verifyUaddress = async (z_address: string) => {
     if (!currentUser) return;
 
-    try {
-      const res = await fetch(`${backendUrl}/auth/verify-uaddress`, {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ z_address }),
-      });
+    const res = await fetch(`${backendUrl}/auth/verify-uaddress`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ z_address }),
+    });
 
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error || "Failed to verify zaddress");
-      }
+    if (res.status === 400) return false;
+    if (!res.ok) throw new Error("Failed to verify address");
 
-      const data = await res.json();
-      return data.isVerified as boolean;
-    } catch (error) {
-      console.error("Failed to verify zaddress:", error);
-      return false;
-    }
+    const data = await res.json();
+    return data.isVerified as boolean;
   };
 
   const zAddressUpdate = async (z_address: string) => {
