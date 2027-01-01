@@ -3656,8 +3656,19 @@ router.get("/export-payments", authenticate, isAdmin, async (req, res) => {
 router.get("/export-completed", authenticate, isAdmin, async (req, res) => {
   try {
     const bounties = await prisma.bounty.findMany({
-      where: ADMIN_EXPORTABLE_BOUNTY,
-      include: {
+      // Already exported bounties stay unpaid in the app, so without this the
+      // list keeps growing with rows the modal throws away.
+      where: { ...ADMIN_EXPORTABLE_BOUNTY, exportedAt: null },
+      // Only what the modal and its CSV read.
+      select: {
+        id: true,
+        title: true,
+        bountyAmount: true,
+        dateCreated: true,
+        completedAt: true,
+        chain: true,
+        exportedAt: true,
+        teamId: true,
         // The modal's Type badge and the CSV's "Team" column read team.name
         // and print "Platform" when it is missing.
         team: { select: { id: true, name: true } },
@@ -3665,7 +3676,7 @@ router.get("/export-completed", authenticate, isAdmin, async (req, res) => {
           select: USER_SELECT_EXPORT,
         },
         assignees: {
-          include: {
+          select: {
             user: {
               select: USER_SELECT_EXPORT,
             },

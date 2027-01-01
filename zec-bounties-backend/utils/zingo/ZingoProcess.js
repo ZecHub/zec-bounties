@@ -798,17 +798,17 @@ class ZingoProcess {
     let command;
     try {
       command = quicksendLine(
-      recipients.map((r) => ({
-        ...r,
-        memo:
-          r.memo == null || r.memo === ""
-            ? r.memo
-            : String(r.memo)
-                .replace(/'/g, "")
-                // eslint-disable-next-line no-control-regex
-                .replace(/[\u0000-\u001f\u007f]/g, " ")
-                .slice(0, 512),
-      })),
+        recipients.map((r) => ({
+          ...r,
+          memo:
+            r.memo == null || r.memo === ""
+              ? r.memo
+              : String(r.memo)
+                  .replace(/'/g, "")
+                  // eslint-disable-next-line no-control-regex
+                  .replace(/[\u0000-\u001f\u007f]/g, " ")
+                  .slice(0, 512),
+        })),
       );
     } catch (e) {
       // Keep the long-standing message callers and tests look for.
