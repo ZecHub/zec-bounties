@@ -97,8 +97,7 @@ export default function ApiDocsPage() {
           string.
         </p>
         <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-4 font-mono text-xs leading-relaxed">
-{`curl -sS "https://zechub.zone/api/leaderboard?limit=25"
-curl -sS "https://zechub.zone/api/users/<id-or-nickname>/public"
+{`curl -sS "https://zechub.zone/api/users/<id-or-nickname>/public"
 curl -sS "https://zechub.zone/api/bounties"
 
 curl -sS -X POST "https://zechub.zone/api/bounties/apply" \\
@@ -159,7 +158,6 @@ curl -sS -X POST "https://zechub.zone/api/bounties/apply" \\
         <h2 className="text-xl font-semibold">Public reads</h2>
         <div className="divide-y overflow-hidden rounded-lg border">
           {[
-            ["GET", "/api/leaderboard", "Optional auth. timeRange=all|30d|90d, chain, limit (max 100)."],
             ["GET", "/api/users/:idOrNickname/public", "Privacy-filtered profile. Owner or admin may pass ?full=1."],
             ["GET", "/api/bounties", "Optional auth. Private team bounties are filtered for non-admins."],
             ["GET", "/api/bounties/categories", "No auth."],
@@ -224,6 +222,7 @@ curl -sS -X POST "https://zechub.zone/api/bounties/apply" \\
             ["POST", "/api/bounties", "Create a bounty"],
             ["GET", "/api/users/me/profile-settings", "Your visibility flags"],
             ["PATCH", "/api/users/me/profile", "Bio and profileVisibility"],
+            ["GET", "/api/leaderboard", "Hunter ranks. timeRange=all|30d|90d, chain, limit (max 100)"],
             ["GET", "/api/kpis/top-contributors", "KPI board. rankBy=completed|earned"],
             ["POST", "/api/notifications/push/subscribe", "Register a push endpoint"],
           ].map((row) => (
@@ -264,7 +263,7 @@ curl -sS -X POST "https://zechub.zone/api/bounties/apply" \\
             user.
           </li>
           <li>
-            <code>GET /api/leaderboard</code> is public. Name and nickname
+            <code>GET /api/leaderboard</code> is authenticated. Name and nickname
             require <code>showDisplayName</code>. Avatar requires{" "}
             <code>showAvatar</code>. Completed count requires{" "}
             <code>showCompleted</code>. <code>earned</code> and{" "}

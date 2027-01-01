@@ -13,8 +13,8 @@ export const INTERFACE_STYLES: InterfaceStyle[] = [
     description: "The standard zechub look",
   },
   {
-    id: "reader",
-    name: "Reader",
+    id: "reader", // saved in browsers, so the id keeps the old name
+    name: "Glossy",
     description: "Wiki consistent design",
   },
 ];
@@ -28,4 +28,28 @@ export function resolveInterfaceStyle(
   return value === "classic" || value === "reader"
     ? value
     : DEFAULT_INTERFACE_STYLE;
+}
+
+export type BannerStyleId = "standard" | "compact";
+
+/** Size of the home page banner. Works with either interface. */
+export const BANNER_STYLES: {
+  id: BannerStyleId;
+  name: string;
+  description: string;
+}[] = [
+  { id: "standard", name: "Standard", description: "Large banner" },
+  {
+    id: "compact",
+    name: "Compact",
+    description: "Shorter banner",
+  },
+];
+
+export const DEFAULT_BANNER_STYLE: BannerStyleId = "standard";
+
+export function resolveBannerStyle(
+  value: string | null | undefined,
+): BannerStyleId {
+  return value === "compact" ? "compact" : DEFAULT_BANNER_STYLE;
 }

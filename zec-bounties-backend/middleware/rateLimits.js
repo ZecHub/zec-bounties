@@ -23,5 +23,5 @@ module.exports = {
   // Each rename clears five shared caches, so it is the costly call here.
   nicknameLimiter: make(60 * 60 * 1000, 10), // PATCH /auth/update-nickname
   applyLimiter: make(60 * 60 * 1000, 30), // POST /api/bounties/apply
-  publicReadLimiter: make(60 * 1000, 60), // unauthenticated profile and overview reads
+  publicReadLimiter: make(60 * 1000, 60), // profile, overview and contributor-list reads
 };

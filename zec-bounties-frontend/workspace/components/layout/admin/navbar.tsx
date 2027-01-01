@@ -184,14 +184,14 @@ export function AdminNavbar({
               prefetch
               className="transition-colors hover:text-primary"
             >
-              <span className="inline whitespace-nowrap font-mono text-sm sam:text-base imd:text-2xl">
+              <span className="inline whitespace-nowrap font-mono text-sm sam:text-base imd:text-2xl nav:text-xl min-[1600px]:text-2xl">
                 ZEC Bounties
               </span>
             </Link>
           </div>
 
           {/* Desktop nav links */}
-          <div className="hidden xl:flex items-center space-x-4 text-sm font-medium mr-auto">
+          <div className="hidden nav:flex items-center space-x-3 min-[1440px]:space-x-4 whitespace-nowrap text-sm font-medium mr-auto">
             <Link
               href="/docs"
               className="flex items-center gap-1.5 transition-colors hover:text-primary"
@@ -280,11 +280,11 @@ export function AdminNavbar({
           {/* Desktop right side — grouped into fixed-width sections separated
               by dividers, so no single group's content can grow and push on
               its neighbours. */}
-          <div className="hidden xl:flex items-center ml-auto">
+          <div className="hidden nav:flex items-center ml-auto">
             {/* This bar is full at laptop widths; only show it with room to spare */}
-            <ZecPrice className="hidden min-[1750px]:flex" />
+            <ZecPrice className="hidden min-[1850px]:flex" />
             {searchEnabled && (
-              <div className="relative w-[160px] 2xl:w-[220px] mr-2">
+              <div className="relative w-[120px] min-[1440px]:w-[160px] min-[1700px]:w-[220px] mr-2">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   type="search"
@@ -376,7 +376,7 @@ export function AdminNavbar({
           </div>
 
           {/* Mobile right side */}
-          <div className="flex xl:hidden items-center gap-1 ml-auto">
+          <div className="flex nav:hidden items-center gap-1 ml-auto">
             <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"

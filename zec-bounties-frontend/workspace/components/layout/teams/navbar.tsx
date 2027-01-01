@@ -109,6 +109,7 @@ export function TeamNavbar({
   const hasTeamWallet =
     !!activeTeam?.wallet ||
     !!zcashParams?.some((p) => p.isTeam && p.teamId === activeTeam?.id);
+  const showWallet = isTeam && !!currentUser && hasTeamWallet;
 
   const teamBalance = activeTeam ? (teamBalances[activeTeam.id] ?? null) : null;
 
@@ -192,7 +193,7 @@ export function TeamNavbar({
 
           {/* Desktop Navigation */}
           {currentUser && (
-            <div className="hidden xl:flex items-center space-x-5 text-sm font-medium mr-auto">
+            <div className="hidden nav:flex items-center space-x-5 whitespace-nowrap text-sm font-medium mr-auto">
               {/* Dashboard Link - Visible to everyone */}
               <Link
                 href="/teams"
@@ -225,8 +226,15 @@ export function TeamNavbar({
           )}
 
           {/* Desktop Right Side */}
-          <div className="hidden xl:flex items-center gap-3 ml-auto">
-            <ZecPrice />
+          <div
+            className={`hidden nav:flex items-center ml-auto ${
+              showWallet ? "gap-1 min-[1440px]:gap-3" : "gap-3"
+            }`}
+          >
+            {/* The wallet controls need this room on laptops */}
+            <ZecPrice
+              className={showWallet ? "hidden min-[1850px]:flex" : undefined}
+            />
             <div className="relative max-w-sm">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -234,7 +242,11 @@ export function TeamNavbar({
                 placeholder="Search bounties..."
                 value={searchQuery}
                 onChange={(e) => onSearchChange?.(e.target.value)}
-                className="pl-8 h-9 w-[200px] lg:w-[300px] bg-muted/50 border-none focus-visible:ring-1"
+                className={`pl-8 h-9 bg-muted/50 border-none focus-visible:ring-1 ${
+                  showWallet
+                    ? "w-[120px] min-[1440px]:w-[150px] min-[1700px]:w-[220px]"
+                    : "w-[160px] min-[1366px]:w-[200px] xl:w-[300px]"
+                }`}
               />
             </div>
 
@@ -331,7 +343,7 @@ export function TeamNavbar({
           </div>
 
           {/* Mobile Right Side */}
-          <div className="flex xl:hidden items-center gap-1 ml-auto">
+          <div className="flex nav:hidden items-center gap-1 ml-auto">
             <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"

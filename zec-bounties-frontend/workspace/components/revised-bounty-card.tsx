@@ -211,7 +211,7 @@ export function RevisedBountyCard({
 
         {/* Row 2 (mobile) / reward on the right (desktop) */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 md:shrink-0">
-          <div className="flex items-center gap-1.5 text-xs imd:text-lg font-bold">
+          <div className="bounty-amount flex items-center gap-1.5 text-xs imd:text-lg font-bold">
             <ZecIcon className="h-5 w-5 sm:h-6 sm:w-6" size={12} />
             {amount}
           </div>

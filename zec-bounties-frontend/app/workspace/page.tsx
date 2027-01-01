@@ -40,6 +40,7 @@ import { STATUS_COLORS } from "@/workspace/lib/bounty-status-colors";
 import { HeroCarousel } from "@/workspace/components/hero-carousel";
 import { ZecIcon } from "@/workspace/components/zec-icon";
 import { LeaderboardSection } from "@/workspace/components/leaderboard-section";
+import { DaoGrantsSection } from "@/workspace/components/dao-grants-section";
 
 type StatusView =
   | "open"
@@ -822,8 +823,10 @@ export default function RootPage() {
                 </Button>
               </nav>
             )}
+
+            <DaoGrantsSection />
           </div>
-          <aside className="hidden xl:block xl:w-80 shrink-0">
+          <aside className="hidden nav:block nav:w-80 shrink-0 sticky top-20 self-start max-h-[calc(100vh-6rem)] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <LeaderboardSection />
           </aside>
         </div>

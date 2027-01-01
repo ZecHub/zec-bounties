@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useColorTheme } from "@/components/theme/color-theme-provider";
 import { COLOR_THEMES } from "@/lib/color-themes";
-import { INTERFACE_STYLES } from "@/lib/interface-styles";
+import { BANNER_STYLES, INTERFACE_STYLES } from "@/lib/interface-styles";
 
 export function ThemePicker() {
   const {
@@ -19,6 +19,8 @@ export function ThemePicker() {
     setColorTheme,
     interfaceStyle,
     setInterfaceStyle,
+    bannerStyle,
+    setBannerStyle,
   } = useColorTheme();
 
   return (
@@ -63,6 +65,35 @@ export function ThemePicker() {
                   {active && <Check className="h-4 w-4 text-primary" />}
                 </span>
                 <span className="mt-1 text-sm font-medium">{style.name}</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  {style.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Home banner</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <div className="grid grid-cols-2 gap-2 p-1.5">
+          {BANNER_STYLES.map((style) => {
+            const active = bannerStyle === style.id;
+            return (
+              <button
+                key={style.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setBannerStyle(style.id)}
+                className={`flex flex-col items-start gap-1 rounded-md border p-2.5 text-left transition-colors ${
+                  active
+                    ? "border-primary bg-primary/5 ring-1 ring-primary/20"
+                    : "hover:border-foreground/40"
+                }`}
+              >
+                <span className="flex w-full items-center justify-between text-sm font-medium">
+                  {style.name}
+                  {active && <Check className="h-4 w-4 text-primary" />}
+                </span>
                 <span className="text-xs leading-relaxed text-muted-foreground">
                   {style.description}
                 </span>

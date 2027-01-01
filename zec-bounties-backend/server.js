@@ -63,6 +63,8 @@ app.use("/api/zcash/test-connection", heavyLimiter);
 app.use("/api/bounties/apply", applyLimiter);
 app.get("/api/users/:idOrNickname/public", publicReadLimiter);
 app.get("/api/teams/:teamId/overview", publicReadLimiter);
+// Lists of people: slow down bulk collection.
+app.get(["/api/leaderboard", "/api/kpis/top-contributors"], publicReadLimiter);
 
 app.use("/auth", require("./routes/auth"));
 app.use("/api/bounties", hideOtherUsersEmails);

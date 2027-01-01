@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { resolveInterfaceStyle } from "@/lib/interface-styles";
 
 const WORKSPACE_PREFIX = "/workspace";
 
@@ -18,14 +17,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Classic lives under /workspace; the address bar keeps the plain path
-  const style = resolveInterfaceStyle(
-    request.cookies.get("interfaceStyle")?.value,
-  );
-  if (style !== "classic") {
-    return NextResponse.next();
-  }
-
+  // Every page lives under /workspace; the address bar keeps the plain path.
+  // Classic and Glossy share these pages and differ only in globals.css.
   const rewrittenUrl = request.nextUrl.clone();
   rewrittenUrl.pathname = `${WORKSPACE_PREFIX}${pathname}`;
   return NextResponse.rewrite(rewrittenUrl);

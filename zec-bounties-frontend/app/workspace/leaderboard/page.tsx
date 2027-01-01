@@ -149,7 +149,9 @@ export default function AdminLeaderboardPage() {
                             } ${!mine ? "blur-sm" : ""}`}
                           >
                             <AvatarImage
-                              src={entry.avatar || "/placeholder.svg"}
+                              src={
+                                (mine && entry.avatar) || "/placeholder.svg"
+                              }
                             />
                             <AvatarFallback>{"None"}</AvatarFallback>
                           </Avatar>
@@ -189,8 +191,6 @@ export default function AdminLeaderboardPage() {
                         <div className="flex items-center justify-center gap-1.5 mb-4">
                           <BadgeIcons
                             completed={entry.completed ?? 0}
-                            badges={entry.badges}
-                            role={entry.role}
                           />
                         </div>
                         <div className="text-2xl font-black text-primary">
@@ -211,7 +211,7 @@ export default function AdminLeaderboardPage() {
                     <Trophy className="h-5 w-5 text-primary" /> Active Standings
                   </CardTitle>
                   <CardDescription className="flex items-center gap-1 flex-wrap">
-                    Rankings based on total earnings and bounties completed
+                    Ranked by total ZEC earned
                     <span className="inline-flex items-center gap-1 ml-2 text-xs">
                       <Lock className="h-3 w-3" /> Other hunters' identities are
                       private
@@ -238,7 +238,9 @@ export default function AdminLeaderboardPage() {
                             className={`h-10 w-10 border ${!mine ? "blur-sm" : ""}`}
                           >
                             <AvatarImage
-                              src={entry.avatar || "/placeholder.svg"}
+                              src={
+                                (mine && entry.avatar) || "/placeholder.svg"
+                              }
                             />
                             <AvatarFallback>{"None"}</AvatarFallback>
                           </Avatar>
@@ -276,8 +278,6 @@ export default function AdminLeaderboardPage() {
                               <span className="hidden md:flex items-center gap-1">
                                 <BadgeIcons
                                   completed={entry.completed ?? 0}
-                                  badges={entry.badges}
-                                  role={entry.role}
                                 />
                               </span>
                               <span className="flex items-center gap-1">

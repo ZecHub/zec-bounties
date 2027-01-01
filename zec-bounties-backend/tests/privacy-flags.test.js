@@ -70,6 +70,14 @@ test("a user who hid their name and avatar is anonymous on top-contributors", as
   assert.ok(!JSON.stringify(row).includes("nick-hidden"));
 });
 
+test("an anonymous contributor's account id only goes to its owner", async () => {
+  const rows = [assigned("a", { profileVisibility: { showDisplayName: false } })];
+  const [other] = await topContributors(rows);
+  const [own] = await topContributors(rows, { id: "a", role: "HUNTER" });
+  assert.equal(other.id, "anonymous-1");
+  assert.equal(own.id, "a");
+});
+
 test("activity counts, badges and address type are withheld by default", async () => {
   // Defaults: showCompleted, showBadges, showAddressType, showEarnings are all off.
   const [row] = await topContributors([assigned("sap")]);

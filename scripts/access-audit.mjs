@@ -58,7 +58,7 @@ const UI = [
 const API = [
   { method: "GET", path: "/api/bounties", expected: "public", note: "Open board" },
   { method: "GET", path: "/api/bounties/categories", expected: "public" },
-  { method: "GET", path: "/api/leaderboard", expected: "public", note: "Public ranks" },
+  { method: "GET", path: "/api/leaderboard", expected: "private", note: "Hunter ranks" },
   { method: "GET", path: "/api/users/test/public", expected: "public", note: "404 is still public access" },
   { method: "GET", path: "/api/teams/public", expected: "public", note: "Public team list" },
   { method: "GET", path: "/", expected: "public", note: "Backend health" },
