@@ -184,13 +184,19 @@ export default function ProfilePage() {
       if (!emailNotifSaving) {
         setEmailNotifications(currentUser.emailNotifications ?? true);
       }
-      setZAddress(currentUser.z_address ?? "");
-      setUaAddress(currentUser.UA_address ?? "");
       if (!nicknameDirty) {
         setNickname(currentUser.nickname ?? "");
       }
     }
   }, [currentUser, emailNotifSaving, nicknameDirty]);
+
+  // Reset an address field only when the saved address itself changes. Any
+  // other profile update must not discard an address that isn't saved yet.
+  const savedZAddress = currentUser?.z_address ?? "";
+  useEffect(() => setZAddress(savedZAddress), [savedZAddress]);
+
+  const savedUaAddress = currentUser?.UA_address ?? "";
+  useEffect(() => setUaAddress(savedUaAddress), [savedUaAddress]);
 
   // ── Profile (nickname + bio) handlers ─────────────────────────────────────
 
