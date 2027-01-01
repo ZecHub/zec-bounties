@@ -13,7 +13,6 @@ Send JSON. Authenticated methods take `Authorization: Bearer <jwt>`. The GitHub 
 Public read, no token:
 
 ```bash
-curl -sS "https://zechub.zone/api/leaderboard?limit=25"
 curl -sS "https://zechub.zone/api/users/<id-or-nickname>/public"
 curl -sS "https://zechub.zone/api/bounties"
 ```
@@ -27,7 +26,7 @@ curl -sS -X POST "https://zechub.zone/api/bounties/apply" \
   -d '{"bountyId":"<id>","message":"I can take this."}'
 ```
 
-Chain query values are `MAIN`, `TEST`, and `ALL`. Non-MAIN on the public leaderboard returns 403 unless the caller is an admin.
+Chain query values are `MAIN`, `TEST`, and `ALL`. Non-MAIN on the leaderboard returns 403 unless the caller is an admin.
 
 ## Auth
 
@@ -58,7 +57,7 @@ Never send a seed phrase or spending key. Payouts use the registered receive add
 
 | Method | Path | Auth | Use |
 |--------|------|------|-----|
-| GET | `/api/leaderboard` | optional | Hunter ranks. Query: `timeRange=all\|30d\|90d`, `chain`, `limit` (max 100) |
+| GET | `/api/leaderboard` | required | Hunter ranks. Query: `timeRange=all\|30d\|90d`, `chain`, `limit` (max 100) |
 | GET | `/api/users/:idOrNickname/public` | optional | Privacy-filtered profile. Owner or admin may pass `?full=1` |
 | GET | `/api/bounties` | optional | Open board. Private team bounties are filtered for non-admins |
 | GET | `/api/bounties/categories` | no | Category list |
@@ -126,8 +125,9 @@ These return 401 or 403 for a normal hunter. Do not build a public client agains
 Treat the UI as a view, not a privacy control. A blurred name or a "Hidden Hunter" label does not mean the response was redacted.
 
 - `GET /api/users/:idOrNickname/public` honors `profileVisibility`.
-- `GET /api/leaderboard` and the user objects on `GET /api/bounties` also honor the same flags (`showDisplayName`, `showAvatar`, `showCompleted`, `showEarnings`). Redaction happens server-side before the cache write. Hidden numeric fields are `null`. `points` is withheld unless both completed and earned are visible. Admin viewers still receive the full row. Cache keys are scoped by a privacy version that is bumped when a user updates `profileVisibility`.
+- `GET /api/leaderboard` requires a signed-in user. It and the user objects on `GET /api/bounties` also honor the same flags (`showDisplayName`, `showAvatar`, `showCompleted`, `showEarnings`). Redaction happens server-side before the cache write. Hidden numeric fields are `null`. `points` is withheld unless both completed and earned are visible. Admin viewers still receive the full row. Cache keys are scoped by a privacy version that is bumped when a user updates `profileVisibility`.
 - `GET /api/kpis/top-contributors` is authenticated. It nulls `totalEarned` unless `showEarnings` is true, and strips payout addresses for non-admins. It still returns name, nickname, avatar, and completed count. It is a different route from `/api/leaderboard`.
+- On both contributor lists, a user who hides their display name also has their account `id` replaced with `anonymous-N`, except for themselves and admins.
 - Non-MAIN leaderboard queries are admin-only. Do not assume `chain=TEST` or `chain=ALL` works anonymously.
 - Websocket events are a separate channel. An open change scopes those events and strips private user fields. HTTP responses are unchanged by that change. Do not assume a socket payload is as filtered as the public profile.
 - CORS allows credentialed browser calls from the configured origins. A token in `localStorage` is readable by any script on the page. Do not paste a bearer token into a third-party site.

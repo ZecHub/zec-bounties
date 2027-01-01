@@ -2,19 +2,13 @@ import type React from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
-import { BountyProvider } from "@/lib/bounty-context";
 import { AppPreloader } from "@/components/app-preloader";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Suspense } from "react";
-import { cookies } from "next/headers";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 import { ColorThemeProvider } from "@/components/theme/color-theme-provider";
-import { PushNotificationInit } from "@/components/push-notification-init";
-import { ExternalLinkGuard } from "@/components/ui/external-link-guard";
-import { ChristmasBackground } from "@/workspace/components/christmas-background";
-import { resolveInterfaceStyle } from "@/lib/interface-styles";
-import { DailyFactsDialog } from "@/components/daily-facts-dialog";
+import { DEFAULT_INTERFACE_STYLE } from "@/lib/interface-styles";
 import { NewYearCelebration } from "@/components/new-year-celebration";
 
 const jetBrainsMono = JetBrains_Mono({
@@ -78,17 +72,21 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function RootLayout({
+// The unused Reader pages outside app/workspace can't be prerendered. Remove
+// this line once they are deleted.
+export const dynamic = "force-dynamic";
+
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const interfaceStyle = resolveInterfaceStyle(
-    (await cookies()).get("interfaceStyle")?.value,
-  );
-  const useWorkspaceFrontend = interfaceStyle === "classic";
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      data-interface={DEFAULT_INTERFACE_STYLE}
+      suppressHydrationWarning
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -97,7 +95,8 @@ export default async function RootLayout({
                         var t = localStorage.getItem('colorTheme');
                         if (t) document.documentElement.setAttribute('data-color-theme', t);
                         var i = localStorage.getItem('interfaceStyle');
-                        document.documentElement.setAttribute('data-interface', i === 'classic' || i === 'reader' ? i : '${interfaceStyle}');
+                        if (i === 'classic' || i === 'reader') document.documentElement.setAttribute('data-interface', i);
+                        if (localStorage.getItem('bannerStyle') === 'compact') document.documentElement.setAttribute('data-banner', 'compact');
                       } catch (e) {}
                     `,
           }}
@@ -126,20 +125,9 @@ export default async function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <ColorThemeProvider>
-            {/* Classic brings its own */}
-            {!useWorkspaceFrontend && <ChristmasBackground />}
             <NewYearCelebration />
             <Suspense fallback={<AppPreloader />}>
-              {useWorkspaceFrontend ? (
-                children
-              ) : (
-                <BountyProvider>
-                  <PushNotificationInit />
-                  <ExternalLinkGuard />
-                  <DailyFactsDialog />
-                  {children}
-                </BountyProvider>
-              )}
+              {children}
               <Toaster position="top-right" />
             </Suspense>
           </ColorThemeProvider>

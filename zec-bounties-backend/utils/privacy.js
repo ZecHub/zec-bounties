@@ -68,6 +68,19 @@ function redactPublicUser(user, { forceFull = false } = {}) {
   return out;
 }
 
+const ANONYMOUS_NAME = "Anonymous contributor";
+
+// An account id would still tell who an anonymous row belongs to, so only its
+// owner gets it; others get a placeholder that is unique in the list. The cached rows are shared by all viewers: call this per
+// request, after the cache.
+function hideAnonymousIds(rows, viewerId) {
+  return rows.map((row, i) =>
+    row.name === ANONYMOUS_NAME && row.id !== viewerId
+      ? { ...row, id: `anonymous-${i + 1}` }
+      : row,
+  );
+}
+
 // Leaderboard row. Numeric fields are null when the corresponding flag is off
 // so the client can distinguish "hidden" from zero. points is withheld unless
 // both completed and earned are visible (points is derived from both).
@@ -96,7 +109,7 @@ function redactLeaderboardRow(row, user, { forceFull = false } = {}) {
     rank: row.rank,
     name: showName
       ? (user?.name ?? row.name ?? "Unknown")
-      : "Anonymous contributor",
+      : ANONYMOUS_NAME,
     nickname: showName ? (user?.nickname ?? null) : null,
     avatar: showAvatar ? (user?.avatar ?? null) : null,
     completed: showCompleted ? row.completed : null,
@@ -214,6 +227,7 @@ module.exports = {
   mergeVisibility,
   redactPublicUser,
   redactLeaderboardRow,
+  hideAnonymousIds,
   redactBroadcastPayload,
   BROADCAST_PRIVATE_FIELDS,
 };

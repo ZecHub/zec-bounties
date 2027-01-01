@@ -52,6 +52,7 @@ import { useTaskCreationBlocked } from "@/workspace/hooks/use-task-creation-bloc
 import { RevisedBountyCard } from "@/workspace/components/revised-bounty-card";
 import { ZecIcon } from "@/workspace/components/zec-icon";
 import { LeaderboardSection } from "@/workspace/components/leaderboard-section";
+import { DaoGrantsSection } from "@/workspace/components/dao-grants-section";
 // import { useRoleGuard } from "@/workspace/hooks/use-role-guard";
 
 const PAGE_SIZE = 10;
@@ -555,7 +556,7 @@ function HomeContent() {
         onSearchChange={(value) => updateFilter("query", value)}
       />
 
-      <div className="xl:container xl:mx-auto px-3 imd:px-4 py-6 imd:py-8">
+      <div className="lg:container lg:mx-auto px-3 imd:px-4 py-6 imd:py-8">
         <HeroCarousel onNewBounty={handleNewBounty} />
 
         {/* {taskCreationBlocked && (
@@ -635,7 +636,7 @@ function HomeContent() {
         />
 
         <div className="flex flex-col imd:flex-row gap-6 imd:gap-8 min-w-0">
-          <aside className="hidden imd:block imd:w-auto shrink-0">
+          <aside className="hidden imd:block imd:w-auto shrink-0 sticky top-20 self-start">
             <FavoriteTeamsSidebar
               activeTeamId={activeTeamId}
               onSelectTeam={(id) => updateFilter("teamId", id ?? "")}
@@ -1020,10 +1021,12 @@ function HomeContent() {
               )}
 
               {canLoadMore && <div ref={sentinelRef} className="h-4" />}
+
+              <DaoGrantsSection />
             </div>
           </div>
 
-          <aside className="hidden xl:block xl:w-80 shrink-0">
+          <aside className="hidden nav:block nav:w-80 shrink-0 sticky top-20 self-start max-h-[calc(100vh-6rem)] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <LeaderboardSection />
           </aside>
         </div>

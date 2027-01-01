@@ -138,7 +138,7 @@ function RoleToggleButton({ compact = false }: { compact?: boolean }) {
               ) : (
                 <CurrentIcon className="h-3.5 w-3.5" />
               )}
-              <span className="hidden xl:inline">
+              <span className="hidden nav:inline">
                 {isSwitchingRole ? "..." : (current?.label ?? currentUser.role)}
               </span>
               <ChevronDown className="h-3 w-3 opacity-60" />
@@ -221,7 +221,7 @@ export function Navbar({
           </div>
 
           {/* Docs — public */}
-          <div className="hidden xl:flex items-center space-x-5 text-sm font-medium mr-4">
+          <div className="hidden nav:flex items-center space-x-5 whitespace-nowrap text-sm font-medium mr-4">
             <Link
               href="/docs"
               className="flex items-center gap-1.5 transition-colors hover:text-primary"
@@ -233,7 +233,7 @@ export function Navbar({
 
           {/* Desktop Navigation */}
           {currentUser && (
-            <div className="hidden xl:flex items-center space-x-5 text-sm font-medium mr-auto">
+            <div className="hidden nav:flex items-center space-x-5 whitespace-nowrap text-sm font-medium mr-auto">
               {/* Dashboard Link - Visible to everyone */}
               <Link
                 href="/kpis"
@@ -268,7 +268,7 @@ export function Navbar({
           )}
 
           {/* Desktop Right Side */}
-          <div className="hidden xl:flex items-center gap-3 ml-auto">
+          <div className="hidden nav:flex items-center gap-3 ml-auto">
             <ZecPrice />
             <div className="relative max-w-sm">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -277,7 +277,7 @@ export function Navbar({
                 placeholder="Search bounties..."
                 value={searchQuery}
                 onChange={(e) => onSearchChange?.(e.target.value)}
-                className="pl-8 h-9 w-[200px] lg:w-[300px] bg-muted/50 border-none focus-visible:ring-1"
+                className="pl-8 h-9 w-[160px] min-[1366px]:w-[200px] xl:w-[300px] bg-muted/50 border-none focus-visible:ring-1"
               />
             </div>
 
@@ -353,7 +353,7 @@ export function Navbar({
           </div>
 
           {/* Mobile Right Side */}
-          <div className="flex xl:hidden items-center gap-1 ml-auto">
+          <div className="flex nav:hidden items-center gap-1 ml-auto">
             <ZecPrice className="hidden imd:flex" />
             <Button
               variant="ghost"

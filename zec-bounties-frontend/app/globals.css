@@ -117,6 +117,7 @@
   --breakpoint-imd: 725px;
   --breakpoint-md: 768px;
   --breakpoint-lg: 976px;
+  --breakpoint-nav: 1280px;
   --breakpoint-xl: 1530px;
   --breakpoint-2xl: 1536px;
 }
@@ -192,12 +193,11 @@
   body {
     @apply bg-background text-foreground selection:bg-primary selection:text-primary-foreground;
     font-family: var(--font-sans);
-    background-image:
-      radial-gradient(
-        900px circle at 18% 0%,
-        color-mix(in oklab, var(--accent) 7%, transparent),
-        transparent 62%
-      );
+    background-image: radial-gradient(
+      900px circle at 18% 0%,
+      color-mix(in oklab, var(--accent) 7%, transparent),
+      transparent 62%
+    );
     background-attachment: fixed;
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -729,6 +729,89 @@ section.rounded-xl.border,
   }
 }
 
+/* ── Interface themes ──────────────────────────────────────────────────────
+   Classic and Glossy (id "reader") share every page under app/workspace. A theme may change
+   fonts, colors, card style, corners, spacing and the navbar finish. It must
+   not add, hide, move or change what anything does.
+   The base styles above are Glossy's; Classic overrides them further down. */
+html[data-interface="reader"] :is(h1, h2, h3, h4),
+html[data-interface="reader"] [data-slot="card-title"],
+html[data-interface="reader"] .bounty-amount {
+  font-family:
+    var(--font-heading), "JetBrains Mono", "JetBrains Mono Fallback", monospace;
+}
+
+html[data-interface="reader"] :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+html[data-interface="reader"] nav.sticky {
+  border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+  background-color: color-mix(in oklab, var(--background) 70%, transparent);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: 0 8px 32px -16px rgb(0 0 0 / 0.55);
+}
+
+/* The heading font is wider: keep the title on one line, so that switching
+   doesn't push the page down. */
+@media (min-width: 725px) {
+  html[data-interface="reader"] .hero-slide h2 {
+    font-size: 2rem;
+    line-height: 2.5rem;
+  }
+}
+
+/* Holiday slides don't have this class, so they keep their own colors. */
+html[data-interface="reader"] .hero-slide {
+  background-color: var(--surface);
+  background-image: radial-gradient(
+    680px circle at 82% 0%,
+    color-mix(in oklab, var(--ring) 22%, transparent),
+    transparent 68%
+  );
+}
+
+/* Compact home banner, picked in the appearance menu. */
+html[data-banner="compact"] .hero-banner {
+  margin-bottom: 2rem;
+}
+
+html[data-banner="compact"] .hero-content {
+  gap: 0.75rem 1.5rem;
+  padding: 1.25rem 1.5rem 3rem;
+}
+
+html[data-banner="compact"] .hero-content > div:first-child > * + * {
+  margin-top: 0.5rem;
+}
+
+html[data-banner="compact"] .hero-content h2 {
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+}
+
+html[data-banner="compact"] .hero-content p {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+@media (max-width: 724px) {
+  html[data-banner="compact"] .hero-content {
+    padding: 1rem 1rem 2rem;
+  }
+
+  html[data-banner="compact"] .hero-content > div:last-child {
+    padding-bottom: 0;
+  }
+
+  html[data-banner="compact"] .hero-content h2 {
+    font-size: 1.25rem;
+    line-height: 1.5rem;
+  }
+}
+
 html[data-interface="classic"] body {
   --font-sans: var(--font-classic-sans);
   --font-mono: var(--font-classic-mono);
@@ -804,19 +887,13 @@ html[data-interface="classic"]
 
 html[data-interface="classic"] nav.sticky {
   border-color: var(--border);
-  background-color: color-mix(
-    in oklab,
-    var(--background) 95%,
-    transparent
-  );
+  background-color: color-mix(in oklab, var(--background) 95%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   box-shadow: none;
 }
 
-html[data-interface="classic"]
-  main
-  > div.mx-auto[class*="max-w-[1360px]"] {
+html[data-interface="classic"] main > div.mx-auto[class*="max-w-[1360px]"] {
   max-width: 1280px !important;
 }
 

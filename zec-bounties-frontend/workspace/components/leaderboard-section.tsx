@@ -33,7 +33,7 @@ const HOW_IT_WORKS = [
   },
   {
     title: "Climb the ranks",
-    body: "Ranked by completed bounties, with ZEC earned as the tiebreaker.",
+    body: "Ranked by total ZEC earned.",
   },
 ];
 
@@ -145,15 +145,15 @@ function LeaderboardRow({
       </div>
       <div className="shrink-0 text-right">
         <p className="text-sm font-semibold tabular-nums">
-          {row.completed}
+          {row.completed ?? "—"}
           <span className="ml-1 text-xs font-normal text-muted-foreground">
             done
           </span>
         </p>
-        {row.totalEarned != null && (
+        {row.earned != null && (
           <p className="flex items-center justify-end gap-1 text-[11px] tabular-nums text-muted-foreground">
             <ZecIcon className="h-3 w-3" />
-            {row.totalEarned.toFixed(2)}
+            {row.earned.toFixed(2)}
           </p>
         )}
       </div>
@@ -289,12 +289,12 @@ export function LeaderboardSection({ className = "" }: { className?: string }) {
   const [timeRange, setTimeRange] = useState<TimeRange>("30d");
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || !currentUser) return;
     fetchLeaderboard({ timeRange, chain: "MAIN", limit: 10 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeRange, authLoading, currentUser?.id]);
 
-  const rows = leaderboard.slice(0, 10);
+  const rows = currentUser ? leaderboard.slice(0, 10) : [];
   const showSkeleton = (authLoading || leaderboardLoading) && rows.length === 0;
 
   return (
@@ -357,7 +357,9 @@ export function LeaderboardSection({ className = "" }: { className?: string }) {
           <LeaderboardSkeleton />
         ) : rows.length === 0 ? (
           <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-            No contributors in this period yet.
+            {currentUser
+              ? "No contributors in this period yet."
+              : "Sign in to see the leaderboard."}
           </p>
         ) : (
           <div

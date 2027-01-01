@@ -54,8 +54,8 @@ function visibilityFlag(raw, key) {
 const flag = (raw, key, fallback) =>
   raw && typeof raw[key] === "boolean" ? raw[key] : fallback;
 
-function redactContributorsForClient(rows, isAdminUser) {
-  return rows.map((u) => {
+function redactContributorsForClient(rows, isAdminUser, viewerId) {
+  return rows.map((u, i) => {
     const showEarnings = visibilityFlag(u.profileVisibility, "showEarnings");
     const base = {
       ...u,
@@ -70,6 +70,8 @@ function redactContributorsForClient(rows, isAdminUser) {
     if (!flag(pv, "showDisplayName", true)) {
       rest.name = "Anonymous contributor";
       rest.nickname = null;
+      // The account id would still tell who this is.
+      if (rest.id !== viewerId) rest.id = `anonymous-${i + 1}`;
     }
     if (!flag(pv, "showAvatar", true)) rest.avatar = null;
     if (!flag(pv, "showCompleted", false)) {
@@ -212,7 +214,7 @@ router.get("/top-contributors", authenticate, async (req, res) => {
       });
 
       const sorted = Array.from(userMap.values()).sort(byRank);
-      return res.json(redactContributorsForClient(sorted, isAdminUser));
+      return res.json(redactContributorsForClient(sorted, isAdminUser, req.user.id));
     }
 
     const bounties = await prisma.bounty.findMany({
@@ -328,7 +330,7 @@ router.get("/top-contributors", authenticate, async (req, res) => {
 
     const sorted = Array.from(userStats.values()).sort(byRank).slice(0, 25);
 
-    res.json(redactContributorsForClient(sorted, isAdminUser));
+    res.json(redactContributorsForClient(sorted, isAdminUser, req.user.id));
   } catch (error) {
     console.error("Error in /top-contributors:", error);
     res.status(500).json({ error: "Failed to fetch data" });

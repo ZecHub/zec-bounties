@@ -485,21 +485,16 @@ export interface SyncStatus {
   total_sapling_outputs_scanned: number;
 }
 
+/** A row of GET /api/leaderboard. A null field is hidden by that user. */
 export interface LeaderboardEntry {
   id: string;
   rank: number;
   name: string;
   nickname: string | null;
   avatar: string | null;
-  badges: string[];
-  points: number | null;
+  completed: number | null;
   earned: number | null;
-  role?: UserRole;
-  completed: number;
-  submitted: number;
-  cancelled: number;
-  totalEarned: number | null;
-  showEarnings: boolean;
+  points: number | null;
 }
 
 export interface BountyActivity {

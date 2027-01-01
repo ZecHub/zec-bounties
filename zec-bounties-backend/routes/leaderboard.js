@@ -1,15 +1,18 @@
 // routes/leaderboard.js
 const express = require("express");
 const prisma = require("../prisma/client");
-const { optionalAuthenticate } = require("../middleware/auth");
+const { authenticate } = require("../middleware/auth");
 const { getCache, setCache, getVersion } = require("../utils/cache");
-const { redactLeaderboardRow } = require("../utils/privacy");
+const { redactLeaderboardRow, hideAnonymousIds } = require("../utils/privacy");
 
 const router = express.Router();
 
-router.get("/", optionalAuthenticate, async (req, res) => {
+// Sign-in required, so names, avatars and earnings can't be scraped anonymously.
+router.get("/", authenticate, async (req, res) => {
   try {
-    const isAdmin = req.user?.role === "ADMIN";
+    const isAdmin = req.user.role === "ADMIN";
+    const send = (rows) =>
+      res.json(isAdmin ? rows : hideAnonymousIds(rows, req.user.id));
     const timeRange = ["all", "30d", "90d"].includes(req.query.timeRange)
       ? req.query.timeRange
       : "all";
@@ -25,7 +28,7 @@ router.get("/", optionalAuthenticate, async (req, res) => {
     // is bumped when a user changes profileVisibility so redaction stays fresh.
     const cacheKey = `leaderboard:v${version}:p${privacyVersion}:${timeRange}:${chainParam}:${limit}:${isAdmin ? "admin" : "public"}`;
     const cached = await getCache(cacheKey);
-    if (cached) return res.json(cached);
+    if (cached) return send(cached);
 
     const days = timeRange === "30d" ? 30 : timeRange === "90d" ? 90 : null;
 
@@ -80,7 +83,7 @@ router.get("/", optionalAuthenticate, async (req, res) => {
     });
 
     await setCache(cacheKey, result, 60);
-    res.json(result);
+    send(result);
   } catch (err) {
     console.error("Failed to fetch leaderboard:", err);
     res.status(500).json({ error: "Failed to fetch leaderboard" });

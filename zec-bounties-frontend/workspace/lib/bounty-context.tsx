@@ -944,16 +944,17 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       const query = new URLSearchParams();
       if (params?.timeRange) query.set("timeRange", params.timeRange);
       if (params?.chain) query.set("chain", params.chain);
+      if (params?.limit) query.set("limit", String(params.limit));
 
       const res = await fetch(
-        `${backendUrl}/api/kpis/top-contributors?${query.toString()}`,
+        `${backendUrl}/api/leaderboard?${query.toString()}`,
         { headers: getAuthHeaders() },
       );
       if (!res.ok) throw new Error("Failed to fetch leaderboard");
 
       const data: LeaderboardEntry[] = await res.json();
       if (requestId !== leaderboardReqId.current) return; // stale response
-      setLeaderboard(params?.limit ? data.slice(0, params.limit) : data);
+      setLeaderboard(data);
     } catch (error) {
       console.error("Failed to fetch leaderboard:", error);
       if (requestId === leaderboardReqId.current) setLeaderboard([]);

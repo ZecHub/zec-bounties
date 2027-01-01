@@ -6,7 +6,18 @@ import { RxDiscordLogo } from "react-icons/rx";
 import { discordInviteUrl } from "@/workspace/lib/configENV";
 import { useRouter } from "next/navigation";
 import { Button } from "@/workspace/components/ui/button";
-import { Ban, Compass, Gift, PartyPopper, Plus, Trophy } from "lucide-react";
+import {
+  Ban,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Gift,
+  PartyPopper,
+  Pause,
+  Play,
+  Plus,
+  Trophy,
+} from "lucide-react";
 import { useTaskCreationBlocked } from "@/workspace/hooks/use-task-creation-blocked";
 import { useChristmasSeason } from "@/workspace/components/layout/navbar-christmas";
 import {
@@ -35,6 +46,8 @@ interface Slide {
 }
 
 const AUTOPLAY_INTERVAL = 6000;
+const CONTROL_CLASS =
+  "flex h-8 w-8 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const DRAG_START_THRESHOLD = 6;
 const SWIPE_THRESHOLD = 120;
 const SWIPE_MAX_FRACTION = 0.35;
@@ -190,6 +203,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
   const showChristmas = useChristmasSeason();
   const newYear = useNewYearPhase();
   const [isPaused, setIsPaused] = useState(false);
+  const [stopped, setStopped] = useState(false); // by the pause button
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // pos is the track position: 0..N-1 are real slides, -1 and N are clones
@@ -360,12 +374,12 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
   }, [animate]);
 
   useEffect(() => {
-    if (isPaused || isDragging) return;
+    if (isPaused || stopped || isDragging) return;
     timeoutRef.current = setTimeout(next, AUTOPLAY_INTERVAL);
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
-  }, [pos, isPaused, isDragging, next]);
+  }, [pos, isPaused, stopped, isDragging, next]);
 
   const handleCtaClick = (slide: Slide) => {
     if (slide.cta.onClick) {
@@ -430,7 +444,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
   return (
     <div
       ref={containerRef}
-      className={`relative mb-12 overflow-hidden rounded-2xl border touch-pan-y ${
+      className={`hero-banner relative mb-12 overflow-hidden rounded-2xl border touch-pan-y ${
         isDragging ? "cursor-grabbing select-none" : "cursor-grab"
       }`}
       onMouseEnter={() => setIsPaused(true)}
@@ -467,7 +481,9 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
           return (
             <div
               key={`${slide.id}-${i}`}
-              className={`relative overflow-hidden bg-gradient-to-br ${slide.gradient}`}
+              className={`relative overflow-hidden bg-gradient-to-br ${slide.gradient} ${
+                festive ? "" : "hero-slide"
+              }`}
               style={{ width: `${100 / trackCount}%` }}
             >
               {xmas && (
@@ -487,7 +503,7 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
               )}
 
               <div
-                className={`relative flex flex-col gap-4 px-6 py-6 imd:flex-row imd:items-center imd:justify-between imd:px-10 imd:py-14 ${
+                className={`hero-content relative flex flex-col gap-4 px-6 py-6 imd:flex-row imd:items-center imd:justify-between imd:px-10 imd:py-14 ${
                   xmas ? "pt-10 imd:pt-16" : ""
                 }`}
               >
@@ -605,6 +621,34 @@ export function HeroCarousel({ onNewBounty }: { onNewBounty: () => void }) {
                   : "w-1.5 bg-primary/25 hover:bg-primary/40"
             }`}
           />
+        ))}
+      </div>
+
+      {/* On phones these share a row with the slide's button */}
+      <div className="absolute bottom-[2.125rem] right-4 flex items-center gap-1.5 imd:bottom-2">
+        {[
+          { label: "Previous slide", onClick: prev, Icon: ChevronLeft },
+          {
+            label: stopped ? "Play slides" : "Pause slides",
+            onClick: () => setStopped(!stopped),
+            Icon: stopped ? Play : Pause,
+          },
+          { label: "Next slide", onClick: next, Icon: ChevronRight },
+        ].map(({ label, onClick, Icon }, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={onClick}
+            aria-label={label}
+            title={label}
+            className={`${CONTROL_CLASS} ${
+              activeIsFestive
+                ? "border-white/25 bg-black/30 text-white hover:bg-black/50"
+                : "border-border bg-background/70 text-foreground hover:bg-accent"
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+          </button>
         ))}
       </div>
     </div>
