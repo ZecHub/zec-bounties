@@ -2314,6 +2314,9 @@ router.patch(
                       teamId: true,
                       status: true,
                       assignee: true,
+                      isPaid: true,
+                      paymentInFlight: true,
+                      exportedAt: true,
                     },
                   },
                   submitterUser: { select: USER_SELECT_MINIMAL },
@@ -2342,6 +2345,7 @@ router.patch(
               }
 
               let newBountyStatus = submission.bounty.status;
+              let unassignSubmitter = status === "rejected";
 
               if (
                 status === "approved" &&
@@ -2388,9 +2392,35 @@ router.patch(
                     status: "approved",
                     id: { not: submissionId },
                   },
-                  select: { id: true },
+                  select: { id: true, submittedBy: true },
                 });
-                if (!approvedExists) newBountyStatus = "IN_PROGRESS";
+                // On a DONE bounty `assignee` is the winner. Turning down a
+                // leftover submission, someone else's or an older one of the
+                // winner's own, must not undo the win.
+                const { bounty } = submission;
+                const winner = bounty.status === "DONE" ? bounty.assignee : null;
+                const byWinner = winner === submission.submittedBy;
+                if (!approvedExists && (!winner || byWinner)) {
+                  newBountyStatus = "IN_PROGRESS";
+                }
+                if (byWinner && approvedExists?.submittedBy === winner) {
+                  unassignSubmitter = false;
+                }
+
+                const undoesWin =
+                  bounty.status === "DONE" &&
+                  (newBountyStatus !== "DONE" ||
+                    (byWinner && unassignSubmitter));
+                if (
+                  undoesWin &&
+                  (bounty.isPaid || bounty.paymentInFlight || bounty.exportedAt)
+                ) {
+                  return {
+                    statusCode: 409,
+                    error:
+                      "This bounty can't be reopened once payment is in progress, done, or exported",
+                  };
+                }
               }
 
               const updSub = await tx.workSubmission.update({
@@ -2407,7 +2437,7 @@ router.patch(
                 },
               });
 
-              if (status === "rejected") {
+              if (unassignSubmitter) {
                 await tx.bountyAssignee.deleteMany({
                   where: {
                     bountyId: submission.bounty.id,
@@ -2428,7 +2458,7 @@ router.patch(
                   ...(status !== "approved" &&
                     submission.bounty.status === "DONE" &&
                     newBountyStatus !== "DONE" && { completedAt: null }),
-                  ...(status === "rejected" &&
+                  ...(unassignSubmitter &&
                     submission.bounty.assignee === submission.submittedBy && {
                       assignee: null,
                     }),

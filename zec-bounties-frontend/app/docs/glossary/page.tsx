@@ -74,7 +74,9 @@ export default function GlossaryPage() {
             <code>IN_PROGRESS</code> — someone is assigned, or an admin
             approval moved it here. A rejected submission, or one that needs
             revision, returns the bounty here when no other submission is
-            approved.
+            approved. A <code>DONE</code> bounty stays <code>DONE</code> if the
+            submission is not the winner&apos;s, and it can&apos;t be reopened
+            this way once it is paid, being paid, or exported.
           </li>
           <li>
             <code>IN_REVIEW</code> — an assignee submitted work.

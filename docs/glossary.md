@@ -32,7 +32,7 @@ A Hunter who creates a bounty is stored as its creator, is auto-assigned, and th
 | Value | Meaning |
 | --- | --- |
 | `TO_DO` | Open and not yet in progress. The status route treats `TO_DO` as not approved. |
-| `IN_PROGRESS` | Someone is assigned, or an admin approval moved it here. A rejected submission, or one marked `needs_revision`, returns the bounty here when no other submission is approved. |
+| `IN_PROGRESS` | Someone is assigned, or an admin approval moved it here. A rejected submission, or one marked `needs_revision`, returns the bounty here when no other submission is approved. A `DONE` bounty stays `DONE` if the submission is not the winner's, and it can't be reopened this way once it is paid, being paid, or exported. |
 | `IN_REVIEW` | An assignee submitted work. Submit is allowed from `TO_DO`, `IN_PROGRESS`, or `IN_REVIEW`. |
 | `DONE` | Work was accepted, or an admin set this status. `completedAt` is set. If several people are assigned, a winner must be chosen before the status can move to `DONE`. |
 | `CANCELLED` | No assignees left, or an admin cleared approval. The status route treats `CANCELLED` as not approved. |
