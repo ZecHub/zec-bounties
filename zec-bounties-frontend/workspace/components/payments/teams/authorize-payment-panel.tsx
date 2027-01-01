@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useBounty } from "@/workspace/lib/bounty-context";
+import { displayName } from "@/workspace/lib/displayName";
+import {
+  listPayoutKeys,
+  type PayoutKey,
+} from "@/workspace/lib/payout-passkeys";
+import { confirmedTotal } from "@/workspace/components/layout/nav-parts/wallet-utils";
 import { Button } from "@/workspace/components/ui/button";
 import { Checkbox } from "@/workspace/components/ui/checkbox";
 import {
@@ -13,124 +19,107 @@ import {
   AlertDialogTitle,
 } from "@/workspace/components/ui/alert-dialog";
 import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  EyeOff,
-  Hourglass,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/workspace/components/ui/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/workspace/components/ui/sheet";
+import {
+  Check,
+  Download,
+  KeyRound,
   Loader2,
   Send,
-  Wallet,
-  X,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { setNymSending } from "@/workspace/components/nym-sending-indicator";
 import { PayoutKeysCard } from "@/workspace/components/payout-keys-card";
-import { PayoutOpenCard, PayoutRoundCard } from "@/workspace/components/payout-round-row";
+import { addressKnown } from "@/workspace/components/payout-round-row";
 import type { Bounty, Team } from "@/workspace/lib/types";
-import { ActivityCard, zec } from "@/workspace/components/payments/payout-ui";
 
-// --- Awaiting -> Ready "explosion" -----------------------------------------
-const PAY_ANIM_CSS = `
-@keyframes pay-explode {
-  0%   { transform: translateX(0) scale(1); opacity: 1; filter: blur(0); }
-  8%   { transform: translateX(-5px) scale(1); }
-  16%  { transform: translateX(5px) scale(1); }
-  24%  { transform: translateX(-4px) scale(1.01); }
-  32%  { transform: translateX(3px) scale(1.02); opacity: 1; filter: blur(0); }
-  100% { transform: translateX(0) scale(1.28); opacity: 0; filter: blur(10px); }
-}
-@keyframes pay-pop {
-  0%   { transform: scale(0.6); opacity: 0; filter: blur(8px); }
-  60%  { transform: scale(1.04); opacity: 1; filter: blur(0); }
-  100% { transform: scale(1); opacity: 1; filter: blur(0); }
-}
-@keyframes pay-particle {
-  0%   { transform: translate(-50%, -50%) rotate(var(--a)) translateX(0) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -50%) rotate(var(--a)) translateX(var(--d)) scale(0); opacity: 0; }
-}
-@keyframes pay-ring {
-  0%   { transform: translate(-50%, -50%) scale(0.15); opacity: 0.9; }
-  100% { transform: translate(-50%, -50%) scale(3.2); opacity: 0; }
-}
-.pay-explode { animation: pay-explode 520ms cubic-bezier(.4,0,.2,1) forwards; }
-.pay-pop { animation: pay-pop 520ms cubic-bezier(.2,.9,.3,1.2) both; }
-.pay-particle { position: absolute; left: 50%; top: 50%; border-radius: 9999px; animation: pay-particle 750ms cubic-bezier(.1,.8,.3,1) forwards; }
-.pay-ring { position: absolute; left: 50%; top: 50%; width: 140px; height: 140px; border-radius: 9999px; border: 2px solid rgb(16 185 129 / .7); animation: pay-ring 700ms ease-out forwards; }
-@media (prefers-reduced-motion: reduce) {
-  .pay-explode, .pay-pop, .pay-particle, .pay-ring { animation: none !important; }
-  .pay-explode { opacity: 0; }
-}
-`;
+// Same look as the admin Payments Due panel. The difference is the approval:
+// team leaders vote on who sends each round, so open rounds get their own tab.
 
-const PARTICLE_COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#34d399", "#60a5fa"];
-const PARTICLES = Array.from({ length: 28 }, (_, i) => ({
-  angle: (360 / 28) * i + (i % 2 ? 6 : 0),
-  dist: 90 + ((i * 37) % 90),
-  size: 4 + ((i * 5) % 6),
-  color: PARTICLE_COLORS[i % PARTICLE_COLORS.length],
-  delay: 150 + ((i * 13) % 80),
-}));
+// The backend refuses a round with more bounties than this (MAX_BATCH).
+const MAX_BATCH = 50;
 
-function Burst() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-20"
-    >
-      <span className="pay-ring" style={{ animationDelay: "180ms" }} />
-      {PARTICLES.map((p, i) => (
-        <span
-          key={i}
-          className="pay-particle"
-          style={
-            {
-              "--a": `${p.angle}deg`,
-              "--d": `${p.dist}px`,
-              width: p.size,
-              height: p.size,
-              background: p.color,
-              animationDelay: `${p.delay}ms`,
-            } as React.CSSProperties
-          }
-        />
-      ))}
-    </div>
+const zec = (n: number) => n.toFixed(4);
+const count = (n: number) => `${n} bount${n === 1 ? "y" : "ies"}`;
+const canBePaid = (b: Bounty) => addressKnown(b) !== false;
+
+const NOTICE =
+  "order-first flex flex-col gap-x-4 gap-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 imd:flex-row imd:items-center imd:justify-between lg:order-none dark:text-amber-200";
+const NOTICE_ACTION =
+  "h-auto shrink-0 self-start p-0 text-amber-900 underline underline-offset-4 imd:self-auto dark:text-amber-200";
+
+function timeUntil(iso: string, now: number) {
+  const minutes = Math.max(
+    1,
+    Math.ceil((new Date(iso).getTime() - now) / 60000),
   );
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.ceil(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.ceil(hours / 24)} days`;
 }
 
 export function TeamAuthorizePaymentPanel({
   team,
   teamBounties,
   onPaid,
+  onExport,
+  onOpenTransactions,
   bountiesLoading = false,
 }: {
   team: Team;
   teamBounties: Bounty[];
   onPaid?: (bountyIds: string[]) => void;
+  onExport?: () => void;
+  onOpenTransactions?: () => void;
   /** True while the team's bounty list itself is still being fetched. */
   bountiesLoading?: boolean;
 }) {
   const {
     authorizeTeamDuePayment,
+    teamBalances,
     payoutRounds = {},
     fetchPayoutRounds,
+    openPayoutRound,
+    votePayoutRound,
+    cancelPayoutRound,
     isLoading,
     currentUser,
   } = useBounty();
 
-  // A round is a batch, so the selection is by round, not by bounty.
-  const [selectedRoundIds, setSelectedRoundIds] = useState<Set<string>>(
+  // Both track what's UNticked, so anything that turns up later is included.
+  const [excludedBounties, setExcludedBounties] = useState<Set<string>>(
     new Set(),
   );
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [excludedRounds, setExcludedRounds] = useState<Set<string>>(new Set());
+  const [keys, setKeys] = useState<{
+    mine: PayoutKey[];
+    pending: PayoutKey[];
+  } | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [busyRound, setBusyRound] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showReady, setShowReady] = useState(false); // mobile sheet
   const [roundsLoading, setRoundsLoading] = useState(true);
-  const [now, setNow] = useState(Date.now());
+  // Read on every render; the timer only keeps the countdowns moving.
+  const now = Date.now();
+  const [, setTick] = useState(0);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30000);
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
     return () => clearInterval(t);
   }, []);
 
@@ -218,66 +207,188 @@ export function TeamAuthorizePaymentPanel({
     };
   }, [isLoading, currentUser?.id, payableKey]);
 
-  const bountyById = new Map(teamBounties.map((b) => [b.id, b]));
-  const bountiesOf = (r: { bountyIds: string[] }) =>
-    r.bountyIds.map((id) => bountyById.get(id)).filter((b): b is Bounty => !!b);
+  // Re-read when the passkey dialog closes, since it adds, revokes and vetoes.
+  useEffect(() => {
+    if (isLoading || !currentUser || showKeys) return;
+    let cancelled = false;
+    listPayoutKeys()
+      .then((data) => {
+        if (!cancelled) setKeys(data);
+      })
+      .catch(() => {}); // unknown: leave approving open, the backend decides
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, currentUser?.id, showKeys]);
 
+  const bountyById = new Map(teamBounties.map((b) => [b.id, b]));
   const payableIds = new Set(payableBounties.map((b) => b.id));
   const rounds = Object.values(payoutRounds).filter((r) =>
     r.bountyIds.some((id) => payableIds.has(id)),
   );
+  type Round = (typeof rounds)[number];
+
+  // Amounts come from the round: they were locked when it opened.
+  const linesOf = (r: Round) =>
+    r.items.map((item) => {
+      const bounty = bountyById.get(item.bountyId);
+      return {
+        id: item.bountyId,
+        title: bounty?.title ?? "Untitled bounty",
+        payee: bounty?.assigneeUser
+          ? displayName(bounty.assigneeUser)
+          : `${item.recipient.slice(0, 12)}…`,
+        amount: Number(item.amountZat) / 1e8,
+      };
+    });
+  const nameOf = (r: Round, id: string | null) => {
+    const person = r.candidates.find((c) => c.id === id);
+    return person ? displayName(person) : "Another leader";
+  };
+
   const coveredIds = new Set(rounds.flatMap((r) => r.bountyIds));
-  // Until the rounds have loaded we can't tell which bounties are already in a
-  // round, so every payable bounty would look "uncovered" and briefly flash the
-  // "Open one payout round for all" card. Treat them as unknown while loading.
-  const uncovered = roundsLoading
-    ? []
-    : payableBounties.filter((b) => !coveredIds.has(b.id));
+  const toApprove = payableBounties.filter((b) => !coveredIds.has(b.id));
+  const eligible = toApprove.filter(canBePaid);
+  const selected = eligible.filter((b) => !excludedBounties.has(b.id));
+  const batch = selected.slice(0, MAX_BATCH);
+  const batchTotal = batch.reduce((sum, b) => sum + b.bountyAmount, 0);
+
+  // Until the rounds have loaded, a bounty that is already in one would look
+  // like it still needs approving.
+  const checking = bountiesLoading || roundsLoading;
 
   // Ready: decided for ME as the executor, and past the lock delay.
-  const isReady = (r: (typeof rounds)[number]) =>
+  const isReady = (r: Round) =>
     r.status === "DECIDED" &&
     r.executorId === currentUser?.id &&
     (!r.executableAt || new Date(r.executableAt).getTime() <= now);
   const readyRounds = rounds.filter(isReady);
   const waitingRounds = rounds.filter((r) => !isReady(r));
 
-  const selectedRounds = readyRounds.filter((r) => selectedRoundIds.has(r.id));
-  const selectedIds = new Set(selectedRounds.flatMap((r) => r.bountyIds));
-  const totalSelected = selectedRounds.reduce(
-    (sum, r) => sum + r.totalZat / 1e8,
-    0,
+  const sendRounds = readyRounds.filter((r) => !excludedRounds.has(r.id));
+  const sendLines = sendRounds.flatMap(linesOf);
+  const sendTotal = sendRounds.reduce((sum, r) => sum + r.totalZat / 1e8, 0);
+
+  const statusOf = (r: Round) => {
+    if (r.status === "EXECUTED") return "Payment in progress";
+    if (r.status === "OPEN")
+      return r.canVote
+        ? `Choose who sends this. ${r.threshold} matching vote${r.threshold === 1 ? " is" : "s are"} needed.`
+        : "You can't vote on this: you had no active passkey when it was opened.";
+    if (r.executorId !== currentUser?.id)
+      return `${nameOf(r, r.executorId)} was chosen and will send it`;
+    return `You were chosen. You can send in ${timeUntil(r.executableAt!, now)}`;
+  };
+
+  // --- Passkey ---------------------------------------------------------------
+
+  const activeKey = keys?.mine.some(
+    (k) => new Date(k.activatesAt).getTime() <= now,
   );
+  const nextKey = keys?.mine
+    .map((k) => k.activatesAt)
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+  const keyText = !keys
+    ? "Passkey"
+    : activeKey
+      ? "Active"
+      : nextKey
+        ? "Waiting for approval"
+        : "None yet";
+  const needsKey = !!keys && !activeKey;
+  const keysToReview = keys?.pending.length ?? 0;
 
-  const toggleOne = (roundId: string) => {
-    setSelectedRoundIds((prev) => {
+  // --- Actions ---------------------------------------------------------------
+
+  const toggle = (
+    set: React.Dispatch<React.SetStateAction<Set<string>>>,
+    id: string,
+  ) =>
+    set((prev) => {
       const next = new Set(prev);
-      next.has(roundId) ? next.delete(roundId) : next.add(roundId);
+      next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
-  };
-
-  const toggleExpanded = (roundId: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      next.has(roundId) ? next.delete(roundId) : next.add(roundId);
-      return next;
-    });
-  };
 
   const allSelected =
-    readyRounds.length > 0 && selectedRoundIds.size === readyRounds.length;
-  const toggleAll = () => {
-    setSelectedRoundIds(
-      allSelected ? new Set() : new Set(readyRounds.map((r) => r.id)),
+    eligible.length > 0 && selected.length === eligible.length;
+  const toggleAll = () =>
+    setExcludedBounties(
+      allSelected ? new Set(eligible.map((b) => b.id)) : new Set(),
     );
+
+  // Opens one round for the ticked bounties; leaders then vote on who sends it.
+  const openRound = async () => {
+    setOpening(true);
+    try {
+      const { skipped } = await openPayoutRound(batch.map((b) => b.id));
+      if (skipped.length > 0)
+        toast.message(`${count(skipped.length)} left out`, {
+          description: skipped
+            .map((s) => `${s.title ?? s.id} (${s.reason})`)
+            .join("; "),
+          duration: 10000,
+        });
+    } catch (e: any) {
+      const skipped = e?.skipped as
+        { id: string; title?: string; reason: string }[] | undefined;
+      toast.error(e?.message || "Couldn't start the payout", {
+        description: skipped
+          ?.map((s) => `${s.title ?? s.id} (${s.reason})`)
+          .join("; "),
+      });
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const vote = async (round: Round, candidateId: string) => {
+    setBusyRound(round.id);
+    try {
+      await votePayoutRound(round.id, candidateId);
+    } catch (e: any) {
+      const dismissed =
+        e?.message === "Vote cancelled" || e?.name === "NotAllowedError";
+      if (dismissed)
+        toast.message("Not voted yet", {
+          description: "The round is waiting for your passkey.",
+        });
+      else toast.error(e?.message || "Couldn't save your vote");
+    } finally {
+      setBusyRound(null);
+    }
+  };
+
+  const cancel = async (round: Round) => {
+    const mine = round.createdById === currentUser?.id;
+    const amount = `${zec(round.totalZat / 1e8)} ZEC`;
+    // A round leaders have already voted through always asks first.
+    const question = !mine
+      ? `Cancel ${nameOf(round, round.createdById)}'s payout of ${amount}?`
+      : round.status === "DECIDED"
+        ? `Cancel this payout of ${amount}? Nothing is sent, and its ${count(round.bountyIds.length)} go${round.bountyIds.length === 1 ? "es" : ""} back to "To approve".`
+        : null;
+    if (question && !confirm(question)) return;
+    setBusyRound(round.id);
+    try {
+      await cancelPayoutRound(round.id);
+      toast.success("Payout cancelled", { description: "Nothing was sent." });
+    } catch (e: any) {
+      toast.error(
+        e?.message === "Round is EXECUTED"
+          ? "Too late to cancel: this payout is already being sent"
+          : e?.message || "Couldn't cancel the payout",
+      );
+    } finally {
+      setBusyRound(null);
+    }
   };
 
   const handleConfirmAuthorize = async () => {
     setShowConfirm(false);
     setIsProcessing(true);
     setNymSending(true);
-    const ids = Array.from(selectedIds);
+    const ids = sendRounds.flatMap((r) => r.bountyIds);
     const startedAt = Date.now();
     try {
       const result = await authorizeTeamDuePayment(
@@ -298,7 +409,7 @@ export function TeamAuthorizePaymentPanel({
         duration: 12000,
       });
       attemptKey.current = null;
-      setSelectedRoundIds(new Set());
+      setExcludedRounds(new Set());
 
       // Report only bounties that were actually paid. `skipped` entries are
       // matched by title, since that's what the toast shows.
@@ -314,7 +425,7 @@ export function TeamAuthorizePaymentPanel({
         rest.join(": ") || error.message || "Failed to authorize payment";
       toast.error(title || "Payment failed", { description, duration: 8000 });
 
-      setSelectedRoundIds(new Set());
+      setExcludedRounds(new Set());
       fetchPayoutRounds(ids).catch(() => {});
     } finally {
       setIsProcessing(false);
@@ -322,23 +433,17 @@ export function TeamAuthorizePaymentPanel({
     }
   };
 
-  const awaitingCount = uncovered.length + waitingRounds.length;
-  const hasReady = readyRounds.length > 0;
-  const nInFlight = inFlightBounties.length;
-  const nBlocked = blockedBounties.length;
-
   // Keep a freshly opened round in focus: scroll to it and ring it briefly.
-  const roundEls = useRef<Map<string, HTMLDivElement>>(new Map());
+  const roundEls = useRef<Map<string, HTMLLIElement>>(new Map());
   const seenRoundIds = useRef<Set<string> | null>(null);
   const [focusRoundId, setFocusRoundId] = useState<string | null>(null);
-  // null = pick a default: Select if there's anything to choose, else Rounds.
+  // null = default: Rounds while any are open, so nobody starts a second one
+  // by accident. Select only when there are none, or when it's clicked.
   const [awaitingView, setAwaitingView] = useState<"rounds" | "select" | null>(
     null,
   );
   const view =
-    waitingRounds.length === 0
-      ? "select"
-      : (awaitingView ?? (uncovered.length > 0 ? "select" : "rounds"));
+    waitingRounds.length === 0 ? "select" : (awaitingView ?? "rounds");
   const waitingKey = waitingRounds
     .map((r) => r.id)
     .sort()
@@ -362,479 +467,617 @@ export function TeamAuthorizePaymentPanel({
     setTimeout(() => setFocusRoundId(null), 2500);
   }, [roundsLoading, waitingKey]);
 
-  // --- Awaiting / Ready slot -------------------------------------------------
-  // hasReady === "I am the selected executor and the lock delay has passed".
-  // Awaiting shows immediately from local data (no waiting on the network), with
-  // a small "Syncing" hint. Not selected -> nothing else happens. Selected ->
-  // Awaiting explodes into Ready to pay once the rounds arrive. If the data was
-  // already cached on mount, Ready simply appears with no animation.
-  const [showReady, setShowReady] = useState(false);
-  const [bursting, setBursting] = useState(false);
-  const exploded = useRef(false);
-  const everLoaded = useRef(false);
-  const initialReady = useRef<boolean | null>(null);
-  if (initialReady.current === null) initialReady.current = hasReady;
+  // --- View ------------------------------------------------------------------
 
+  const teamBalance = teamBalances[team.id];
+  const available = teamBalance ? confirmedTotal(teamBalance) : null;
+  // Soonest payout of mine still in its lock period.
+  const nextUnlock = waitingRounds
+    .filter((r) => r.status === "DECIDED" && r.executorId === currentUser?.id)
+    .map((r) => r.executableAt!)
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+
+  // Otherwise the mobile sheet would open by itself when the next payout unlocks.
+  const nothingReady = readyRounds.length === 0;
   useEffect(() => {
-    if (roundsLoading) return;
-    if (!hasReady) {
-      exploded.current = false;
-      everLoaded.current = true;
-      initialReady.current = false;
-      setShowReady(false);
-      setBursting(false);
-      return;
-    }
-    if (exploded.current) return; // already played for this "ready" run
-    exploded.current = true;
-    if (initialReady.current && !everLoaded.current) {
-      everLoaded.current = true;
-      setShowReady(true); // cached: no animation
-      return;
-    }
-    everLoaded.current = true;
-    setBursting(true);
-    // Not cleared on re-run on purpose, so React StrictMode's double effect
-    // can't cancel the animation in dev.
-    setTimeout(() => setShowReady(true), 520);
-    setTimeout(() => setBursting(false), 1300);
-  }, [roundsLoading, hasReady]);
+    if (nothingReady) setShowReady(false);
+  }, [nothingReady]);
 
-  const readyNow = showReady || (initialReady.current === true && hasReady);
-
-  const awaitingCard = (exploding: boolean, checking: boolean) => (
-    <section
-      className={`flex min-h-[18rem] flex-1 flex-col overflow-hidden rounded-xl border bg-card ${
-        exploding ? "pay-explode" : ""
-      }`}
+  const cancelReady = (r: Round, label: string) => (
+    <Button
+      variant="ghost"
+      className="h-11 shrink-0 text-red-700 hover:text-red-700 lg:h-9 dark:text-red-300 dark:hover:text-red-300"
+      disabled={isProcessing || busyRound !== null}
+      onClick={() => cancel(r)}
     >
-      <header className="flex items-start justify-between gap-3 p-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
-            <Hourglass className="h-4 w-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold leading-tight">
-              Awaiting proposal
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Completed bounties waiting for approvers to sign off on a payout.
-            </p>
-          </div>
-        </div>
-        {checking ? (
-          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Syncing
-          </span>
-        ) : (
-          waitingRounds.length > 0 && (
-            <div className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1">
-              {(
-                [
-                  ["rounds", "Rounds", waitingRounds.length],
-                  ["select", "Select", uncovered.length],
-                ] as const
-              ).map(([key, label, n]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setAwaitingView(key)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums ${
-                    view === key
-                      ? "bg-background shadow-sm text-foreground"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  {label} ({n})
-                </button>
-              ))}
-            </div>
-          )
-        )}
-      </header>
-
-      <div className="flex-1 overflow-y-auto border-t">
-        {awaitingCount === 0 && checking ? (
-          // Still syncing: don't flash the "Nothing in review" message.
-          <div className="h-full min-h-[10rem]" />
-        ) : awaitingCount === 0 ? (
-          <div className="flex h-full min-h-[10rem] flex-col items-center justify-center gap-1 px-4 py-8 text-center">
-            <p className="text-sm font-medium">Nothing in review</p>
-            <p className="text-xs text-muted-foreground">
-              New completed bounties will appear here.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2 p-3">
-            {view === "select" ? (
-              uncovered.length > 0 ? (
-                <PayoutOpenCard bounties={uncovered} />
-              ) : (
-                <p className="py-8 text-center text-xs text-muted-foreground">
-                  Every due bounty is already in a round.
-                </p>
-              )
-            ) : waitingRounds.length > 0 ? (
-              waitingRounds.map((r) => (
-                <div
-                  key={r.id}
-                  ref={(el) => {
-                    if (el) roundEls.current.set(r.id, el);
-                    else roundEls.current.delete(r.id);
-                  }}
-                  className={`rounded-lg transition-shadow duration-500 ${
-                    focusRoundId === r.id ? "ring-2 ring-primary/60" : ""
-                  }`}
-                >
-                  <PayoutRoundCard round={r} bounties={bountiesOf(r)} />
-                </div>
-              ))
-            ) : (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                No open rounds yet. Pick bounties in Select to start one.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-    </section>
+      {label}
+    </Button>
   );
 
-  const readyCard = (
-    <section className="pay-pop flex h-full min-h-[24rem] flex-col overflow-hidden rounded-xl border bg-card">
-      <header className="flex items-start justify-between gap-3 p-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-            <Send className="h-4 w-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold leading-tight">
-              Ready to pay
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              You were selected to send these payouts
-              {awaitingCount > 0
-                ? ` · ${awaitingCount} more awaiting proposal`
-                : ""}
-              .
-            </p>
-          </div>
-        </div>
-        <label
-          htmlFor="team-select-all"
-          className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
-        >
-          <Checkbox
-            checked={allSelected}
-            onCheckedChange={toggleAll}
-            id="team-select-all"
-          />
-          All
-        </label>
-      </header>
+  // Shared by the desktop card and the mobile sheet; `where` keeps ids unique.
+  const readyDetails = (where: "card" | "sheet") => (
+    <>
+      <p className="mt-3 font-mono text-[28px] font-semibold leading-tight tracking-tight tabular-nums">
+        {zec(sendTotal)} ZEC
+      </p>
 
-      <div className="flex-1 space-y-2 overflow-y-auto border-t p-3">
-        {readyRounds.map((round) => {
-          const list = bountiesOf(round);
-          const selected = selectedRoundIds.has(round.id);
-          const expanded = expandedIds.has(round.id);
-          return (
-            <div
-              key={round.id}
-              className={`overflow-hidden rounded-lg border transition-all duration-200 ${
-                selected
-                  ? "border-primary bg-primary/5 shadow-sm"
-                  : "bg-card hover:border-foreground/20"
-              }`}
-            >
-              <div
-                onClick={() => toggleOne(round.id)}
-                className="flex cursor-pointer items-center gap-3 p-3"
-              >
-                <Checkbox
-                  checked={selected}
-                  onCheckedChange={() => toggleOne(round.id)}
-                  onClick={(e) => e.stopPropagation()}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">
-                    {round.bountyIds.length} bount
-                    {round.bountyIds.length === 1 ? "y" : "ies"}
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {list.map((b) => b.title).join(", ")}
-                  </p>
-                </div>
-                <span className="shrink-0 font-mono text-sm font-semibold tabular-nums">
-                  {zec(round.totalZat / 1e8)}
-                </span>
-                <button
-                  type="button"
-                  aria-label={expanded ? "Hide details" : "Show details"}
-                  aria-expanded={expanded}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleExpanded(round.id);
-                  }}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      <div
+        className={`mt-3.5 space-y-4 overflow-y-auto ${
+          where === "card"
+            ? "max-h-[clamp(6rem,calc(100dvh-34rem),20rem)]"
+            : "max-h-[50dvh]"
+        }`}
+      >
+        {readyRounds.map((r) => (
+          <div key={r.id}>
+            {readyRounds.length > 1 && (
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor={`${where}-${r.id}`}
+                  className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium lg:min-h-9"
                 >
-                  <ChevronDown
-                    className={`h-4 w-4 transition-transform duration-200 ${
-                      expanded ? "rotate-180" : ""
-                    }`}
+                  <Checkbox
+                    id={`${where}-${r.id}`}
+                    checked={!excludedRounds.has(r.id)}
+                    onCheckedChange={() => toggle(setExcludedRounds, r.id)}
+                    disabled={isProcessing}
                   />
-                </button>
+                  Payout of {count(r.bountyIds.length)}
+                </label>
+                {cancelReady(r, "Cancel")}
               </div>
-
-              {expanded && (
-                <ul className="divide-y border-t bg-background/60 animate-in fade-in slide-in-from-top-1 duration-200">
-                  {list.map((b) => (
-                    <li
-                      key={b.id}
-                      className="flex items-center justify-between gap-3 px-4 py-2.5 pl-12 text-sm"
-                    >
-                      <span className="min-w-0 truncate">{b.title}</span>
-                      <span className="flex shrink-0 items-center gap-3">
-                        <span className="text-xs text-muted-foreground">
-                          {b.assigneeUser?.name ?? "Unknown"}
-                        </span>
-                        <span className="font-mono text-xs font-medium tabular-nums">
-                          {zec(b.bountyAmount)}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          );
-        })}
+            )}
+            <ul className="space-y-2.5">
+              {linesOf(r).map((line) => (
+                <li
+                  key={line.id}
+                  className="flex justify-between gap-3 text-sm"
+                >
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {line.title}
+                    <span className="block text-xs text-muted-foreground">
+                      to {line.payee}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono tabular-nums">
+                    {zec(line.amount)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
 
-      <footer className="flex items-center justify-between gap-3 border-t bg-muted/30 p-3">
-        <div className="min-w-0 pl-1">
-          {selectedIds.size > 0 ? (
-            <>
-              <p className="text-sm font-semibold tabular-nums">
-                {zec(totalSelected)}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {selectedIds.size} bount
-                {selectedIds.size === 1 ? "y" : "ies"} selected
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Select batches to pay out
-            </p>
-          )}
+      <Button
+        className="mt-4 h-11 w-full gap-2 bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-400 dark:text-emerald-950 dark:hover:bg-emerald-300"
+        onClick={() => {
+          setShowReady(false);
+          setShowConfirm(true);
+        }}
+        disabled={sendRounds.length === 0 || isProcessing || !team.wallet}
+        aria-busy={isProcessing}
+      >
+        {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
+        {isProcessing ? "Sending…" : "Review and send"}
+      </Button>
+      {readyRounds.length === 1 && (
+        <div className="mt-2 flex justify-center">
+          {cancelReady(readyRounds[0], "Cancel payout")}
         </div>
-        <div className="flex items-center gap-2">
-          {selectedIds.size > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setSelectedRoundIds(new Set())}
-              disabled={isProcessing}
-              className="gap-1 text-muted-foreground"
-            >
-              <X className="h-3.5 w-3.5" /> Clear
-            </Button>
-          )}
-          <Button
-            onClick={() => setShowConfirm(true)}
-            disabled={selectedIds.size === 0 || isProcessing || !team.wallet}
-            className="gap-2"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Processing...
-              </>
-            ) : (
-              <>
-                <Send className="h-4 w-4" />
-                Authorize
-                {selectedIds.size > 0 ? ` ${selectedIds.size}` : ""}
-              </>
-            )}
-          </Button>
-        </div>
-      </footer>
-    </section>
+      )}
+    </>
   );
+  const readyCount = readyRounds.reduce((n, r) => n + r.bountyIds.length, 0);
 
   return (
     <div className="space-y-5">
-      {/* 1. Header row: wallet / settlement / hidden */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {/* Wallet */}
-        {team.wallet ? (
-          <ActivityCard
-            tone="green"
-            icon={Wallet}
-            live
-            title={
-              <>
-                Paying from{" "}
-                <span className="font-bold">{team.wallet.accountName}</span>
-              </>
-            }
-          >
-            <span className="capitalize">{team.wallet.chain}</span> wallet ·
-            payouts are sent from here.
-          </ActivityCard>
-        ) : (
-          <ActivityCard tone="red" icon={Wallet} title="No wallet connected">
-            Add a wallet in the Wallet tab to pay out bounties.
-          </ActivityCard>
-        )}
+      <h2 className="sr-only">Payments due</h2>
 
-        {/* Awaiting settlement */}
-        {nInFlight > 0 ? (
-          <ActivityCard
-            tone="amber"
-            icon={AlertTriangle}
-            title={`${nInFlight} payment${nInFlight > 1 ? "s" : ""} awaiting settlement`}
-          >
-            The wallet didn't confirm the send, so{" "}
-            {nInFlight > 1 ? "they are" : "it is"} locked against retry. Check
-            the wallet history and resolve from the Transactions tab.
-          </ActivityCard>
-        ) : (
-          <ActivityCard
-            tone="muted"
-            icon={CheckCircle2}
-            title="No pending settlements"
-          >
-            Every payment sent has been confirmed by the wallet.
-          </ActivityCard>
+      {/* Wallet, passkey and export on one line */}
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
+        <div className="min-w-0 grow basis-full imd:basis-0">
+          <p className="text-xs text-muted-foreground">Paying from</p>
+          {team.wallet ? (
+            <p className="truncate text-lg font-semibold">
+              {team.wallet.accountName}{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                {team.wallet.chain}
+              </span>
+            </p>
+          ) : (
+            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+              No wallet connected. Add one in the Wallet tab.
+            </p>
+          )}
+        </div>
+        {team.wallet && available !== null && (
+          <div>
+            <p className="text-xs text-muted-foreground">Available</p>
+            <p className="font-mono text-lg font-semibold tabular-nums">
+              {zec(available)} ZEC
+            </p>
+          </div>
         )}
-
-        {/* Hidden (wrong chain) */}
-        {nBlocked > 0 ? (
-          <ActivityCard
-            tone="yellow"
-            icon={EyeOff}
-            title={`${nBlocked} bount${nBlocked > 1 ? "ies" : "y"} hidden`}
-          >
-            The team wallet is on{" "}
-            <span className="font-medium text-foreground">
-              {team.wallet?.chain ?? "an unknown chain"}
-            </span>{" "}
-            but {nBlocked > 1 ? "those bounties are" : "that bounty is"} on{" "}
-            <span className="font-medium text-foreground">
-              {activeChain === "TEST" ? "mainnet" : "testnet"}
-            </span>
-            .
-          </ActivityCard>
-        ) : (
-          <ActivityCard
-            tone="muted"
-            icon={CheckCircle2}
-            title="No hidden bounties"
-          >
-            All completed bounties match the wallet's chain.
-          </ActivityCard>
+        <div>
+          <p className="text-xs text-muted-foreground">Your passkey</p>
+          <p className="flex h-7 items-center gap-1.5 text-sm font-medium">
+            {activeKey ? (
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <KeyRound className="h-4 w-4 text-muted-foreground" />
+            )}
+            {keyText}
+            <Button
+              variant="link"
+              className="h-auto p-0 pl-1 font-normal text-muted-foreground underline"
+              onClick={() => setShowKeys(true)}
+            >
+              Manage
+            </Button>
+          </p>
+        </div>
+        {onExport && (
+          <Button variant="outline" className="gap-2" onClick={onExport}>
+            <Download className="h-4 w-4" />
+            Export completed
+          </Button>
         )}
       </div>
 
-      {/* 2. Passkeys + (skeleton -> Awaiting | BOOM -> Ready), same slot */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-stretch">
-        <PayoutKeysCard />
-
-        <div className="relative flex h-full flex-col gap-4">
-          <style>{PAY_ANIM_CSS}</style>
-
-          {readyNow ? (
-            <>
-              {readyCard}
-              {awaitingCount > 0 && awaitingCard(false, false)}
-            </>
-          ) : (
-            awaitingCard(
-              hasReady && bursting,
-              (roundsLoading || bountiesLoading) && !hasReady,
-            )
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
+          {/* Warnings: shown whether or not anything is payable */}
+          {inFlightBounties.length > 0 && (
+            <div className={NOTICE}>
+              <p>
+                <span className="font-semibold">
+                  {inFlightBounties.length} payment
+                  {inFlightBounties.length > 1 ? "s" : ""} awaiting settlement.
+                </span>{" "}
+                The wallet didn't confirm{" "}
+                {inFlightBounties.length > 1 ? "them, so they" : "it, so it"}{" "}
+                can't be sent again yet.
+              </p>
+              {onOpenTransactions && (
+                <Button
+                  variant="link"
+                  className={NOTICE_ACTION}
+                  onClick={onOpenTransactions}
+                >
+                  Resolve in Transactions
+                </Button>
+              )}
+            </div>
           )}
 
-          {bursting && <Burst />}
+          {team.wallet && blockedBounties.length > 0 && (
+            <div className={NOTICE}>
+              <p>
+                <span className="font-semibold">
+                  {count(blockedBounties.length)} hidden.
+                </span>{" "}
+                {blockedBounties.length > 1 ? "They're" : "It's"} on{" "}
+                {activeChain === "TEST" ? "mainnet" : "testnet"}, but the team
+                wallet is on {team.wallet.chain}.
+              </p>
+            </div>
+          )}
+
+          {keysToReview > 0 && (
+            <div className={NOTICE}>
+              <p>
+                <span className="font-semibold">
+                  {keysToReview} new passkey{keysToReview > 1 ? "s" : ""} to
+                  review.
+                </span>{" "}
+                Approve
+                {keysToReview > 1 ? " them" : " it"} if you've checked with the
+                person, or veto.
+              </p>
+              <Button
+                variant="link"
+                className={NOTICE_ACTION}
+                onClick={() => setShowKeys(true)}
+              >
+                Review
+              </Button>
+            </div>
+          )}
+
+          {/* To approve */}
+          <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
+            <header className="flex min-h-[3.75rem] items-center justify-between gap-3 px-5 py-2.5">
+              <h3 className="text-base font-semibold">
+                {view === "rounds" ? "Open rounds" : "To approve"}
+              </h3>
+              {checking ? null : waitingRounds.length > 0 ? (
+                <div className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1">
+                  {(
+                    [
+                      ["rounds", "Rounds", waitingRounds.length],
+                      ["select", "Select", toApprove.length],
+                    ] as const
+                  ).map(([key, label, n]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={view === key}
+                      onClick={() => setAwaitingView(key)}
+                      className={`min-h-9 rounded-md px-2.5 text-xs font-medium tabular-nums lg:min-h-7 ${
+                        view === key
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {label} ({n})
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                toApprove.length > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    {count(eligible.length)} payable
+                  </p>
+                )
+              )}
+            </header>
+
+            {checking ? (
+              <div
+                className="flex items-center justify-center gap-2 border-t px-5 py-14 text-sm text-muted-foreground"
+                role="status"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading due payments…
+              </div>
+            ) : view === "rounds" ? (
+              <ul className="divide-y border-t">
+                {waitingRounds.map((r) => (
+                  <li
+                    key={r.id}
+                    ref={(el) => {
+                      if (el) roundEls.current.set(r.id, el);
+                      else roundEls.current.delete(r.id);
+                    }}
+                    className={`px-5 py-4 transition-colors duration-500 ${
+                      focusRoundId === r.id ? "bg-primary/10" : ""
+                    }`}
+                  >
+                    <div className="flex justify-between gap-3 text-sm font-medium">
+                      <span>{count(r.bountyIds.length)}</span>
+                      <span className="shrink-0 font-mono tabular-nums">
+                        {zec(r.totalZat / 1e8)} ZEC
+                      </span>
+                    </div>
+                    <ul className="mt-2 space-y-1.5">
+                      {linesOf(r).map((line) => (
+                        <li
+                          key={line.id}
+                          className="flex justify-between gap-3 text-xs text-muted-foreground"
+                        >
+                          <span className="min-w-0 [overflow-wrap:anywhere]">
+                            {line.title}, to {line.payee}
+                          </span>
+                          <span className="shrink-0 font-mono tabular-nums">
+                            {zec(line.amount)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <p className="mt-3 text-sm">{statusOf(r)}</p>
+                    {r.status === "OPEN" && (
+                      <div className="mt-2 divide-y overflow-hidden rounded-lg border">
+                        {r.candidates.map((c) => {
+                          const mine = r.myVote === c.id;
+                          const votes =
+                            r.tally.find((t) => t.candidateId === c.id)
+                              ?.votes ?? 0;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              aria-pressed={mine}
+                              disabled={
+                                busyRound !== null || mine || !r.canVote
+                              }
+                              onClick={() => vote(r, c.id)}
+                              className={`flex min-h-11 w-full items-center justify-between gap-3 px-3.5 text-left text-sm transition-colors ${
+                                mine
+                                  ? "bg-emerald-500/10"
+                                  : "hover:bg-muted/50 disabled:opacity-60"
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                {mine && (
+                                  <Check className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                )}
+                                <span className="truncate">
+                                  {displayName(c)}
+                                  {c.id === currentUser?.id && " (you)"}
+                                </span>
+                                {mine && (
+                                  <span className="shrink-0 text-xs text-muted-foreground">
+                                    Your vote
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                {votes} of {r.threshold}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {/* Same people the backend lets cancel */}
+                    {(r.canVote || r.createdById === currentUser?.id) &&
+                      (r.status === "OPEN" || r.status === "DECIDED") && (
+                        <div className="mt-2 flex justify-end">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="-mr-3 text-red-700 hover:text-red-700 dark:text-red-300 dark:hover:text-red-300"
+                            disabled={busyRound !== null}
+                            onClick={() => cancel(r)}
+                          >
+                            Cancel round
+                          </Button>
+                        </div>
+                      )}
+                  </li>
+                ))}
+              </ul>
+            ) : toApprove.length === 0 ? (
+              <div className="border-t px-5 py-14 text-center">
+                <p className="text-sm font-semibold">Nothing left to approve</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {waitingRounds.length > 0
+                    ? "Every due bounty is already in a round."
+                    : "Bounties appear here once they're marked done."}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex min-h-11 items-center gap-3.5 border-t px-5">
+                  <Checkbox
+                    id="approve-all"
+                    checked={allSelected}
+                    onCheckedChange={toggleAll}
+                    disabled={eligible.length === 0 || opening}
+                  />
+                  <label
+                    htmlFor="approve-all"
+                    className="flex-1 cursor-pointer py-2 text-xs text-muted-foreground"
+                  >
+                    Select all ({eligible.length})
+                  </label>
+                  <span className="text-xs text-muted-foreground">ZEC</span>
+                </div>
+
+                <ul>
+                  {toApprove.map((b) => {
+                    const payable = canBePaid(b);
+                    const who = b.assigneeUser && displayName(b.assigneeUser);
+                    return (
+                      <li
+                        key={b.id}
+                        className="flex items-center gap-3.5 border-t px-5"
+                      >
+                        <Checkbox
+                          id={`approve-${b.id}`}
+                          checked={payable && !excludedBounties.has(b.id)}
+                          onCheckedChange={() =>
+                            toggle(setExcludedBounties, b.id)
+                          }
+                          disabled={!payable || opening}
+                        />
+                        <label
+                          htmlFor={`approve-${b.id}`}
+                          className={`min-w-0 flex-1 py-3 ${
+                            payable ? "cursor-pointer" : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="block text-sm font-medium [overflow-wrap:anywhere]">
+                            {b.title}
+                          </span>
+                          {payable ? (
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {who}
+                              {b.completedAt &&
+                                `, done ${new Date(
+                                  b.completedAt,
+                                ).toLocaleDateString(undefined, {
+                                  day: "numeric",
+                                  month: "short",
+                                })}`}
+                            </span>
+                          ) : (
+                            <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-300">
+                              {who
+                                ? `${who} hasn't added a payout address`
+                                : "No assignee to pay"}
+                            </span>
+                          )}
+                        </label>
+                        <span
+                          className={`shrink-0 font-mono text-sm font-medium tabular-nums ${
+                            payable ? "" : "text-muted-foreground"
+                          }`}
+                        >
+                          {zec(b.bountyAmount)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                <footer className="flex flex-col gap-3 border-t px-5 py-4 imd:flex-row imd:items-center imd:justify-between">
+                  <div>
+                    <p className="font-mono text-xl font-semibold tabular-nums">
+                      {zec(batchTotal)} ZEC
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {selected.length > MAX_BATCH
+                        ? `Up to ${MAX_BATCH} at a time. Start another for the rest.`
+                        : needsKey && nextKey
+                          ? "Your new passkey is waiting for approval"
+                          : "Team leaders then vote on who sends it"}
+                    </p>
+                  </div>
+                  {needsKey && !nextKey ? (
+                    <Button className="h-11" onClick={() => setShowKeys(true)}>
+                      Add a passkey to approve
+                    </Button>
+                  ) : (
+                    <Button
+                      className="h-11 gap-2"
+                      onClick={openRound}
+                      disabled={batch.length === 0 || opening || needsKey}
+                      aria-busy={opening}
+                    >
+                      {opening && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {opening
+                        ? "Starting…"
+                        : batch.length > 0
+                          ? `Start payout for ${batch.length}`
+                          : "Select bounties to pay"}
+                    </Button>
+                  )}
+                </footer>
+              </>
+            )}
+          </section>
+        </div>
+
+        {/* Side column. On small screens its cards join the main stack. */}
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5 lg:self-stretch">
+          {/* Desktop only: always on screen, under the sticky navbar
+              (56px tall). Small screens get the round button below. */}
+          <div className="sticky top-14 z-20 -mt-4 hidden bg-background pt-4 lg:block">
+            {readyRounds.length > 0 ? (
+              <div className="rounded-xl border border-emerald-600/40 bg-emerald-500/[0.07] p-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-base font-semibold">Ready to send</h3>
+                  <p className="text-sm text-emerald-700 dark:text-emerald-300">
+                    Unlocked
+                  </p>
+                </div>
+                {readyDetails("card")}
+              </div>
+            ) : (
+              <div className="rounded-xl border bg-card p-5">
+                <h3 className="text-base font-semibold">Ready to send</h3>
+                <p className="mt-3 text-sm">
+                  {checking
+                    ? "Checking for payments…"
+                    : "No payments to process"}
+                </p>
+                {!checking && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {nextUnlock
+                      ? `The next payout unlocks in ${timeUntil(nextUnlock, now)}`
+                      : "Approved payouts appear here once they unlock."}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Mobile: a round button that opens the payouts, only when there are any */}
+      {readyRounds.length > 0 && (
+        <>
+          <Button
+            className="fixed bottom-5 right-5 z-40 h-14 w-14 rounded-full bg-emerald-700 p-0 text-white shadow-lg hover:bg-emerald-800 lg:hidden dark:bg-emerald-400 dark:text-emerald-950 dark:hover:bg-emerald-300"
+            onClick={() => setShowReady(true)}
+            aria-label={`Ready to send: ${count(readyCount)}, ${zec(sendTotal)} ZEC`}
+            aria-haspopup="dialog"
+          >
+            {isProcessing ? (
+              <Loader2 className="size-6 animate-spin" />
+            ) : (
+              <Send className="size-6" />
+            )}
+            <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-background bg-foreground px-1 text-xs font-semibold tabular-nums text-background">
+              {readyCount}
+            </span>
+          </Button>
+          <Sheet open={showReady} onOpenChange={setShowReady}>
+            <SheetContent
+              side="bottom"
+              className="block rounded-t-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:hidden"
+            >
+              <SheetTitle>Ready to send</SheetTitle>
+              <SheetDescription className="sr-only">
+                Approved payouts that have unlocked
+              </SheetDescription>
+              {readyDetails("sheet")}
+            </SheetContent>
+          </Sheet>
+        </>
+      )}
+
+      <Dialog open={showKeys} onOpenChange={setShowKeys}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto imd:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Manage passkeys</DialogTitle>
+            <DialogDescription>
+              Add or remove yours, and review new ones from other leaders.
+            </DialogDescription>
+          </DialogHeader>
+          <PayoutKeysCard />
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={showConfirm} onOpenChange={setShowConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirm Team Payment</AlertDialogTitle>
+            <AlertDialogTitle>
+              Send {zec(sendTotal)} ZEC for {count(sendLines.length)}?
+            </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
                 <p>
-                  You are about to authorize{" "}
-                  <span className="font-semibold text-foreground">
-                    {selectedIds.size} payment{selectedIds.size > 1 ? "s" : ""}
-                  </span>{" "}
-                  totalling{" "}
-                  <span className="font-semibold text-foreground">
-                    {totalSelected.toFixed(4)} ZEC
-                  </span>{" "}
-                  from {team.name}'s wallet{" "}
-                  <span className="font-semibold text-foreground">
-                    {team.wallet?.accountName}
-                  </span>{" "}
-                  on{" "}
-                  <span className="font-semibold text-foreground">
-                    {team.wallet?.chain}
+                  From {team.wallet?.accountName} on {team.wallet?.chain}
+                  {available !== null && available >= sendTotal
+                    ? `, leaving ${zec(available - sendTotal)} ZEC before fees`
+                    : ""}
+                  .{" "}
+                  <span className="font-medium text-foreground">
+                    This can't be undone.
                   </span>
-                  .
                 </p>
-
-                <div className="max-h-48 divide-y overflow-y-auto rounded-lg border bg-muted/40">
-                  {teamBounties
-                    .filter((b) => selectedIds.has(b.id))
-                    .map((b) => (
-                      <div
-                        key={b.id}
-                        className="flex items-center justify-between px-3 py-2 text-sm"
-                      >
-                        <span className="max-w-[60%] truncate font-medium text-foreground">
-                          {b.title}
+                <ul className="max-h-48 divide-y overflow-y-auto rounded-lg border bg-muted/40">
+                  {sendLines.map((line) => (
+                    <li
+                      key={line.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                    >
+                      <span className="min-w-0 text-left">
+                        <span className="block truncate font-medium text-foreground">
+                          {line.title}
                         </span>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="text-xs text-muted-foreground">
-                            {b.assigneeUser?.name ?? "Unknown"}
-                          </span>
-                          <span className="font-mono text-xs font-semibold">
-                            {b.bountyAmount.toFixed(4)} ZEC
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-
-                <p className="text-xs font-medium text-destructive">
-                  This action cannot be undone.
-                </p>
+                        <span className="block text-xs">to {line.payee}</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-xs font-semibold text-foreground">
+                        {zec(line.amount)} ZEC
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isProcessing}>
-              Cancel
-            </AlertDialogCancel>
+            <AlertDialogCancel>Go back</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleConfirmAuthorize}
-              disabled={isProcessing}
-              className="bg-primary hover:bg-primary/90"
+              disabled={sendRounds.length === 0}
             >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Processing...
-                </>
-              ) : (
-                "Confirm & Send"
-              )}
+              Send {zec(sendTotal)} ZEC
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

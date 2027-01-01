@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { useBounty } from "@/lib/bounty-context";
 import { displayName } from "@/lib/displayName";
 import {
+  approvePayoutKey,
   enrollPayoutKey,
   listPayoutKeys,
   revokePayoutKey,
@@ -49,6 +50,7 @@ function KeyRow({
   destructive,
   busy,
   onAction,
+  onApprove,
 }: {
   title: string;
   subtitle: string;
@@ -56,7 +58,8 @@ function KeyRow({
   actionLabel: string;
   destructive?: boolean;
   busy: boolean;
-  onAction: () => void;
+  onAction?: () => void;
+  onApprove?: () => void;
 }) {
   return (
     <li className="flex items-center gap-3 px-3 py-2.5">
@@ -79,29 +82,40 @@ function KeyRow({
           {subtitle}
         </p>
       </div>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={busy}
-        onClick={onAction}
-        className={
-          destructive
-            ? "h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            : "h-8 text-muted-foreground"
-        }
-      >
-        {actionLabel}
-      </Button>
+      {onApprove && (
+        <Button size="sm" className="h-8" disabled={busy} onClick={onApprove}>
+          Approve
+        </Button>
+      )}
+      {onAction && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={onAction}
+          className={
+            destructive
+              ? "h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              : "h-8 text-muted-foreground"
+          }
+        >
+          {actionLabel}
+        </Button>
+      )}
     </li>
   );
 }
 
-// Approvers manage their payout passkeys here, and can veto another approver's
-// still-pending passkey during its review window.
+const isActive = (k: PayoutKey) => new Date(k.activatesAt) <= new Date();
+
+// Approvers manage their payout passkeys here, and can approve or veto another
+// approver's still-pending passkey.
 export function PayoutKeysCard() {
   const { isLoading, currentUser } = useBounty();
   const [mine, setMine] = useState<PayoutKey[]>([]);
   const [pending, setPending] = useState<PayoutKey[]>([]);
+  const [colleagues, setColleagues] = useState<PayoutKey[]>([]);
+  const [relaxedUntil, setRelaxedUntil] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -110,6 +124,8 @@ export function PayoutKeysCard() {
       const data = await listPayoutKeys();
       setMine(data.mine);
       setPending(data.pending);
+      setColleagues(data.colleagues ?? []);
+      setRelaxedUntil(data.relaxedUntil ?? null);
     } catch {
       /* not an approver, or offline */
     }
@@ -144,22 +160,45 @@ export function PayoutKeysCard() {
 
   const add = () =>
     run(async () => {
+      if (mine.some(isActive) && !relaxedUntil)
+        toast.message("First, confirm with the passkey you already have", {
+          description: "Then your browser will create the new one.",
+        });
       const key = await enrollPayoutKey();
-      toast.success("Passkey added", {
-        description: `It can vote from ${when(key.activatesAt)}. Other approvers were notified.`,
-      });
+      if (isActive(key))
+        toast.success("Passkey added", { description: "You can use it now." });
+      else
+        toast.message("Passkey waiting for approval", {
+          description: `Ask another approver to approve it. Otherwise it activates ${when(key.activatesAt)}.`,
+          duration: 10000,
+        });
     });
 
-  const revoke = (id: string, own: boolean) => {
-    if (
-      own &&
-      !confirm("Revoke this passkey? You won't be able to vote with it.")
-    )
-      return;
-    run(() => revokePayoutKey(id).then(() => undefined));
+  const revoke = (k: PayoutKey) => {
+    const own = mine.some((m) => m.id === k.id);
+    const name = k.user ? displayName(k.user as any) : "this approver";
+    const question = !isActive(k)
+      ? null
+      : !own
+        ? `Remove ${name}'s passkey? They won't be able to approve payouts until they add a new one. Do this only if they told you it's lost. You'll confirm with your own passkey.`
+        : "Remove this passkey? You'll confirm with your passkey.";
+    if (question && !confirm(question)) return;
+    run(() => revokePayoutKey(k.id).then(() => undefined));
   };
 
-  const isActive = (k: PayoutKey) => new Date(k.activatesAt) <= new Date();
+  const approve = (k: PayoutKey) => {
+    const name = k.user ? displayName(k.user as any) : "this approver";
+    if (
+      !confirm(
+        `Approve ${name}'s new passkey? It can approve payouts straight away. Check with them first, by phone or in person: someone using a stolen session would look the same here.`,
+      )
+    )
+      return;
+    run(async () => {
+      await approvePayoutKey(k.id);
+      toast.success(`${name}'s passkey is active`);
+    });
+  };
 
   return (
     <section className="flex h-full flex-col imd:min-h-[24rem] overflow-hidden rounded-xl border bg-card">
@@ -173,8 +212,9 @@ export function PayoutKeysCard() {
               Payout passkeys
             </h3>
             <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
-              Payout votes are signed with your passkey. A new passkey can only
-              vote after a review delay, and other approvers are notified.
+              Set once, then used to approve payouts. It can't be reset with
+              your login. Changing device? Add the new one first. Lost it?
+              Another approver can help you replace it.
             </p>
           </div>
         </div>
@@ -193,6 +233,13 @@ export function PayoutKeysCard() {
           Add passkey
         </Button>
       </header>
+
+      {!loading && relaxedUntil && (
+        <p className="border-t bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200">
+          A site admin lets you add one new passkey without your old one, until{" "}
+          {when(relaxedUntil)}.
+        </p>
+      )}
 
       <div className="flex-1 overflow-y-auto border-t">
         {loading ? (
@@ -215,20 +262,22 @@ export function PayoutKeysCard() {
           <ul className="divide-y">
             {mine.map((k) => {
               const active = isActive(k);
+              // Your last working passkey stays set
+              const removable = !active || mine.filter(isActive).length > 1;
               return (
                 <KeyRow
                   key={k.id}
                   title={k.label || "Passkey"}
                   subtitle={
                     active
-                      ? "Active · can vote"
-                      : `Activates ${timeUntil(k.activatesAt)} · ${when(k.activatesAt)}`
+                      ? `Active · added ${when(k.createdAt)}`
+                      : `Waiting for approval · or active ${timeUntil(k.activatesAt)}`
                   }
                   active={active}
-                  actionLabel="Revoke"
+                  actionLabel="Remove"
                   destructive
                   busy={busy}
-                  onAction={() => revoke(k.id, true)}
+                  onAction={removable ? () => revoke(k) : undefined}
                 />
               );
             })}
@@ -248,7 +297,8 @@ export function PayoutKeysCard() {
             </Badge>
           </div>
           <p className="px-4 text-xs text-muted-foreground">
-            Veto any passkey you don't recognise before it activates.
+            Check with the person before you approve. Veto it if it isn't
+            theirs.
           </p>
           <ul className="mt-1 divide-y divide-amber-500/10 pb-1">
             {pending.map((k) => (
@@ -259,11 +309,35 @@ export function PayoutKeysCard() {
                 actionLabel="Veto"
                 destructive
                 busy={busy}
-                onAction={() => revoke(k.id, false)}
+                onApprove={k.canApprove ? () => approve(k) : undefined}
+                onAction={() => revoke(k)}
               />
             ))}
           </ul>
         </div>
+      )}
+
+      {/* Rarely needed, so folded away: for a colleague who lost their device */}
+      {!loading && colleagues.length > 0 && (
+        <details className="border-t">
+          <summary className="cursor-pointer px-4 py-3 text-xs font-medium">
+            Someone lost their passkey?
+          </summary>
+          <ul className="divide-y border-t">
+            {colleagues.map((k) => (
+              <KeyRow
+                key={k.id}
+                title={k.user ? displayName(k.user as any) : "Approver"}
+                subtitle={`${k.label || "Passkey"} · added ${when(k.createdAt)}`}
+                active
+                actionLabel="Remove"
+                destructive
+                busy={busy}
+                onAction={() => revoke(k)}
+              />
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

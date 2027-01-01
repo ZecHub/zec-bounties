@@ -13,6 +13,8 @@ export interface PayoutKey {
   activatesAt: string;
   revokedAt: string | null;
   user?: { id: string; name?: string; nickname?: string };
+  /** A colleague's pending key that my passkey may approve. */
+  canApprove?: boolean;
 }
 
 export interface VoteItem {
@@ -55,21 +57,123 @@ export const b64url = (bytes: ArrayBuffer) =>
 export const listPayoutKeys = (): Promise<{
   mine: PayoutKey[];
   pending: PayoutKey[];
+  /** Until when an admin lets me add one passkey without the usual checks. */
+  relaxedUntil?: string | null;
+  /** Colleagues' active passkeys that mine may remove. */
+  colleagues?: PayoutKey[];
 }> => api("/payout-keys");
 
+// Browsers report "cancelled" and "that passkey isn't on this device" the same way.
+async function signWithCurrent(
+  optionsJSON: Parameters<typeof startAuthentication>[0]["optionsJSON"],
+) {
+  try {
+    return await startAuthentication({ optionsJSON });
+  } catch (e: any) {
+    if (e?.name !== "NotAllowedError") throw e;
+    throw new Error(
+      "Not confirmed with your current passkey. If it isn't on this device, use the device or browser where you set it up. If it's lost, ask a site admin to relax your account in Settings, then try again.",
+    );
+  }
+}
+
+// With an active passkey already, the server also wants its signature: first the
+// current passkey is asked for, then the new one is created.
 export async function enrollPayoutKey(label?: string): Promise<PayoutKey> {
-  const { challengeId, options } = await api("/payout-keys/register/options", {
-    method: "POST",
-  });
+  const {
+    challengeId,
+    options,
+    stepUp: confirm,
+  } = await api("/payout-keys/register/options", { method: "POST" });
+  const stepUp = confirm && {
+    challengeId: confirm.challengeId,
+    assertion: await signWithCurrent(confirm.options),
+  };
   const response = await startRegistration({ optionsJSON: options });
   return api("/payout-keys/register/verify", {
     method: "POST",
-    body: JSON.stringify({ challengeId, response, label }),
+    body: JSON.stringify({ challengeId, response, label, stepUp }),
   });
 }
 
-export const revokePayoutKey = (id: string) =>
-  api(`/payout-keys/${id}`, { method: "DELETE" });
+/** Makes a colleague's pending passkey active, signed with my own. */
+export async function approvePayoutKey(id: string): Promise<PayoutKey> {
+  const { challengeId, options } = await api(
+    `/payout-keys/${id}/approve/options`,
+    { method: "POST" },
+  );
+  const assertion = await signWithCurrent(options);
+  return api(`/payout-keys/${id}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ stepUp: { challengeId, assertion } }),
+  });
+}
+
+// Removing an active passkey takes a passkey signature: the server sends nothing to
+// sign when the key is still pending.
+export async function revokePayoutKey(id: string) {
+  const request = await api(`/payout-keys/${id}/revoke/options`, {
+    method: "POST",
+  });
+  const stepUp = request && {
+    challengeId: request.challengeId,
+    assertion: await signWithCurrent(request.options),
+  };
+  return api(`/payout-keys/${id}/revoke`, {
+    method: "POST",
+    body: JSON.stringify({ stepUp }),
+  });
+}
+
+export interface RelaxableAccount {
+  id: string;
+  name?: string;
+  nickname?: string;
+  role: string;
+  teams: string[];
+  hasPasskey: boolean;
+  relaxedUntil: string | null;
+}
+
+/** Everyone who approves payouts, except me. Site admins only. */
+export const listRelaxableAccounts = (): Promise<RelaxableAccount[]> =>
+  api("/payout-keys/relaxed");
+
+/** Lets an account add one passkey without the usual checks. I sign for it. */
+export async function relaxAccount(
+  userId: string,
+): Promise<{ relaxedUntil: string }> {
+  const { challengeId, options } = await api(
+    `/payout-keys/relaxed/${userId}/options`,
+    { method: "POST" },
+  );
+  const assertion = await signWithCurrent(options);
+  return api(`/payout-keys/relaxed/${userId}`, {
+    method: "POST",
+    body: JSON.stringify({ stepUp: { challengeId, assertion } }),
+  });
+}
+
+/** My passkey's signature for making a site admin or inviting team leaders. */
+export async function confirmWithPasskey(
+  action:
+    | { action: "promote"; userId: string }
+    | {
+        action: "invite";
+        teamId: string;
+        userIds?: string[];
+        emails?: string[];
+      },
+) {
+  const { challengeId, options } = await api("/payout-keys/confirm/options", {
+    method: "POST",
+    body: JSON.stringify(action),
+  });
+  return { challengeId, assertion: await signWithCurrent(options) };
+}
+
+export const stopRelaxing = (userId: string) =>
+  api(`/payout-keys/relaxed/${userId}`, { method: "DELETE" });
 
 // Asks the server for the exact message to sign, checks that its hash is the passkey
 // challenge, shows the details to the approver, then has the passkey sign it.

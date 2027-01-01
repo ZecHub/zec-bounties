@@ -291,7 +291,7 @@ export function AuthorizePaymentPanel({
     : activeKey
       ? "Active"
       : nextKey
-        ? `Active in ${timeUntil(nextKey, now)}`
+        ? "Waiting for approval"
         : "None yet";
   const needsKey = !!keys && !activeKey;
   const keysToReview = keys?.pending.length ?? 0;
@@ -378,18 +378,24 @@ export function AuthorizePaymentPanel({
 
   const cancel = async (round: Round) => {
     const mine = round.createdById === currentUser?.id;
-    if (
-      !mine &&
-      !confirm(
-        `Cancel ${nameOf(round, round.createdById)}'s payout of ${zec(round.totalZat / 1e8)} ZEC?`,
-      )
-    )
-      return;
+    const amount = `${zec(round.totalZat / 1e8)} ZEC`;
+    // Ready payouts always ask: their Cancel sits right by the send button.
+    const question = !mine
+      ? `Cancel ${nameOf(round, round.createdById)}'s payout of ${amount}?`
+      : isReady(round)
+        ? `Cancel this payout of ${amount}? Nothing is sent, and its ${count(round.bountyIds.length)} go${round.bountyIds.length === 1 ? "es" : ""} back to "To approve".`
+        : null;
+    if (question && !confirm(question)) return;
     setBusyRound(round.id);
     try {
       await cancelPayoutRound(round.id);
+      toast.success("Payout cancelled", { description: "Nothing was sent." });
     } catch (e: any) {
-      toast.error(e?.message || "Couldn't cancel the payout");
+      toast.error(
+        e?.message === "Round is EXECUTED"
+          ? "Too late to cancel: this payout is already being sent"
+          : e?.message || "Couldn't cancel the payout",
+      );
     } finally {
       setBusyRound(null);
     }
@@ -438,6 +444,23 @@ export function AuthorizePaymentPanel({
     .map((r) => r.executableAt!)
     .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
 
+  // Otherwise the mobile sheet would open by itself when the next payout unlocks.
+  const nothingReady = readyRounds.length === 0;
+  useEffect(() => {
+    if (nothingReady) setShowReady(false);
+  }, [nothingReady]);
+
+  const cancelReady = (r: Round, label: string) => (
+    <Button
+      variant="ghost"
+      className="h-11 shrink-0 text-red-700 hover:text-red-700 lg:h-9 dark:text-red-300 dark:hover:text-red-300"
+      disabled={isProcessing || busyRound !== null}
+      onClick={() => cancel(r)}
+    >
+      {label}
+    </Button>
+  );
+
   // Shared by the desktop card and the mobile sheet; `where` keeps ids unique.
   const readyDetails = (where: "card" | "sheet") => (
     <>
@@ -455,18 +478,21 @@ export function AuthorizePaymentPanel({
         {readyRounds.map((r) => (
           <div key={r.id}>
             {readyRounds.length > 1 && (
-              <label
-                htmlFor={`${where}-${r.id}`}
-                className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium lg:min-h-9"
-              >
-                <Checkbox
-                  id={`${where}-${r.id}`}
-                  checked={!excludedRounds.has(r.id)}
-                  onCheckedChange={() => toggle(setExcludedRounds, r.id)}
-                  disabled={isProcessing}
-                />
-                Payout of {count(r.bountyIds.length)}
-              </label>
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor={`${where}-${r.id}`}
+                  className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium lg:min-h-9"
+                >
+                  <Checkbox
+                    id={`${where}-${r.id}`}
+                    checked={!excludedRounds.has(r.id)}
+                    onCheckedChange={() => toggle(setExcludedRounds, r.id)}
+                    disabled={isProcessing}
+                  />
+                  Payout of {count(r.bountyIds.length)}
+                </label>
+                {cancelReady(r, "Cancel")}
+              </div>
             )}
             <ul className="space-y-2.5">
               {linesOf(r).map((line) => (
@@ -502,6 +528,11 @@ export function AuthorizePaymentPanel({
         {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
         {isProcessing ? "Sending…" : "Review and send"}
       </Button>
+      {readyRounds.length === 1 && (
+        <div className="mt-2 flex justify-center">
+          {cancelReady(readyRounds[0], "Cancel payout")}
+        </div>
+      )}
     </>
   );
   const readyCount = readyRounds.reduce((n, r) => n + r.bountyIds.length, 0);
@@ -610,8 +641,9 @@ export function AuthorizePaymentPanel({
                   {keysToReview} new passkey{keysToReview > 1 ? "s" : ""} to
                   review.
                 </span>{" "}
-                Veto any you don't recognise before{" "}
-                {keysToReview > 1 ? "they activate" : "it activates"}.
+                Approve
+                {keysToReview > 1 ? " them" : " it"} if you've checked with the
+                person, or veto.
               </p>
               <Button
                 variant="link"
@@ -746,7 +778,7 @@ export function AuthorizePaymentPanel({
                       {selected.length > MAX_BATCH
                         ? `Up to ${MAX_BATCH} at a time. Approve the rest after these.`
                         : needsKey && nextKey
-                          ? `Your passkey can approve in ${timeUntil(nextKey, now)}`
+                          ? `Your new passkey needs another admin's approval, or ${timeUntil(nextKey, now)}`
                           : "Sending unlocks shortly after you approve"}
                     </p>
                   </div>
@@ -923,7 +955,7 @@ export function AuthorizePaymentPanel({
           <DialogHeader>
             <DialogTitle>Manage passkeys</DialogTitle>
             <DialogDescription>
-              Add or revoke yours, and veto new ones from other admins.
+              Add or remove yours, and review new ones from other admins.
             </DialogDescription>
           </DialogHeader>
           <PayoutKeysCard />

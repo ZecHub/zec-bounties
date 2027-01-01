@@ -88,6 +88,7 @@ const {
   OPEN_TTL_MS,
 } = require("../utils/recoveryApprovals");
 const { appendAudit } = require("../utils/payoutAudit");
+const payoutStepUp = require("../utils/payoutKeyStepUp");
 const {
   createInvites,
   listTeamInvites,
@@ -1034,6 +1035,15 @@ router.patch("/convert-role/:userId", authenticate, async (req, res) => {
       });
     }
 
+    // A new admin can approve passkeys and payouts, so a login isn't enough
+    if (toRole === "ADMIN")
+      await payoutStepUp.consume(
+        prisma,
+        req.user.id,
+        payoutStepUp.contexts.promote(userId),
+        req.body.stepUp,
+      );
+
     let deletedTeamIds = [];
 
     // Only TEAM -> HUNTER ever cascades into team deletion.
@@ -1073,6 +1083,8 @@ router.patch("/convert-role/:userId", authenticate, async (req, res) => {
       deletedTeamIds,
     });
   } catch (err) {
+    if (err.status)
+      return res.status(err.status).json({ error: err.message, code: err.code });
     console.error(err);
     res.status(500).json({ error: "Failed to convert user role" });
   }
@@ -2339,6 +2351,13 @@ router.post(
       select: { id: true, name: true },
     });
     if (!team) return res.status(404).json({ error: "Team not found" });
+    // A leader can approve passkeys and payouts, so a login isn't enough
+    await payoutStepUp.consume(
+      prisma,
+      req.user.id,
+      payoutStepUp.contexts.invite(teamId, req.body),
+      req.body?.stepUp,
+    );
 
     const created = await createInvites(prisma, {
       teamId,

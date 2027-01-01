@@ -1,3 +1,4 @@
+import { confirmWithPasskey } from "./payout-passkeys";
 import { backendUrl } from "@/lib/configENV";
 
 export interface InvitePerson {
@@ -34,7 +35,11 @@ export interface MyInvite {
 /** Accounts are invited by id, emailed links by their token. */
 export type InviteKey = { inviteId: string } | { token: string };
 
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
   const auth = localStorage.getItem("authToken");
   const res = await fetch(`${backendUrl}/api/teams${path}`, {
     method,
@@ -52,13 +57,23 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
 export const fetchTeamInvites = (teamId: string) =>
   api<{ invites: TeamInvite[] }>(`/${teamId}/invites`).then((r) => r.invites);
 
-export const sendTeamInvites = (
+// Leaders can approve payouts, so inviting one is confirmed with a passkey.
+export async function sendTeamInvites(
   teamId: string,
   body: { userIds: string[]; emails: string[] },
-) =>
-  api<{ invites: TeamInvite[] }>(`/${teamId}/invites`, "POST", body).then(
-    (r) => r.invites,
+) {
+  const stepUp = await confirmWithPasskey({
+    action: "invite",
+    teamId,
+    ...body,
+  });
+  const { invites } = await api<{ invites: TeamInvite[] }>(
+    `/${teamId}/invites`,
+    "POST",
+    { ...body, stepUp },
   );
+  return invites;
+}
 
 export const cancelTeamInvite = (teamId: string, inviteId: string) =>
   api(`/${teamId}/invites/${inviteId}`, "DELETE");

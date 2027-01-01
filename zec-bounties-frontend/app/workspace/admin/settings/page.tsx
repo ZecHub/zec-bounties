@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { toast as sonnerToast } from "sonner";
 import { Button } from "@/workspace/components/ui/button";
 import { Input } from "@/workspace/components/ui/input";
 import { Label } from "@/workspace/components/ui/label";
@@ -90,6 +91,7 @@ import { AdminNavbar } from "@/workspace/components/layout/admin/navbar";
 import { displayName } from "@/workspace/lib/displayName";
 import { PasskeyRequiredError } from "@/workspace/lib/wallet-recovery-passkeys";
 import { RecoveryPasskeys } from "@/workspace/components/settings/recovery-passkeys";
+import { RelaxPasskeysPanel } from "@/workspace/components/settings/relax-passkeys-panel";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -333,6 +335,7 @@ type Section =
   | "wallets"
   | "recovery"
   | "passkeys"
+  | "relax-passkeys"
   | "network"
   | "system"
   | "sync"
@@ -358,6 +361,13 @@ const NAV: {
     icon: Cpu,
     adminOnly: true,
     group: "config",
+  },
+  {
+    id: "relax-passkeys",
+    label: "Payout passkeys",
+    icon: ShieldCheck,
+    adminOnly: true,
+    group: "teams",
   },
   {
     id: "team-hunter",
@@ -967,17 +977,14 @@ function RoleConversionPanel() {
     setPendingId(confirmTarget.id);
     try {
       await convertUserRole(confirmTarget.id, confirmToRole as any);
-      toast({
-        title: "Converted",
+      sonnerToast.success("Converted", {
         description: `${displayName(confirmTarget)} is now ${confirmToRole}.`,
       });
       setConfirmTarget(null);
       setConfirmToRole(null);
     } catch (err) {
-      toast({
-        title: "Error",
+      sonnerToast.error("Couldn't convert the role", {
         description: err instanceof Error ? err.message : "Conversion failed.",
-        variant: "destructive",
       });
     } finally {
       setPendingId(null);
@@ -2255,6 +2262,19 @@ export default function SettingsPage() {
     );
   }
 
+  function renderRelaxPasskeys() {
+    return (
+      <div>
+        <PageHeader
+          icon={ShieldCheck}
+          title="Payout passkeys"
+          description="For someone who lost their passkey. Relax an account and it can add one new passkey without the old one or an approval. It turns itself off after that, or after 24 hours. Payouts still need a passkey."
+        />
+        <RelaxPasskeysPanel />
+      </div>
+    );
+  }
+
   function renderSystem() {
     return <SystemPanel />;
   }
@@ -2470,6 +2490,7 @@ export default function SettingsPage() {
     wallets: renderWallets,
     recovery: renderRecovery,
     passkeys: renderPasskeys,
+    "relax-passkeys": renderRelaxPasskeys,
     network: renderNetwork,
     system: renderSystem,
     sync: renderSync,
