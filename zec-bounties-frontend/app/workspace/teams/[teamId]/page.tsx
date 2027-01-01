@@ -453,6 +453,7 @@ export default function TeamConsolePage() {
           <TreasuryTab
             team={team}
             teamBounties={teamBounties}
+            teamBountiesLoading={teamBountiesAreLoading}
             canManage={canManage}
             isOwner={role === "OWNER"}
             isTeamLeader={isTeamLeader}
@@ -759,6 +760,7 @@ export function DuePaymentsView({
   paidBountyIds,
   onPaid,
   onExport,
+  onOpenTransactions,
   bountiesLoading,
 }: {
   team: Team;
@@ -766,32 +768,13 @@ export function DuePaymentsView({
   paidBountyIds: Set<string>;
   onPaid: (bountyIds: string[]) => void;
   onExport: () => void;
+  onOpenTransactions: () => void;
   bountiesLoading?: boolean;
 }) {
   const teamPays = team.payoutBy === "TEAM";
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Payments due</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Completed bounties waiting to be paid out.
-          </p>
-        </div>
-        {teamPays && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="w-fit gap-2"
-            onClick={onExport}
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export completed
-          </Button>
-        )}
-      </div>
-
       {!teamPays && (
         <div className="flex items-start gap-2.5 rounded-lg border bg-muted/30 px-3.5 py-3 text-sm text-muted-foreground">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
@@ -806,6 +789,8 @@ export function DuePaymentsView({
         team={team}
         teamBounties={teamBounties.filter((b) => !paidBountyIds.has(b.id))}
         onPaid={onPaid}
+        onExport={teamPays ? onExport : undefined}
+        onOpenTransactions={onOpenTransactions}
         bountiesLoading={bountiesLoading}
       />
     </div>
@@ -2909,12 +2894,14 @@ function TeamWalletModal({
 function TreasuryTab({
   team,
   teamBounties,
+  teamBountiesLoading,
   canManage,
   isOwner,
   isTeamLeader,
 }: {
   team: Team;
   teamBounties: Bounty[];
+  teamBountiesLoading: boolean;
   canManage: boolean;
   isOwner: boolean;
   isTeamLeader: boolean;
@@ -3041,6 +3028,11 @@ function TreasuryTab({
           paidBountyIds={paidBountyIds}
           onPaid={handlePaid}
           onExport={() => setShowExportModal(true)}
+          onOpenTransactions={() => {
+            setTxSubTab("payouts");
+            setTreasuryView("transactions");
+          }}
+          bountiesLoading={teamBountiesLoading}
         />
       )}
 

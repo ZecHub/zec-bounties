@@ -33,7 +33,7 @@ import { backendUrl, backendWebSpocketUrl } from "./configENV";
 import { displayName } from "./displayName";
 import { bountyUpdatedAt, mergeBounty } from "./bounty-merge";
 import { isSyncDone, SYNC_POLL_MS } from "./sync-progress";
-import { signPayoutVote } from "./payout-passkeys";
+import { confirmWithPasskey, signPayoutVote } from "./payout-passkeys";
 import {
   PasskeyRequiredError,
   signAddressStepUp,
@@ -4694,10 +4694,15 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       throw new Error("Unauthorized");
     }
 
+    // Admins can approve payouts, so making one is confirmed with a passkey
+    const stepUp =
+      toRole === "ADMIN"
+        ? await confirmWithPasskey({ action: "promote", userId })
+        : undefined;
     const res = await fetch(`${backendUrl}/api/teams/convert-role/${userId}`, {
       method: "PATCH",
       headers: getAuthHeaders(),
-      body: JSON.stringify({ toRole }),
+      body: JSON.stringify({ toRole, stepUp }),
     });
 
     const json = await res.json();

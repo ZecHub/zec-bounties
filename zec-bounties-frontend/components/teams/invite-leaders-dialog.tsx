@@ -83,7 +83,7 @@ export function InviteLeadersDialog({
           <DialogTitle>Invite team leaders</DialogTitle>
           <DialogDescription>
             Leaders manage {team.name}, use its wallet and vote on its payouts.
-            They join when they accept.
+            You'll confirm with your payout passkey. They join when they accept.
           </DialogDescription>
         </DialogHeader>
 

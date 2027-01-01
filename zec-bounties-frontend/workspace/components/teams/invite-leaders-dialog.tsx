@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Avatar, AvatarFallback, AvatarImage } from "@/workspace/components/ui/avatar";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/workspace/components/ui/avatar";
 import { Badge } from "@/workspace/components/ui/badge";
 import { Button } from "@/workspace/components/ui/button";
 import { Checkbox } from "@/workspace/components/ui/checkbox";
@@ -83,7 +87,7 @@ export function InviteLeadersDialog({
           <DialogTitle>Invite team leaders</DialogTitle>
           <DialogDescription>
             Leaders manage {team.name}, use its wallet and vote on its payouts.
-            They join when they accept.
+            You'll confirm with your payout passkey. They join when they accept.
           </DialogDescription>
         </DialogHeader>
 

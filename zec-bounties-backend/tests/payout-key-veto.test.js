@@ -51,11 +51,14 @@ const prisma = {
     update: async ({ where, data }) =>
       Object.assign(keys.find((k) => k.id === where.id), data),
   },
+  payoutChallenge: { findFirst: async () => null },
   $transaction: async (fn) => fn(prisma),
 };
 
 stub("prisma/client.js", prisma);
 stub("middleware/auth.js", {
+  isAdmin: (req, res, next) =>
+    req.user.role === "ADMIN" ? next() : res.status(403).json({}),
   authenticate: (req, res, next) => {
     req.user = userById(req.headers["x-user"]);
     next();
@@ -121,7 +124,7 @@ const revoked = (id) => keys.find((k) => k.id === id).revokedAt !== null;
 
 describe("vetoing a pending payout passkey", () => {
   it("a new team's owner can't revoke a global admin's pending key", async () => {
-    const res = await call("DELETE", "/k-admin2", "mallory");
+    const res = await call("POST", "/k-admin2/revoke", "mallory");
     assert.equal(res.status, 403);
     assert.equal(revoked("k-admin2"), false);
   });
@@ -133,7 +136,7 @@ describe("vetoing a pending payout passkey", () => {
   });
 
   it("a global admin can still revoke another admin's pending key", async () => {
-    const res = await call("DELETE", "/k-admin2", "admin1");
+    const res = await call("POST", "/k-admin2/revoke", "admin1");
     assert.equal(res.status, 200);
     assert.equal(revoked("k-admin2"), true);
   });
@@ -141,7 +144,7 @@ describe("vetoing a pending payout passkey", () => {
   it("a team owner can still revoke their own team admin's pending key", async () => {
     const listed = await call("GET", "/", "owner1");
     assert.deepEqual(listed.body.pending.map((k) => k.id), ["k-tadmin1"]);
-    const res = await call("DELETE", "/k-tadmin1", "owner1");
+    const res = await call("POST", "/k-tadmin1/revoke", "owner1");
     assert.equal(res.status, 200);
     assert.equal(revoked("k-tadmin1"), true);
   });
@@ -171,7 +174,7 @@ describe("only a team's owners and admins hold payout control", () => {
       revokedAt: null,
       createdAt: new Date(),
     });
-    const res = await call("DELETE", "/k-plain", "tadmin1");
+    const res = await call("POST", "/k-plain/revoke", "tadmin1");
     assert.equal(res.status, 403);
     assert.equal(revoked("k-plain"), false);
   });
@@ -204,21 +207,21 @@ describe("a platform admin who is also a team leader", () => {
   it("can't have their pending key seen or revoked by the team's leaders", async () => {
     const listed = await call("GET", "/", "owner1");
     assert.deepEqual(listed.body.pending.map((k) => k.id), ["k-tadmin1"]);
-    assert.equal((await call("DELETE", "/k-admin2", "owner1")).status, 403);
+    assert.equal((await call("POST", "/k-admin2/revoke", "owner1")).status, 403);
     assert.equal(revoked("k-admin2"), false);
   });
 
   it("can have it revoked by another platform admin, and only admins are told", async () => {
-    assert.equal((await call("DELETE", "/k-admin2", "admin1")).status, 200);
+    assert.equal((await call("POST", "/k-admin2/revoke", "admin1")).status, 200);
     assert.equal(revoked("k-admin2"), true);
-    assert.deepEqual(mailed, ["admin3"]);
+    assert.deepEqual(mailed.sort(), ["admin2", "admin3"]); // the owner is told too
   });
 
   it("can revoke a fellow leader's pending key; other admins can't", async () => {
-    assert.equal((await call("DELETE", "/k-tadmin1", "admin1")).status, 403);
+    assert.equal((await call("POST", "/k-tadmin1/revoke", "admin1")).status, 403);
     assert.equal(revoked("k-tadmin1"), false);
-    assert.equal((await call("DELETE", "/k-tadmin1", "admin2")).status, 200);
+    assert.equal((await call("POST", "/k-tadmin1/revoke", "admin2")).status, 200);
     assert.equal(revoked("k-tadmin1"), true);
-    assert.deepEqual(mailed, ["owner1"]);
+    assert.deepEqual(mailed.sort(), ["owner1", "tadmin1"]); // the owner is told too
   });
 });

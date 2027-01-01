@@ -98,6 +98,7 @@ function loadRoutes(prisma) {
     "../utils/recoveryApprovals": {},
     "../utils/teamInvites": {},
     "../utils/payoutAudit": { appendAudit: noOp },
+    "../utils/payoutKeyStepUp": {},
   };
   for (const name of ["Seed", "Balance", "Addresses", "QuickSend", "Transactions", "Rescan", "Sync", "RecoveryInfo"]) {
     dependencies[`../utils/zingo/zingoLib${name}`] = noOp;
