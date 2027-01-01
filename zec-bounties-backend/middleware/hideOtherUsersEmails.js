@@ -11,12 +11,15 @@ const { PRIVATE_USER_FIELDS } = require("../utils/privacy");
 // ofacVerified stays: team leaders need it for the export of completed bounties.
 const HIDDEN_FIELDS = new Set(PRIVATE_USER_FIELDS);
 HIDDEN_FIELDS.delete("ofacVerified");
+const HIDDEN_EXCEPT_PAYOUT = new Set(HIDDEN_FIELDS);
+HIDDEN_EXCEPT_PAYOUT.delete("z_address");
+HIDDEN_EXCEPT_PAYOUT.delete("UA_address");
 
-function withoutOtherUsersEmails(body, viewerId) {
+function withoutOtherUsersEmails(body, viewerId, hidden = HIDDEN_FIELDS) {
   if (body === null || typeof body !== "object") return body;
   return JSON.parse(
     JSON.stringify(body, function (key, value) {
-      if (HIDDEN_FIELDS.has(key) && (!viewerId || this.id !== viewerId)) {
+      if (hidden.has(key) && (!viewerId || this.id !== viewerId)) {
         return undefined;
       }
       return value;
@@ -26,12 +29,22 @@ function withoutOtherUsersEmails(body, viewerId) {
 
 // Runs before the router, so it wraps res.json and checks the role only when
 // the response is sent, after the route's own authenticate has set req.user.
+// A route whose callers pay the listed users (the team export) sets
+// res.locals.showPayoutAddresses to keep the addresses; everything else stays hidden.
 function hideOtherUsersEmails(req, res, next) {
   const json = res.json.bind(res);
   res.json = (body) =>
     req.user?.role === "ADMIN"
       ? json(body)
-      : json(withoutOtherUsersEmails(body, req.user?.id));
+      : json(
+          withoutOtherUsersEmails(
+            body,
+            req.user?.id,
+            res.locals.showPayoutAddresses
+              ? HIDDEN_EXCEPT_PAYOUT
+              : HIDDEN_FIELDS,
+          ),
+        );
   next();
 }
 

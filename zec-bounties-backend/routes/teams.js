@@ -1109,6 +1109,8 @@ router.get(
         },
         orderBy: { completedAt: "desc" },
       });
+      // The CSV is what the team pays from, so it needs the payout addresses.
+      res.locals.showPayoutAddresses = true;
       res.json({ success: true, data: bounties });
     } catch (error) {
       console.error("Error fetching completed team bounties:", error);
