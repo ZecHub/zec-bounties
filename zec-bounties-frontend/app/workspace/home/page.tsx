@@ -556,7 +556,7 @@ function HomeContent() {
         onSearchChange={(value) => updateFilter("query", value)}
       />
 
-      <div className="lg:container lg:mx-auto px-3 imd:px-4 py-6 imd:py-8">
+      <div className="nav:container nav:mx-auto px-3 imd:px-4 py-6 imd:py-8">
         <HeroCarousel onNewBounty={handleNewBounty} />
 
         {/* {taskCreationBlocked && (

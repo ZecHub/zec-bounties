@@ -8,7 +8,11 @@ import { TeamNavbar } from "@/workspace/components/layout/teams/navbar";
 import { MyTeamInvites } from "@/workspace/components/teams/my-team-invites";
 import { Button } from "@/workspace/components/ui/button";
 import { Badge } from "@/workspace/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/workspace/components/ui/avatar";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/workspace/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -143,7 +147,7 @@ export default function TeamsPage() {
     <main className="min-h-screen bg-background text-foreground">
       <TeamNavbar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
 
-      <div className="xl:container xl:mx-auto px-4 py-8">
+      <div className="nav:container nav:mx-auto px-4 py-8">
         <div className="mb-8 flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-2">
             <span className="block text-xs font-semibold uppercase tracking-widest text-primary">

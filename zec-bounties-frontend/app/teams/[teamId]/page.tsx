@@ -314,7 +314,7 @@ export default function TeamConsolePage() {
         onSearchChange={setSearchQuery}
       />
 
-      <div className="xl:container xl:mx-auto px-4 py-8">
+      <div className="nav:container nav:mx-auto px-4 py-8">
         <Button
           variant="ghost"
           size="sm"

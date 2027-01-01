@@ -71,7 +71,7 @@ function ExploreContent() {
     <main className="min-h-screen bg-background text-foreground">
       <Navbar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
 
-      <div className="xl:container xl:mx-auto px-4 py-8">
+      <div className="nav:container nav:mx-auto px-4 py-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
           <div className="space-y-2">
             <h1 className="text-4xl font-extrabold tracking-tight">

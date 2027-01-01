@@ -428,7 +428,7 @@ export default function RootPage() {
         onSearchChange={(value) => updateFilter("query", value)}
       />
 
-      <div className="xl:container xl:mx-auto px-4 py-8">
+      <div className="nav:container nav:mx-auto px-4 py-8">
         <HeroCarousel
           onNewBounty={() => router.push("/login?redirect=/home")}
         />
