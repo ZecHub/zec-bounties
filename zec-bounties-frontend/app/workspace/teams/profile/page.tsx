@@ -160,8 +160,10 @@ export default function TeamProfilePage() {
       const result = await verifyZaddress(zAddress.trim());
       setZVerified(result ?? false);
     } catch {
-      setZVerified(false);
-      setZError("Verification failed. Check your wallet connection.");
+      setZVerified(null);
+      setZError(
+        "Could not check this address. It may still be correct, so please try again.",
+      );
     } finally {
       setZVerifying(false);
     }
@@ -210,8 +212,10 @@ export default function TeamProfilePage() {
         const result = await verifyUaddress(trimmed);
         setUaVerified(result ?? false);
       } catch {
-        setUaVerified(false);
-        setUaError("Verification failed. Check your wallet connection.");
+        setUaVerified(null);
+        setUaError(
+          "Could not check this address. It may still be correct, so please try again.",
+        );
       } finally {
         setUaVerifying(false);
       }
@@ -730,6 +734,17 @@ export default function TeamProfilePage() {
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription className="text-xs">
                     {uaError}
+                    {uaVerified === null && (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs underline"
+                        onClick={() => handleUaAddressChange(uaAddress)}
+                      >
+                        Check again
+                      </Button>
+                    )}
                   </AlertDescription>
                 </Alert>
               )}
