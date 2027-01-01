@@ -166,7 +166,9 @@ router.post("/accounts", authenticate, async (req, res) => {
 
     res.json({ message: `Account "${accountName}" initialized`, params });
   } catch (err) {
-    res.status(500).json({ error: err.status ? err.message : "Internal server error" });
+    res
+      .status(500)
+      .json({ error: err.status ? err.message : "Internal server error" });
   }
 });
 
@@ -497,7 +499,9 @@ router.post("/authorize-payment", authenticate, isAdmin, async (req, res) => {
     });
   } catch (error) {
     console.error("Error in authorize-payment:", error);
-    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+    res
+      .status(500)
+      .json({ error: error.status ? error.message : "Internal server error" });
   }
 });
 
@@ -524,7 +528,9 @@ router.get("/records", authenticate, isAdmin, async (req, res) => {
     res.json({ records: records.map(serializeTxRecord) });
   } catch (error) {
     console.error("Error fetching payment records:", error);
-    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+    res
+      .status(500)
+      .json({ error: error.status ? error.message : "Internal server error" });
   }
 });
 
@@ -639,7 +645,9 @@ router.post("/records/:id/resolve", authenticate, isAdmin, async (req, res) => {
     if (outcome === "broadcast") notifyBountyState(prisma, record.bountyId);
   } catch (error) {
     console.error("Error resolving payment record:", error);
-    res.status(500).json({ error: error.status ? error.message : "Internal server error" });
+    res
+      .status(500)
+      .json({ error: error.status ? error.message : "Internal server error" });
   }
 });
 

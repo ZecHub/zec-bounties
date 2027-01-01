@@ -67,8 +67,10 @@ function createDb(
     bounties,
     records,
     bounty: {
-      findMany: async ({ where, include }) =>
-        bounties.filter((b) => matches(b, where)).map((b) => withIncludes(b, include)),
+      findMany: async ({ where, include, select }) =>
+        bounties
+          .filter((b) => matches(b, where))
+          .map((b) => withIncludes(b, include ?? select)),
       updateMany: async ({ where, data }) => {
         const hit = bounties.filter((b) => matches(b, where));
         hit.forEach((b) => Object.assign(b, data));
@@ -216,6 +218,17 @@ test("the export list leaves out bounties paid or being paid in the app", async 
   const res = await bounties.call("get /export-completed", {});
 
   assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.data.map((b) => b.id), ["due"]);
+});
+
+test("the admin export list leaves out bounties already exported", async () => {
+  const db = createDb([
+    bounty("due"),
+    bounty("exported", { exportedAt: new Date("2026-01-15T12:00:00Z") }),
+  ]);
+  const bounties = loadRoutes("bounties.js", db);
+  const res = await bounties.call("get /export-completed", {});
+
   assert.deepEqual(res.body.data.map((b) => b.id), ["due"]);
 });
 
