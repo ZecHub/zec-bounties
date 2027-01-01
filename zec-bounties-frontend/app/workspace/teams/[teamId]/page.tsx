@@ -20,7 +20,11 @@ import { BountyDetailModal } from "@/workspace/components/bounty-detail-modal";
 import { TeamNavbar } from "@/workspace/components/layout/teams/navbar";
 import { Button } from "@/workspace/components/ui/button";
 import { Badge } from "@/workspace/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/workspace/components/ui/avatar";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/workspace/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -330,7 +334,7 @@ export default function TeamConsolePage() {
         onSearchChange={setSearchQuery}
       />
 
-      <div className="xl:container xl:mx-auto px-4 py-8">
+      <div className="nav:container nav:mx-auto px-4 py-8">
         <Button
           variant="ghost"
           size="sm"
