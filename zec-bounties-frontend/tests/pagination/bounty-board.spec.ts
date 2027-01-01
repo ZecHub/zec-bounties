@@ -351,6 +351,35 @@ for (const { path, signedIn } of [
   });
 }
 
+test("past deadlines mark open cards overdue but not done or cancelled cards", async ({ page }) => {
+  const rows = ["TO_DO", "DONE", "CANCELLED"].map((status, index) => ({
+    ...bounty(index + 1),
+    status,
+    timeToComplete: "2026-10-01T12:00:00Z",
+  }));
+  await page.clock.setFixedTime(new Date("2026-10-02T12:00:00Z"));
+  await openBoard(page, rows.length, { rows });
+
+  for (const [tab, row, label] of [
+    ["Open", rows[0], /^Overdue$/],
+    ["Done", rows[1], /^(Done|✅)$/],
+    ["Cancelled", rows[2], /^Cancelled$/],
+  ] as const) {
+    await selectStatus(page, tab);
+    const card = page.getByRole("button").filter({
+      has: page.getByRole("heading", { name: row.title }),
+    });
+    await expect(card).toBeVisible();
+    if (tab !== "Open") {
+      await expect(card.getByText(/^(Overdue|Due in )/)).toHaveCount(0);
+    }
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(card.getByText(label).filter({ visible: true })).toHaveCount(1);
+    }
+  }
+});
+
 test("cards show the Suggested badge and status color, and the active tab matches", async ({ page }) => {
   const statuses = ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE", "CANCELLED"];
   const rows = statuses.map((status, index) => ({
