@@ -1662,7 +1662,7 @@ router.patch("/:id/approve", authenticate, isAdmin, async (req, res) => {
     const bountyId = req.params.id;
     const bounty = await prisma.bounty.findUnique({
       where: { id: req.params.id },
-      select: { createdBy: true, assignee: true },
+      select: { createdBy: true, assignee: true, isApproved: true },
     });
     if (!bounty) return res.status(404).json({ error: "Bounty not found" });
 

@@ -152,6 +152,15 @@ function loadRoutes(team) {
   };
 }
 
+// Like Prisma, return only the selected columns. Otherwise a test passes even
+// when the route forgets to load a column it relies on.
+const findUniqueFrom =
+  (row) =>
+  async ({ select }) =>
+    select
+      ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key]))
+      : row;
+
 // Only admins post live team bounties through this route
 const creator = { id: "creator", role: "ADMIN" };
 const newBounty = {
@@ -225,7 +234,7 @@ test("an unapproved bounty is not emailed or pushed to anyone", async () => {
 
 test("approving a bounty announces it to everyone but its creator", async () => {
   const routes = loadRoutes(null);
-  routes.db.bounty.findUnique = async () => ({
+  routes.db.bounty.findUnique = findUniqueFrom({
     createdBy: "creator",
     assignee: null,
     isApproved: false,
@@ -245,7 +254,7 @@ test("approving a bounty announces it to everyone but its creator", async () => 
 
 test("approving an already approved bounty does not announce it again", async () => {
   const routes = loadRoutes(null);
-  routes.db.bounty.findUnique = async () => ({
+  routes.db.bounty.findUnique = findUniqueFrom({
     createdBy: "creator",
     assignee: null,
     isApproved: true,
