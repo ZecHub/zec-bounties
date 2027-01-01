@@ -354,6 +354,7 @@ export function MarkdownEditor({
   ariaInvalid,
   ariaDescribedBy,
   required,
+  disabled,
 }: {
   id: string;
   value: string;
@@ -365,6 +366,7 @@ export function MarkdownEditor({
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
   required?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Tabs defaultValue="raw" className={cn("w-full", className)}>
@@ -398,6 +400,7 @@ export function MarkdownEditor({
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedBy}
           required={required}
+          disabled={disabled}
         />
       </TabsContent>
     </Tabs>

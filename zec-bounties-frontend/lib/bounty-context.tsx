@@ -3789,7 +3789,10 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         }),
       });
 
-      if (!res.ok) throw new Error("Failed to update bounty");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to update bounty");
+      }
 
       if (data.userIds !== undefined) {
         const assignRes = await fetch(
