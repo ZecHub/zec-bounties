@@ -21,6 +21,7 @@ const {
   verifyVoteAssertion,
 } = require("../utils/payoutPasskeys");
 const {
+  TEAM_APPROVER_ROLES,
   thresholdFor,
   PAYOUT_DELAY_MS,
   toZat,
@@ -53,6 +54,18 @@ async function lockProposal(tx, id) {
     await tx.$queryRaw`SELECT * FROM "PayoutProposal" WHERE id = ${id} FOR UPDATE`;
   if (!rows.length) throw httpError(404, "Proposal not found");
   return rows[0];
+}
+
+// Unlocked eligibility check so unauthorized callers cannot acquire FOR UPDATE
+// locks on PayoutProposal rows. Callers still re-check inside the transaction.
+async function precheckEligible(id, userId, message) {
+  const pre = await prisma.payoutProposal.findUnique({
+    where: { id },
+    select: { id: true, teamId: true },
+  });
+  if (!pre) throw httpError(404, "Proposal not found");
+  const eligible = await getEligibleApprovers(prisma, pre.teamId);
+  if (!eligible.includes(userId)) throw httpError(403, message);
 }
 
 // Public shape of a round for an approver. Never exposes nonces, pinned keys or assertions.
@@ -118,9 +131,49 @@ router.post(
     const ids = [...new Set(bountyIds)].sort();
 
     const out = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Bounty" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+      // Scope row locks and bounty reads to pools the caller can open rounds
+      // for, so unauthorized callers cannot lock arbitrary rows or probe
+      // private titles, payout state, or OFAC status via `skipped`.
+      const caller = await tx.user.findUnique({
+        where: { id: req.user.id },
+        select: { role: true },
+      });
+      if (!caller) {
+        throw httpError(
+          403,
+          "Only platform admins or team owners and admins can open a payout round",
+        );
+      }
+
+      let managedTeamIds = null;
+      if (caller.role !== "ADMIN") {
+        const memberships = await tx.teamMember.findMany({
+          where: {
+            userId: req.user.id,
+            role: { in: TEAM_APPROVER_ROLES },
+          },
+          select: { teamId: true },
+        });
+        managedTeamIds = memberships.map((m) => m.teamId);
+        if (managedTeamIds.length === 0) {
+          throw httpError(
+            403,
+            "Only platform admins or team owners and admins can open a payout round",
+          );
+        }
+      }
+
+      if (managedTeamIds === null) {
+        await tx.$queryRaw`SELECT id FROM "Bounty" WHERE id IN (${Prisma.join(ids)}) AND "teamId" IS NULL ORDER BY id FOR UPDATE`;
+      } else {
+        await tx.$queryRaw`SELECT id FROM "Bounty" WHERE id IN (${Prisma.join(ids)}) AND "teamId" IN (${Prisma.join(managedTeamIds)}) ORDER BY id FOR UPDATE`;
+      }
+
       const bounties = await tx.bounty.findMany({
-        where: { id: { in: ids } },
+        where: {
+          id: { in: ids },
+          teamId: managedTeamIds === null ? null : { in: managedTeamIds },
+        },
         include: {
           assigneeUser: {
             select: {
@@ -133,14 +186,17 @@ router.post(
         },
       });
       const byId = new Map(bounties.map((b) => [b.id, b]));
+      const inScopeIds = bounties.map((b) => b.id);
 
-      const taken = await tx.payoutProposal.findMany({
-        where: {
-          bountyIds: { hasSome: ids },
-          status: { in: ["OPEN", "DECIDED", "EXECUTED"] },
-        },
-        select: { bountyIds: true },
-      });
+      const taken = inScopeIds.length
+        ? await tx.payoutProposal.findMany({
+            where: {
+              bountyIds: { hasSome: inScopeIds },
+              status: { in: ["OPEN", "DECIDED", "EXECUTED"] },
+            },
+            select: { bountyIds: true },
+          })
+        : [];
       const takenIds = new Set(taken.flatMap((t) => t.bountyIds));
 
       const picked = [];
@@ -236,9 +292,10 @@ router.post(
             .map((k) => k.id),
         },
       });
-      // Everyone with a key hears about the round, even when only one admin
-      // approves it, so a round nobody expected can be cancelled.
-      return { proposal, items, skipped, approverIds: Object.keys(snap) };
+      // Every current eligible approver hears about the round (including
+      // unkeyed leaders and other platform admins) so an unexpected round can
+      // be cancelled.
+      return { proposal, items, skipped, approverIds: eligible };
     });
 
     await invalidateAll(out.proposal.bountyIds);
@@ -340,16 +397,17 @@ router.post(
       where: { id: req.params.id },
     });
     if (!p) throw httpError(404, "Proposal not found");
+    const eligible = await getEligibleApprovers(prisma, p.teamId);
+    if (!eligible.includes(req.user.id))
+      throw httpError(403, "Not authorized to vote on payouts");
     if (p.status !== "OPEN") throw httpError(409, `Round is ${p.status}`);
     if (p.expiresAt < new Date()) throw httpError(409, "Round expired");
 
     const snap = p.approverKeys || {};
     if (!snap[req.user.id])
       throw httpError(403, "You had no active passkey when this round opened");
-    if (!snap[candidateId])
+    if (!snap[candidateId] || !eligible.includes(candidateId))
       throw httpError(400, "Choose one of the round's approvers");
-    if (!(await getEligibleApprovers(prisma, p.teamId)).includes(req.user.id))
-      throw httpError(403, "Not authorized to vote on payouts");
 
     const voteNonce = crypto.randomBytes(16).toString("hex");
     const challenge = voteChallenge(p, candidateId, voteNonce);
@@ -396,8 +454,17 @@ router.post(
     if (typeof challengeId !== "string" || !assertion)
       throw httpError(400, "challengeId and assertion required");
 
+    await precheckEligible(
+      req.params.id,
+      req.user.id,
+      "Not authorized to vote on payouts",
+    );
+
     const out = await prisma.$transaction(async (tx) => {
       const p = await lockProposal(tx, req.params.id);
+      const eligible = await getEligibleApprovers(tx, p.teamId);
+      if (!eligible.includes(req.user.id))
+        throw httpError(403, "Not authorized to vote on payouts");
       if (p.status !== "OPEN") throw httpError(409, `Round is ${p.status}`);
 
       // Return (don't throw) so the EXPIRED update commits instead of rolling back
@@ -435,8 +502,8 @@ router.post(
           403,
           "You had no active passkey when this round opened",
         );
-      if (!(await getEligibleApprovers(tx, p.teamId)).includes(req.user.id))
-        throw httpError(403, "Not authorized to vote on payouts");
+      if (!snap[ch.candidateId] || !eligible.includes(ch.candidateId))
+        throw httpError(400, "Choose one of the round's approvers");
 
       const pinned = snap[req.user.id].find(
         (k) => k.credentialId === assertion.id,
@@ -492,7 +559,9 @@ router.post(
       });
 
       const tally = await verifiedTally(tx, p);
-      const winner = tally.find((t) => t.votes >= p.threshold);
+      const winner = tally.find(
+        (t) => t.votes >= p.threshold && eligible.includes(t.candidateId),
+      );
 
       let status = "OPEN";
       let executableAt = null;
@@ -538,7 +607,7 @@ router.post(
         executableAt,
         items: itemsOf(p),
         threshold: p.threshold,
-        approverIds: Object.keys(snap),
+        approverIds: eligible,
       };
     });
 
@@ -571,21 +640,20 @@ router.post(
   }),
 );
 
-// Cancel an OPEN/DECIDED round. Any approver in the round can veto; so can the
-// creator or a global admin. EXECUTED rounds can't be cancelled.
+// Cancel an OPEN/DECIDED round. Any current eligible approver for the round's
+// pool can veto. EXECUTED rounds can't be cancelled.
 router.post(
   "/:id/cancel",
   authenticate,
   wrap(async (req, res) => {
+    await precheckEligible(req.params.id, req.user.id, "Not allowed");
+
     const out = await prisma.$transaction(async (tx) => {
       const p = await lockProposal(tx, req.params.id);
+      const eligible = await getEligibleApprovers(tx, p.teamId);
+      if (!eligible.includes(req.user.id)) throw httpError(403, "Not allowed");
       if (!["OPEN", "DECIDED"].includes(p.status))
         throw httpError(409, `Round is ${p.status}`);
-      const allowed =
-        Boolean((p.approverKeys || {})[req.user.id]) ||
-        p.createdById === req.user.id ||
-        (p.teamId === null && req.user.role === "ADMIN");
-      if (!allowed) throw httpError(403, "Not allowed");
       await tx.payoutProposal.update({
         where: { id: p.id },
         data: { status: "CANCELLED", cancelledById: req.user.id },
@@ -600,7 +668,7 @@ router.post(
         bountyIds: p.bountyIds,
         teamId: p.teamId,
         count: p.bountyIds.length,
-        approverIds: Object.keys(p.approverKeys || {}),
+        approverIds: eligible,
       };
     });
     await invalidateAll(out.bountyIds);
