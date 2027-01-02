@@ -10,9 +10,9 @@ Pick **Team** at onboarding if you represent a group (project, DAO, company) tha
 
 ## After you seal as Team
 
-1. You land on `/teams`
-2. Create a team (name, description, Twitter and Discord links are required)
-3. Invite members and set roles: **OWNER**, **ADMIN**, or **MEMBER**
+1. Open `/teams`.
+2. Select **New team** and enter a team name, a Twitter / X link and a Discord link. The description is optional. You become the team **Owner**.
+3. Open **Team Leaders** and select **Invite leader**. Choose a Team account or a site admin, or enter an email address. Each person joins as a team **Admin** when they accept. Hunter accounts cannot join.
 4. Optionally attach a team wallet for payouts
 5. Upload a logo and banner from the team Settings tab (PNG, JPEG, WEBP, or SVG; logo 5 MB, banner 15 MB)
 
@@ -21,14 +21,13 @@ Pick **Team** at onboarding if you represent a group (project, DAO, company) tha
 | Role | Can |
 |------|-----|
 | OWNER | Full control, including deleting the team and managing the wallet |
-| ADMIN | Edit team, members, media, and manage team bounties |
-| MEMBER | Participate; cannot change team settings or verify the team |
+| ADMIN | Edit the team, invite leaders, manage media and team bounties, and vote on payouts |
 
-Platform **Admin** is separate. Team OWNER is not a platform admin.
+Following a team makes you a community member. Only the Owner and Admins lead the team. Neither role grants platform admin access.
 
 ## Verification
 
-A team is marked verified after **three different platform admins** stamp it. Creating a team does not verify it. Verified teams can be featured more prominently on the board.
+New teams show **Pending verification**. Open **Overview** to see how many platform admins have approved your team. Once three different admins approve, the status changes to **Verified** and the Owner or a team Admin can select **New bounty**.
 
 ## Bounties and payouts
 

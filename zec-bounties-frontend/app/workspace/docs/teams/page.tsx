@@ -36,10 +36,15 @@ export default function TeamsDocsPage() {
             </Link>
           </li>
           <li>
-            Create a team (name, description, Twitter and Discord are required)
+            Select <strong>New team</strong> and enter a team name, a Twitter / X
+            link and a Discord link. The description is optional. You become
+            the team <strong>Owner</strong>.
           </li>
           <li>
-            Invite other leaders from the team page. They join once they accept
+            Open <strong>Team Leaders</strong> and select{" "}
+            <strong>Invite leader</strong>. Choose a Team account or a site
+            admin, or enter an email address. Each person joins as a team{" "}
+            <strong>Admin</strong> when they accept. Hunter accounts cannot join.
           </li>
           <li>Optionally attach a funded team wallet for payouts</li>
           <li>
@@ -61,16 +66,19 @@ export default function TeamsDocsPage() {
           </li>
         </ul>
         <p className="text-sm text-muted-foreground">
-          Everyone on a team leads it. People who follow a team are its community
-          members, not part of the team. Platform Admin is separate. Team OWNER is not a platform admin.
+          Following a team makes you a community member. Only the Owner and
+          Admins lead the team. Neither role grants platform admin access.
         </p>
       </section>
 
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Verification</h2>
         <p className="text-sm text-muted-foreground">
-          A team is verified after three different platform admins stamp it.
-          Creating a team does not verify it.
+          New teams show <strong>Pending verification</strong>. Open{" "}
+          <strong>Overview</strong> to see how many platform admins have approved
+          your team. Once three different admins approve, the status changes to{" "}
+          <strong>Verified</strong> and the Owner or a team Admin can select{" "}
+          <strong>New bounty</strong>.
         </p>
       </section>
 
