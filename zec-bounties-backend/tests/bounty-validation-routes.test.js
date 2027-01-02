@@ -78,6 +78,33 @@ test("an edit can change only the reward after the original deadline has passed"
   assert.equal(h.bounty.bountyAmount, 2);
   assert.equal(h.bounty.timeToComplete, "2000-01-01");
 });
+
+test("edit: assigning a valid category updates the bounty returned to the board", async () => {
+  const h = fixture();
+  h.bounty.categoryId = null;
+  const res = await h.request("edit", { categoryId: "Development" });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.categoryId, "Development");
+  assert.equal(h.bounty.categoryId, "Development");
+});
+
+for (const categoryId of [null, ""]) {
+  test(`edit: clear the current category with ${JSON.stringify(categoryId)}`, async () => {
+    const h = fixture();
+    const res = await h.request("edit", { categoryId });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.categoryId, null);
+    assert.equal(h.bounty.categoryId, null);
+  });
+}
+
+test("edit: omitting the category keeps the existing assignment", async () => {
+  const h = fixture();
+  const res = await h.request("edit", { title: "Update the bounty title" });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.categoryId, "Development");
+  assert.ok(!Object.hasOwn(h.writes[0], "categoryId"));
+});
 test("edit permission is checked before invalid input is examined", async () => {
   const h = fixture();
   const res = await h.request("edit", { bountyAmount: -1 }, { user: { id: "stranger", role: "HUNTER" } });
