@@ -65,3 +65,90 @@ test("a dated update can replace an unversioned current record", () => {
   const update = record({ status: "DONE" });
   expect(mergeBounty(record({ updatedAt: undefined }), update)).toEqual(update);
 });
+
+test("reassignment does not copy the previous assignee's payout addresses onto the new assignee", () => {
+  const alice = {
+    id: "alice",
+    name: "Alice",
+    email: "alice@example.invalid",
+    UA_address: "u1alice-fixture",
+    z_address: "zs1alice-fixture",
+  };
+  const bob = { id: "bob", name: "Bob", nickname: null, avatar: null };
+  const current = record({ assignee: alice.id, assigneeUser: alice });
+  const update = record({
+    updatedAt: "2026-10-01T13:05:00.000Z",
+    status: "DONE",
+    assignee: bob.id,
+    assigneeUser: bob,
+  });
+
+  const merged = mergeBounty(current, update, { preservePayoutAddresses: true });
+  expect(merged.assignee).toBe("bob");
+  expect(merged.assigneeUser).toEqual(bob);
+});
+
+test("unassignment clears assigneeUser instead of resurrecting the previous assignee", () => {
+  const alice = {
+    id: "alice",
+    name: "Alice",
+    email: "alice@example.invalid",
+    UA_address: "u1alice-fixture",
+    z_address: "zs1alice-fixture",
+  };
+  const current = record({ assignee: alice.id, assigneeUser: alice });
+
+  const withNullUser = mergeBounty(
+    current,
+    record({
+      updatedAt: "2026-10-01T13:05:00.000Z",
+      assignee: null,
+      assigneeUser: null,
+    }),
+  );
+  expect(withNullUser.assignee).toBeNull();
+  expect(withNullUser.assigneeUser).toBeUndefined();
+
+  const withNullScalarOnly = mergeBounty(
+    current,
+    record({
+      updatedAt: "2026-10-01T13:05:00.000Z",
+      assignee: null,
+    }),
+    { preservePayoutAddresses: true },
+  );
+  expect(withNullScalarOnly.assignee).toBeNull();
+  expect(withNullScalarOnly.assigneeUser).toBeUndefined();
+});
+
+test("same-user redacted updates keep admin payout addresses while non-admins stay stripped", () => {
+  const alice = {
+    id: "alice",
+    name: "Alice",
+    email: "alice@example.invalid",
+    UA_address: "u1alice-fixture",
+    z_address: "zs1alice-fixture",
+  };
+  const current = record({ assignee: alice.id, assigneeUser: alice });
+  const update = record({
+    updatedAt: "2026-10-01T13:05:00.000Z",
+    assigneeUser: { id: "alice", name: "Alice", nickname: "ali" },
+  });
+
+  expect(
+    mergeBounty(current, update, { preservePayoutAddresses: true }).assigneeUser,
+  ).toEqual({
+    id: "alice",
+    name: "Alice",
+    nickname: "ali",
+    UA_address: "u1alice-fixture",
+    z_address: "zs1alice-fixture",
+  });
+  expect(
+    mergeBounty(current, update, { preservePayoutAddresses: false }).assigneeUser,
+  ).toEqual({
+    id: "alice",
+    name: "Alice",
+    nickname: "ali",
+  });
+});
