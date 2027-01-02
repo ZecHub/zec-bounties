@@ -59,6 +59,7 @@ app.use(["/auth/verify-zaddress", "/auth/verify-uaddress"], heavyLimiter);
 app.use(["/auth/update-zaddress", "/auth/update-ua-address"], heavyLimiter);
 app.patch("/auth/update-nickname", nicknameLimiter);
 app.post(["/api/transactions/accounts", "/api/zcash/params"], heavyLimiter);
+app.post("/api/zcash/params/upsert", heavyLimiter);
 app.use("/api/zcash/test-connection", heavyLimiter);
 app.use("/api/bounties/apply", applyLimiter);
 app.get("/api/users/:idOrNickname/public", publicReadLimiter);

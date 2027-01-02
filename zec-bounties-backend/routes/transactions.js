@@ -31,6 +31,8 @@ const {
 
 const path = require("path");
 
+const MAX_WALLETS_PER_USER = 25;
+
 // BigInt doesn't survive res.json; total ZEC supply in zatoshis still fits a
 // double, so Number is safe for amounts.
 const serializeTxRecord = (record) => ({
@@ -151,14 +153,32 @@ router.get("/balance", authenticate, isAdmin, async (req, res) => {
   }
 });
 
-router.post("/accounts", authenticate, async (req, res) => {
-  const { accountName } = req.body;
+router.post("/accounts", authenticate, isAdmin, async (req, res) => {
+  const accountName =
+    typeof req.body?.accountName === "string"
+      ? req.body.accountName.trim()
+      : "";
 
   if (!accountName) {
     return res.status(400).json({ error: "accountName is required" });
   }
 
   try {
+    const existing = await prisma.zcashParams.findFirst({
+      where: { ownerId: req.user.id, accountName, teamId: null },
+      select: { id: true },
+    });
+    if (!existing) {
+      const walletCount = await prisma.zcashParams.count({
+        where: { ownerId: req.user.id },
+      });
+      if (walletCount >= MAX_WALLETS_PER_USER) {
+        return res.status(429).json({
+          error: `Wallet limit reached (${MAX_WALLETS_PER_USER}). Delete an existing wallet before adding another.`,
+        });
+      }
+    }
+
     const params = await initZcashOnce(req.user.id, accountName);
 
     // ✅ Send account created only to the requesting user

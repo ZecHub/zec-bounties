@@ -47,8 +47,20 @@ function findTeamWallet(ownerId, accountName) {
 // ---------------------------------------------------------------------------
 const MAX_CONCURRENT_IMPORTS = 3; // global cap on simultaneous restores
 const MAX_WALLETS_PER_USER = 25; // cap on total wallets a single user can hold
+const WALLET_MANAGER_ROLES = new Set(["ADMIN", "TEAM"]);
 let activeImports = 0; // global in-flight restore count
 const importingUsers = new Set(); // userIds with an import currently in flight
+
+function denyNonWalletManager(req, res) {
+  if (!WALLET_MANAGER_ROLES.has(req.user?.role)) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: Only ADMIN and TEAM roles can manage wallets.",
+    });
+    return true;
+  }
+  return false;
+}
 
 /**
  * POST /api/zcash/import-wallet
@@ -373,6 +385,7 @@ router.get("/params/:accountName", authenticate, async (req, res) => {
  */
 router.post("/params", authenticate, async (req, res) => {
   try {
+    if (denyNonWalletManager(req, res)) return;
     const { chain, serverUrl, accountName } = req.body;
     const userId = req.user.id;
 
@@ -455,6 +468,7 @@ router.post("/params", authenticate, async (req, res) => {
  */
 router.put("/params/:accountName", authenticate, async (req, res) => {
   try {
+    if (denyNonWalletManager(req, res)) return;
     const { accountName } = req.params;
     const { chain, serverUrl, accountName: newAccountName } = req.body;
     const userId = req.user.id;
@@ -529,6 +543,7 @@ router.put("/params/:accountName", authenticate, async (req, res) => {
  */
 router.patch("/params/:accountName", authenticate, async (req, res) => {
   try {
+    if (denyNonWalletManager(req, res)) return;
     const { accountName } = req.params;
     const updates = req.body;
     const userId = req.user.id;
@@ -740,6 +755,7 @@ router.patch(
  */
 router.post("/params/upsert", authenticate, async (req, res) => {
   try {
+    if (denyNonWalletManager(req, res)) return;
     const { chain, serverUrl, accountName } = req.body;
     const userId = req.user.id;
 
@@ -778,6 +794,16 @@ router.post("/params/upsert", authenticate, async (req, res) => {
         include: { owner: { select: { id: true, name: true, email: true } } },
       });
     } else {
+      const walletCount = await prisma.zcashParams.count({
+        where: { ownerId: userId },
+      });
+      if (walletCount >= MAX_WALLETS_PER_USER) {
+        return res.status(429).json({
+          success: false,
+          message: `Wallet limit reached (${MAX_WALLETS_PER_USER}). Delete an existing wallet before adding another.`,
+        });
+      }
+
       params = await prisma.zcashParams.create({
         data: {
           chain: chain || "mainnet",
@@ -811,6 +837,7 @@ router.post("/params/upsert", authenticate, async (req, res) => {
  */
 router.post("/test-connection/:accountName", authenticate, async (req, res) => {
   try {
+    if (denyNonWalletManager(req, res)) return;
     const { accountName } = req.params;
     const userId = req.user.id;
 
@@ -824,7 +851,18 @@ router.post("/test-connection/:accountName", authenticate, async (req, res) => {
       });
     }
 
-    const info = await executeZingoCliInfo("info", params);
+    const initialized = await initZcashOnce(
+      userId,
+      params.accountName,
+      params.chain,
+    );
+    const walletId = initialized?.walletId || params.walletId;
+    const zingoParams = {
+      ...params,
+      ...(walletId ? { dataDir: getWalletDataDir(walletId) } : {}),
+    };
+
+    const info = await executeZingoCliInfo("info", zingoParams);
 
     res.json(info);
   } catch (error) {
