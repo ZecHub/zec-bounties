@@ -2,6 +2,8 @@
 // profileVisibility is the source of truth. Missing keys default false
 // except showAvatar and showDisplayName, which default true (same as users.js).
 
+const { isSuggestedTask } = require("./userSelects");
+
 const DEFAULT_VISIBILITY = {
   showAvatar: true,
   showDisplayName: true,
@@ -210,7 +212,7 @@ function redactUserRows(value, visibilityById) {
 function publicBountyView(payload, visibilityById) {
   const out = redactUserRows(payload, visibilityById);
   if (payload?.createdByUser?.role && out.isSuggestedTask === undefined) {
-    out.isSuggestedTask = payload.createdByUser.role === "HUNTER";
+    out.isSuggestedTask = isSuggestedTask(payload);
   }
   if (out?.suggestionReviewStatus === "PENDING") {
     delete out.suggestionReviewReason;
