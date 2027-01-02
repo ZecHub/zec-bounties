@@ -50,7 +50,6 @@ export const REPOS: readonly RepoMeta[] = [
     hint: "ZecHub’s Governance and Network Metrics Dashboard (github.com/ZecHub/Namada, namada.zechub.wiki). Not the upstream Namada protocol codebase.",
     patterns: [
       /github\.com\/ZecHub\/Namada\b/i,
-      /github\.com\/namada-net\/namada\b/i,
       /(?:^|[^\w./-])(?:https?:\/\/)?namada\.zechub\.wiki(?=[/?#\s)\]>"']|$)/i,
     ],
   },
