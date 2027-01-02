@@ -82,6 +82,7 @@ async function loadChainStats(userId, chain, includePrivate) {
     completed,
     created,
     submitted,
+    assigned,
     earnedAgg,
     recentCompleted,
     recentCreated,
@@ -94,6 +95,9 @@ async function loadChainStats(userId, chain, includePrivate) {
     }),
     prisma.workSubmission.count({
       where: { submittedBy: userId, bounty: { chain } },
+    }),
+    prisma.bounty.count({
+      where: { assignee: userId, chain },
     }),
     prisma.bounty.aggregate({
       where: {
@@ -133,8 +137,14 @@ async function loadChainStats(userId, chain, includePrivate) {
   ]);
 
   const totalEarned = earnedAgg._sum.bountyAmount || 0;
+  // Of the bounties assigned to this user, the share they finished. `assigned`
+  // is a superset of `completed` (completed requires assignee + DONE), so the
+  // rate is always 0-100. (The old denominator was work-submission count, an
+  // unrelated set, which could push the rate past 100%.)
   const completionRate =
-    submitted > 0 ? Math.round((completed / submitted) * 100) : null;
+    assigned > 0
+      ? Math.min(100, Math.round((completed / assigned) * 100))
+      : null;
 
   return {
     completed,
