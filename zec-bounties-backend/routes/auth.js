@@ -25,7 +25,10 @@ const {
   deleteCacheByPattern,
   invalidateUserDirectory,
 } = require("../utils/cache");
-const { sendUserUpdated } = require("../middleware/websocket");
+const {
+  sendUserUpdated,
+  disconnectUser,
+} = require("../middleware/websocket");
 const { redisClient } = require("../config/redis");
 const { RedisOtpStore } = require("../helpers/recoveryOtpRedis");
 const { takeDailySlot, releaseDailySlot } = require("../helpers/recoveryGuard");
@@ -515,6 +518,7 @@ router.post("/logout-all", authenticate, async (req, res) => {
       data: { tokenVersion: { increment: 1 } },
       select: { id: true, role: true, tokenVersion: true },
     });
+    disconnectUser(req.user.id);
     res.json({
       message: "Signed out everywhere",
       token: signSessionToken(updated),
