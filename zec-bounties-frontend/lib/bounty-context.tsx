@@ -518,6 +518,7 @@ interface BountyContextType {
   teamRescanLoading: boolean;
   teamRescanStatus: string | null;
   teamActivityVersion: number;
+  teamBountyVersion: number;
   uploadTeamBanner: (teamId: string, file: File) => Promise<Team>;
   removeTeamBanner: (teamId: string) => Promise<void>;
   teamVerifications: Record<string, TeamVerificationStatus>;
@@ -647,6 +648,8 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
   );
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamsLoading, setTeamsLoading] = useState(false);
+  const [teamBountyVersion, setTeamBountyVersion] = useState(0);
+  const fetchTeamsReqId = useRef(0);
   const [teamBounties, setTeamBounties] = useState<Record<string, Bounty[]>>(
     {},
   );
@@ -701,6 +704,9 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     setBounties(patch);
     setMyBounties(patch);
     patchTeamBounty(latest);
+    // A changed bounty may be outside the loaded board. Only the mounted
+    // teams page needs to refresh the per-team totals.
+    if (latest.teamId || previous?.teamId) setTeamBountyVersion((v) => v + 1);
     // Admin totals cover unloaded pages, so keep using the authoritative stats.
     void fetchTotalStats();
   };
@@ -2427,6 +2433,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
   const fetchTeams = async () => {
     if (!currentUser) return;
+    const requestId = ++fetchTeamsReqId.current;
     setTeamsLoading(true);
     try {
       const res = await fetch(`${backendUrl}/api/teams`, {
@@ -2434,12 +2441,14 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
       });
       if (!res.ok) throw new Error("Failed to fetch teams");
       const data = await res.json();
+      if (requestId !== fetchTeamsReqId.current) return;
       setTeams(Array.isArray(data) ? data : []);
     } catch (error) {
+      if (requestId !== fetchTeamsReqId.current) return;
       console.error("Failed to fetch teams:", error);
       setTeams([]);
     } finally {
-      setTeamsLoading(false);
+      if (requestId === fetchTeamsReqId.current) setTeamsLoading(false);
     }
   };
 
@@ -2700,6 +2709,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
     // Discard responses belonging to a previous signed-in user.
     fetchMyBountiesReqId.current += 1;
     fetchStatsReqId.current += 1;
+    fetchTeamsReqId.current += 1;
   }, [currentUser?.id]);
 
   useEffect(() => {
@@ -3023,7 +3033,11 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
 
           case "team_updated":
             setTeams((prev) =>
-              prev.map((t) => (t.id === msg.payload.id ? msg.payload : t)),
+              prev.map((t) =>
+                t.id === msg.payload.id
+                  ? { activeBountyCount: t.activeBountyCount, ...msg.payload }
+                  : t,
+              ),
             );
             fetchTotalStats();
 
@@ -4968,6 +4982,7 @@ export function BountyProvider({ children }: { children: React.ReactNode }) {
         teamRescanLoading,
         teamRescanStatus,
         teamActivityVersion,
+        teamBountyVersion,
         removeTeamBanner,
         uploadTeamBanner,
         teamVerifications,
